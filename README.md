@@ -72,8 +72,9 @@ it and the version, so the logbook can say why something was allowed:
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
   while the row the airlock's decision named, looked up again by name,
   still covers the choice; `WithdrawnToStartingModel` when it doesn't, so
-  the call falls back and the person can be told. Generic over the
-  airlock's decision type, which this package can't name.
+  the call falls back and the person can be told. Each names the version
+  it was decided under. Generic over the airlock's decision type, which
+  this package can't name.
 - `fetchGrantFor`, `webRequestsGrantFor`, `signInForReply` and
   `couldEverFetch`, as below, each taking the trajectory's `at`.
 
@@ -150,11 +151,14 @@ as a bot leased to another.
   `RepliesWithPinnedBodyFields` it lets none through: the conversation is
   named in the request's body, which these rules never read. There,
   `signInForReply` says only whether, and as whom, the trajectory may reply
-  at all, and the airlock builds the reply from the endpoint itself.
-- `couldEverFetch(origin, path, signIn, at:)`: whether some fetch row
-  covering the trajectory could ever let that fetch out, whatever the
-  leases. The docking station asks it when giving a fixed `Fetch` tool, so
-  a tool every call of which would be refused isn't given.
+  at all, with the row that allowed it, and the airlock builds the reply
+  from the endpoint itself.
+- `couldEverFetch(origin, path, signIn, pooled:, at:)`: whether some fetch
+  row covering the trajectory could ever let that fetch out, whatever the
+  leases. A grant of a pooled bot by name never counts, since none is ever
+  made. It decides nothing: the docking station's operator command warns
+  with it about a given `Fetch` tool no row could let out, since such a
+  tool stays given and every request it makes is refused.
 
 ## The makeup
 

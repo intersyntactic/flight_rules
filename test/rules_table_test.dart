@@ -288,6 +288,73 @@ void main() {
       );
     });
 
+    group('names the faulty part by its whole path', () {
+      Matcher fieldIs(String field) => throwsA(
+        isA<JsonFieldException>().having((e) => e.field, 'field', field),
+      );
+      final fetchRow = examples.rowNamed(row('finance-reads-ledger'))!.toJson();
+
+      test('a missing people list, not people.people', () {
+        expect(
+          () => RulesTable.fromJson(tableJson([]).without(['people'])),
+          fieldIs('rulesTable.people'),
+        );
+      });
+
+      test("a row's missing name, with the row's place", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              choose('x').toJson().without(['name']),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].name'),
+        );
+      });
+
+      test("a row's missing kind, under allows", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({'allows': <String, Object?>{}}),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.kind'),
+        );
+      });
+
+      test('a missing grant, not grant.grant', () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({
+                'allows': {'kind': 'fetch'},
+              }),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.grant'),
+        );
+      });
+
+      test("a part missing inside the grant, under the grant", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({
+                'allows': {
+                  'kind': 'fetch',
+                  'grant': {
+                    'goesAs': {'kind': 'nobody'},
+                  },
+                },
+              }),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.grant.from'),
+        );
+      });
+    });
+
     test('is refused in a format this code does not know', () {
       final json = tableJson([]).withFields({'format': 'v2'});
       expect(
@@ -420,11 +487,9 @@ void main() {
       test('goes as the choice while its row still covers it', () {
         expect(
           grantUnder(rules.rules),
-          isA<ChosenUnderRow<String>>().having(
-            (g) => g.decision,
-            'decision',
-            'decision-1',
-          ),
+          isA<ChosenUnderRow<String>>()
+              .having((g) => g.decision, 'decision', 'decision-1')
+              .having((g) => g.version, 'version', entry(2)),
         );
       });
 
@@ -530,7 +595,13 @@ void main() {
         isNull,
       );
       expect(
-        rules.couldEverFetch(ledger, path, null, at: inThread(legal, null)),
+        rules.couldEverFetch(
+          ledger,
+          path,
+          null,
+          pooled: const {},
+          at: inThread(legal, null),
+        ),
         isFalse,
       );
     });
@@ -538,7 +609,13 @@ void main() {
     test('is not let through by a call-settings row', () {
       final onlySettings = RulesVersion(entry(4), table([choose('any')]));
       expect(
-        onlySettings.couldEverFetch(ledger, path, null, at: null),
+        onlySettings.couldEverFetch(
+          ledger,
+          path,
+          null,
+          pooled: const {},
+          at: null,
+        ),
         isFalse,
       );
     });

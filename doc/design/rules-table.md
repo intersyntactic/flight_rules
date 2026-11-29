@@ -98,9 +98,11 @@ one trajectory, as the docking station's README puts it.
 
 The docking station's rules file is already a table with only this column:
 `default` is an `Anywhere` row, and `byMissionAddress` holds `InMission`
-rows. This design adds the other three columns. A row whose `InMission`
-names a channel the docking station doesn't let in makes the file
-unreadable, as it does today.
+rows. This design adds the other three columns. The docking station's
+operator command refuses to write a version with a row whose `InMission`
+names a channel it doesn't let in, as its reader refuses one today. That
+check is the command's: `RulesTable.fromJson` can't make it, since it
+doesn't know which channels are let in.
 
 ### Each row has a name
 
@@ -140,7 +142,9 @@ match over the rows, not a logbook read.
   admission, so a new version can't take away a program partway through a
   step. Fetch and web-request grants are rows in the table, so they are
   live: taking one away refuses the next request, which harms nothing
-  already running.
+  already running. The makeup is one for every mission: the per-mission
+  override, which could give a mission its own programs and tools, is
+  given up, since only the live grants needed to vary by mission.
 - **The rules entry is its own logbook kind**, which the sender table lets
   only the docking station's user write. The airlock decides each action
   against the newest rules entry written before that action's proposal. The
@@ -253,10 +257,13 @@ relative to it, so the rules reader prefixes `people.`.
    exact settings it accepts, so a "yes" can't bind something the loop
    swapped in.
 2. The airlock reads choosers only from that kind. It finds the person for
-   the account, then a `ChooseCallSettings` row that covers them. If one
-   does, it writes its decision: the settings, the chooser's `ActorId`, the
-   `PersonName` it resolved to, the row's name, and the choice it answers.
-   If none does, nothing changes.
+   the account, then a `MayChooseCallSettings` row that covers them
+   (`choiceRowFor`). If one does, it writes its decision: the sign-in and
+   model, the effort chosen (or none), the chooser's `ActorId`, the
+   `PersonName` it resolved to, the row's name, the rules version, and the
+   choice it answers. If none does, nothing changes. The call then goes at
+   exactly the effort chosen, never one the airlock filled in, since a
+   limit covers a named level and not the provider's default.
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
    longer sends them: `ModelCall` shrinks to its request (airlock-api's
@@ -336,8 +343,13 @@ What stays fixed at admission is `TrajectoryMakeup`: `programsNetwork`,
 `programsItMayRun`, `programsItNeeds` and `givenTools`. It replaces
 `FlightRules`, whose name meant "what may leave this machine", which is now
 the table's. It no longer checks that each given tool's fetch is one some
-grant could let out, since the grants change under it: the docking station
-asks `RulesVersion.couldEverFetch` at admission instead.
+grant could let out, since the grants change under it. Admission doesn't
+check it either: refusing a new thread a tool that open threads keep would
+treat one withdrawn grant two ways, against "a tool stays given, and its
+requests are refused", and would make admission depend on a rules version.
+Instead the operator command warns, when it writes a version and when the
+service starts, about each given fetch `RulesVersion.couldEverFetch` says
+no covering row could let out.
 
 ## What changes, and who does it
 

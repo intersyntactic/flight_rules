@@ -480,11 +480,14 @@ sealed class Rule {
 
   final Where where;
 
-  static Rule fromJson(JsonObject json, String field) {
+  static Rule fromJson(JsonObject json, String field) =>
+      _under(field, () => _fromJson(json, field));
+
+  static Rule _fromJson(JsonObject json, String field) {
     final allows = json.object('allows');
     final kind = oneOf(
       _RuleKind.values,
-      allows.string('kind'),
+      _under('$field.allows', () => allows.string('kind')),
       '$field.allows.kind',
     );
     exactly(field, json, switch (kind) {
@@ -505,6 +508,13 @@ sealed class Rule {
     final where = Where.fromJson(json.raw('where'), '$field.where');
     Who who() => Who.fromJson(json.raw('who'), '$field.who');
     final at = '$field.allows';
+    // The grant object is read before naming under it, so a missing grant
+    // is named `allows.grant`, not `allows.grant.grant`.
+    T grant<T>(T Function(JsonObject json, String field) read) {
+      final json = _under(at, () => allows.object('grant'));
+      return _under('$at.grant', () => read(json, '$at.grant'));
+    }
+
     switch (kind) {
       case _RuleKind.chooseCallSettings:
         exactly(at, allows, const {'kind', 'signIn', 'models', 'effort'});
@@ -513,7 +523,9 @@ sealed class Rule {
           who: who(),
           where: where,
           signIn:
-              ModelSignInName.parse(allows.string('signIn')) ??
+              ModelSignInName.parse(
+                _under(at, () => allows.string('signIn')),
+              ) ??
               (throw FormatException('$at.signIn: not a model sign-in')),
           models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
           effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
@@ -535,17 +547,14 @@ sealed class Rule {
         return MayFetch(
           name: name,
           where: where,
-          grant: GrantToFetch.fromJson(allows.object('grant'), '$at.grant'),
+          grant: grant(GrantToFetch.fromJson),
         );
       case _RuleKind.makeWebRequests:
         exactly(at, allows, const {'kind', 'grant'});
         return MayMakeWebRequests(
           name: name,
           where: where,
-          grant: GrantToMakeWebRequests.fromJson(
-            allows.object('grant'),
-            '$at.grant',
-          ),
+          grant: grant(GrantToMakeWebRequests.fromJson),
         );
     }
   }
@@ -729,7 +738,10 @@ final class RulesTable {
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
-  static RulesTable fromJson(JsonObject json, [String field = 'rulesTable']) {
+  static RulesTable fromJson(JsonObject json, [String field = 'rulesTable']) =>
+      _under(field, () => _fromJson(json, field));
+
+  static RulesTable _fromJson(JsonObject json, String field) {
     exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
     switch (oneOf(
       RulesTableFormat.values,
@@ -748,9 +760,10 @@ final class RulesTable {
     } on FormatException catch (e) {
       throw FormatException('$field.startingModel: ${e.message}');
     }
+    final peopleJson = json.object('people');
     final PersonAccounts people;
     try {
-      people = PersonAccounts.fromJson(json.object('people'));
+      people = PersonAccounts.fromJson(peopleJson);
     } on JsonFieldException catch (e) {
       throw JsonFieldException('$field.people.${e.field}', e.wanted);
     }
@@ -855,7 +868,7 @@ final class RulesVersion {
             settings: settings,
             effortChosen: effortChosen,
           ) =>
-        ChosenUnderRow(decision),
+        ChosenUnderRow(decision, entry),
       MayChooseCallSettings() ||
       MaySendToMission() ||
       MayFetch() ||
@@ -904,13 +917,16 @@ final class RulesVersion {
   /// Whether some fetch row covering a trajectory at [at] reaches [path] on
   /// [site] and could let it go as [signIn], or as nobody when it is null.
   /// False means [fetchGrantFor] refuses that fetch under this version
-  /// whatever the leases and pools, so a fixed fetch can be judged when a
-  /// tool is given. A grant to a pool's leased bot counts for any sign-in,
-  /// since which bot is leased is known only when the fetch runs.
+  /// whatever the leases, so a fixed fetch can be judged when a version is
+  /// written. A grant to a pool's leased bot counts for any sign-in, since
+  /// which bot is leased is known only when the fetch runs. A grant of a
+  /// sign-in in [pooled] never counts, since [fetchGrantFor] never grants a
+  /// pooled bot by name.
   bool couldEverFetch(
     Origin site,
     WebPath path,
     SignIn? signIn, {
+    required Set<SignIn> pooled,
     required TrajectoryAddress? at,
   }) => rules.rules.any(
     (rule) => switch (rule) {
@@ -919,7 +935,8 @@ final class RulesVersion {
             grant.from.prefixCovering(site, path) != null &&
             switch (grant.goesAs) {
               GoesAsNobody() => signIn == null,
-              GoesAsSignIn(signIn: final named) => named == signIn,
+              GoesAsSignIn(signIn: final named) =>
+                named == signIn && !pooled.contains(named),
               GoesAsBotLeasedFrom() => signIn != null,
             },
       MayChooseCallSettings() ||
@@ -996,31 +1013,36 @@ final class RulesVersion {
   /// [RepliesWithPinnedBodyFields], whether and as whom the trajectory may
   /// reply in its conversation at all. Null when none can. A reply grant
   /// under no sign-in is never chosen, since a reply is posted as someone.
+  /// With the sign-in come the row that allowed it and this version, as
+  /// every lookup here answers, since for a [RepliesWithPinnedBodyFields]
+  /// this is the only lookup that allows the reply.
   /// [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
-  SignIn? signInForReply({
+  ({SignIn signIn, RuleName row, EntryId version})? signInForReply({
     required ReplyEndpoint replyEndpoint,
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
   }) {
     final origin = replyEndpoint.origin;
-    final replyGrantsGoAs = [
+    final replyRows = [
       for (final rule in rules.rules)
         if (rule case MayMakeWebRequests(:final grant, :final where)
             when where.covers(at))
           if (grant.to case ToOwnReplyEndpoint(:final onOneOf)
               when onOneOf.contains(origin))
-            grant.goesAs,
+            (row: rule.name, goesAs: grant.goesAs),
     ];
-    for (final goesAs in replyGrantsGoAs) {
+    for (final (:row, :goesAs) in replyRows) {
       if (goesAs case GoesAsSignIn(:final signIn)
           when !pooled.contains(signIn)) {
-        return signIn;
+        return (signIn: signIn, row: row, version: entry);
       }
     }
-    for (final goesAs in replyGrantsGoAs) {
+    for (final (:row, :goesAs) in replyRows) {
       if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
-        if (leasedNow[pool] case final leased?) return leased;
+        if (leasedNow[pool] case final leased?) {
+          return (signIn: leased, row: row, version: entry);
+        }
       }
     }
     return null;
@@ -1060,9 +1082,13 @@ final class FromStartingModel<D> extends CallSettingsGrant<D> {
 
 /// The call goes as the choice [decision] allowed.
 final class ChosenUnderRow<D> extends CallSettingsGrant<D> {
-  const ChosenUnderRow(this.decision);
+  const ChosenUnderRow(this.decision, this.version);
 
   final D decision;
+
+  /// The version whose row still covered the choice, so the call's record
+  /// relies on it as well as on the decision.
+  final EntryId version;
 }
 
 /// The row [decision] named no longer covers its choice in [version], so
@@ -1078,6 +1104,19 @@ final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
   final D decision;
   final EntryId version;
   final ModelAndSignIn startingModel;
+}
+
+/// What [read] returns, with any [JsonFieldException] it throws named under
+/// [field]: checked_json names a key relative to the object it was read
+/// from, and an operator fixing a file needs the whole path. One already
+/// named under [field] passes through.
+T _under<T>(String field, T Function() read) {
+  try {
+    return read();
+  } on JsonFieldException catch (e) {
+    if (e.field.startsWith('$field.')) rethrow;
+    throw JsonFieldException('$field.${e.field}', e.wanted);
+  }
 }
 
 /// The people [who] names.

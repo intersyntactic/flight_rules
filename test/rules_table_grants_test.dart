@@ -319,28 +319,33 @@ void main() {
       Set<SignIn> pooled = const {},
     }) {
       final replyEndpoint = at ?? endpoint;
-      final signIn = rules.signInForReply(
+      final reply = rules.signInForReply(
         replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
         at: null,
       );
-      if (signIn != null) {
+      if (reply != null) {
+        expect(reply.version, rules.entry);
         expect(
-          rules.webRequestsGrantFor(
-            replyEndpoint.origin,
-            WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
-            signIn,
-            leasedNow: leasedNow,
-            pooled: pooled,
-            replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
-            at: null,
-          ),
-          isNotNull,
-          reason: 'the airlock must grant a reply as the sign-in chosen',
+          rules
+              .webRequestsGrantFor(
+                replyEndpoint.origin,
+                WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
+                reply.signIn,
+                leasedNow: leasedNow,
+                pooled: pooled,
+                replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+                at: null,
+              )
+              ?.row,
+          reply.row,
+          reason:
+              'the airlock must grant a reply as the sign-in chosen, '
+              'under the row that chose it',
         );
       }
-      return signIn;
+      return reply?.signIn;
     }
 
     test('is the named sign-in of the reply grant', () {
@@ -411,16 +416,21 @@ void main() {
       ],
     );
 
-    test('goes as the reply grant on its origin', () {
-      expect(
-        replyingOnSlack.signInForReply(
-          replyEndpoint: inChannel,
-          leasedNow: const {},
-          pooled: const {},
-          at: null,
-        ),
-        bot,
+    test('goes as the reply grant on its origin, naming its row', () {
+      // The only lookup that allows this reply, so it alone can say why.
+      final reply = replyingOnSlack.signInForReply(
+        replyEndpoint: inChannel,
+        leasedNow: const {},
+        pooled: const {},
+        at: null,
       );
+      expect(reply?.signIn, bot);
+      expect(reply?.row, isNotNull);
+      expect(
+        replyingOnSlack.rules.rowNamed(reply!.row),
+        isA<MayMakeWebRequests>(),
+      );
+      expect(reply.version, replyingOnSlack.entry);
     });
 
     test('goes as no one when no reply grant names its origin', () {
@@ -917,38 +927,59 @@ void main() {
       (teams, '/v3/conversations/x'),
       (docs, '/v1.0/drives/abc/items/x'),
     ];
-    for (final (site, raw) in cases) {
-      for (final signIn in [null, bot, other]) {
-        // Granted now, or once signIn is the bot leased from the pool.
-        final grantedSomehow =
-            [
-              const <BotPool, SignIn>{},
-              if (signIn != null) {agents: signIn},
-            ].any(
-              (leasedNow) =>
-                  withPool.fetchGrantFor(
-                    site,
-                    path(raw),
-                    signIn,
-                    leasedNow: leasedNow,
-                    pooled: const {},
-                    at: null,
-                  ) !=
-                  null,
-            );
-        expect(
-          withPool.couldEverFetch(site, path(raw), signIn, at: null),
-          grantedSomehow,
-          reason: '$site$raw as $signIn',
-        );
+    // With bot in a pool too, since a pooled bot is never granted by name.
+    for (final pooled in [
+      const <SignIn>{},
+      {bot},
+    ]) {
+      for (final (site, raw) in cases) {
+        for (final signIn in [null, bot, other]) {
+          // Granted now, or once signIn is the bot leased from the pool.
+          final grantedSomehow =
+              [
+                const <BotPool, SignIn>{},
+                if (signIn != null) {agents: signIn},
+              ].any(
+                (leasedNow) =>
+                    withPool.fetchGrantFor(
+                      site,
+                      path(raw),
+                      signIn,
+                      leasedNow: leasedNow,
+                      pooled: pooled,
+                      at: null,
+                    ) !=
+                    null,
+              );
+          expect(
+            withPool.couldEverFetch(
+              site,
+              path(raw),
+              signIn,
+              pooled: pooled,
+              at: null,
+            ),
+            grantedSomehow,
+            reason: '$site$raw as $signIn, pooled $pooled',
+          );
+        }
       }
     }
     final driveItem = path('/v1.0/drives/abc/items/x');
-    expect(rules.couldEverFetch(graph, driveItem, null, at: null), isFalse);
-    expect(rules.couldEverFetch(graph, driveItem, bot, at: null), isTrue);
-    expect(rules.couldEverFetch(graph, driveItem, other, at: null), isFalse);
+    bool could(RulesVersion v, WebPath p, SignIn? s, {Set<SignIn>? pooled}) =>
+        v.couldEverFetch(graph, p, s, pooled: pooled ?? const {}, at: null);
+    expect(could(rules, driveItem, null), isFalse);
+    expect(could(rules, driveItem, bot), isTrue);
+    expect(could(rules, driveItem, bot, pooled: {bot}), isFalse);
+    expect(could(rules, driveItem, other), isFalse);
     expect(
-      withPool.couldEverFetch(docs, path('/leased/a'), other, at: null),
+      withPool.couldEverFetch(
+        docs,
+        path('/leased/a'),
+        other,
+        pooled: const {},
+        at: null,
+      ),
       isTrue,
     );
   });
