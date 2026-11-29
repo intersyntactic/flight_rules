@@ -1,0 +1,1114 @@
+import 'package:checked_json/checked_json.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show
+        AddressInExternalSystem,
+        ReplyEndpoint,
+        RepliesUnderWebAddress,
+        RepliesWithPinnedBodyFields,
+        missionAddress;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart'
+    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_shapes/is_shapes.dart'
+    show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
+import 'package:is_sign_in_vocabulary/bot_pool.dart';
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+
+import 'grants.dart';
+import 'read_strictly.dart';
+
+/// Where a trajectory's conversation is: its own [address], and the
+/// [containingAddress] it sits inside, such as a thread's channel, or null
+/// for a chat with no threads. The two are what [missionAddress] takes.
+typedef TrajectoryAddress = ({
+  AddressInExternalSystem address,
+  AddressInExternalSystem? containingAddress,
+});
+
+/// Whose action a row covers: [Anyone] named, or one [Person].
+sealed class Who {
+  const Who();
+
+  /// [raw] as a rules file writes it: the bare word `anyone`, or
+  /// `{person: name}`. A person is always an object, so a person named
+  /// `anyone` can't be read as the keyword.
+  static Who fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_WhoWord.values, word, field)) {
+      _WhoWord.anyone => const Anyone(),
+    },
+    _ => switch (_soleCase(raw, field, _WhoCase.values)) {
+      (_WhoCase.person, final value) => Person(_personName(value, field)),
+    },
+  };
+
+  /// Whether the row covers an action by [person], or by an account on no
+  /// one's list when it is null.
+  bool covers(PersonName? person);
+
+  Object toJson();
+}
+
+/// Any person on the people list. An action by an account on no one's list
+/// is covered by no row at all, not even this one.
+final class Anyone extends Who {
+  const Anyone();
+
+  @override
+  bool covers(PersonName? person) => person != null;
+
+  @override
+  bool operator ==(Object other) => other is Anyone;
+
+  @override
+  int get hashCode => (Anyone).hashCode;
+
+  @override
+  Object toJson() => _WhoWord.anyone.name;
+}
+
+/// One person from the people list, under any of their accounts.
+final class Person extends Who {
+  const Person(this.name);
+
+  final PersonName name;
+
+  @override
+  bool covers(PersonName? person) => person == name;
+
+  @override
+  bool operator ==(Object other) => other is Person && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+
+  @override
+  Object toJson() => {_WhoCase.person.name: name.toJson()};
+}
+
+enum _WhoWord { anyone }
+
+enum _WhoCase { person }
+
+/// Which conversations a row covers: [Anywhere], [InMission] for every
+/// thread of a channel, or [InThread] for one thread.
+sealed class Where {
+  const Where();
+
+  /// [raw] as a rules file writes it: the bare word `anywhere`,
+  /// `{inMission: address}` or `{inThread: address}`.
+  static Where fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_WhereWord.values, word, field)) {
+      _WhereWord.anywhere => const Anywhere(),
+    },
+    _ => switch (_soleCase(raw, field, _WhereCase.values)) {
+      (_WhereCase.inMission, final value) => InMission(
+        _address(value, '$field.${_WhereCase.inMission.name}'),
+      ),
+      (_WhereCase.inThread, final value) => InThread(
+        _address(value, '$field.${_WhereCase.inThread.name}'),
+      ),
+    },
+  };
+
+  /// Whether the row covers a trajectory whose conversation is [at], or one
+  /// with no conversation when it is null.
+  bool covers(TrajectoryAddress? at);
+
+  Object toJson();
+}
+
+/// Every conversation, and a trajectory with none.
+final class Anywhere extends Where {
+  const Anywhere();
+
+  @override
+  bool covers(TrajectoryAddress? at) => true;
+
+  @override
+  bool operator ==(Object other) => other is Anywhere;
+
+  @override
+  int get hashCode => (Anywhere).hashCode;
+
+  @override
+  Object toJson() => _WhereWord.anywhere.name;
+}
+
+/// Every thread of the mission at [mission], as [missionAddress] groups
+/// them, so the docking station and the rules can't disagree about which
+/// mission a thread is in.
+final class InMission extends Where {
+  const InMission(this.mission);
+
+  final AddressInExternalSystem mission;
+
+  @override
+  bool covers(TrajectoryAddress? at) =>
+      at != null &&
+      missionAddress(
+            address: at.address,
+            containingAddress: at.containingAddress,
+          ) ==
+          mission;
+
+  @override
+  bool operator ==(Object other) =>
+      other is InMission && other.mission == mission;
+
+  @override
+  int get hashCode => mission.hashCode;
+
+  @override
+  Object toJson() => {_WhereCase.inMission.name: mission.value};
+}
+
+/// The one thread at [thread]. A thread's address exists only once someone
+/// has posted in it, so this row is written after its trajectory starts.
+final class InThread extends Where {
+  const InThread(this.thread);
+
+  final AddressInExternalSystem thread;
+
+  @override
+  bool covers(TrajectoryAddress? at) => at?.address == thread;
+
+  @override
+  bool operator ==(Object other) => other is InThread && other.thread == thread;
+
+  @override
+  int get hashCode => thread.hashCode;
+
+  @override
+  Object toJson() => {_WhereCase.inThread.name: thread.value};
+}
+
+enum _WhereWord { anywhere }
+
+enum _WhereCase { inMission, inThread }
+
+/// Which models a call-settings row lets a person choose: [AnyModel], or
+/// [OneOfModels].
+sealed class ModelsAllowed {
+  const ModelsAllowed();
+
+  /// [raw] as a rules file writes it: the bare word `any`, or a list of at
+  /// least one model.
+  static ModelsAllowed fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_AnyWord.values, word, field)) {
+      _AnyWord.any => const AnyModel(),
+    },
+    final List<Object?> models =>
+      OneOfModels.of([
+            for (final (i, model) in models.indexed)
+              (model is String ? ModelName.parse(model) : null) ??
+                  (throw FormatException('$field[$i]: not a model id')),
+          ]) ??
+          (throw FormatException('$field: names no model')),
+    _ => throw FormatException('$field: not any, nor a list of models'),
+  };
+
+  bool covers(ModelName model);
+
+  Object toJson();
+}
+
+final class AnyModel extends ModelsAllowed {
+  const AnyModel();
+
+  @override
+  bool covers(ModelName model) => true;
+
+  @override
+  bool operator ==(Object other) => other is AnyModel;
+
+  @override
+  int get hashCode => (AnyModel).hashCode;
+
+  @override
+  Object toJson() => _AnyWord.any.name;
+}
+
+final class OneOfModels extends ModelsAllowed {
+  const OneOfModels._(this.models);
+
+  /// The models, or null when [models] names none, since a row that lets
+  /// no model be chosen could never match.
+  static OneOfModels? of(Iterable<ModelName> models) {
+    final all = Set<ModelName>.unmodifiable(models);
+    return all.isEmpty ? null : OneOfModels._(all);
+  }
+
+  final Set<ModelName> models;
+
+  @override
+  bool covers(ModelName model) => models.contains(model);
+
+  @override
+  bool operator ==(Object other) =>
+      other is OneOfModels &&
+      other.models.length == models.length &&
+      other.models.containsAll(models);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(models);
+
+  @override
+  Object toJson() => [for (final model in models) model.value];
+}
+
+/// How hard a call-settings row lets a person ask the model to work:
+/// [AnyEffort], or [EffortUpTo] a level.
+sealed class EffortAllowed {
+  const EffortAllowed();
+
+  /// [raw] as a rules file writes it: the bare word `any`, or
+  /// `{upTo: level}`. A level is a bare word too, so a limit is always an
+  /// object and no level can be read as `any`.
+  static EffortAllowed fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_AnyWord.values, word, field)) {
+      _AnyWord.any => const AnyEffort(),
+    },
+    _ => switch (_soleCase(raw, field, _EffortCase.values)) {
+      (_EffortCase.upTo, final value) =>
+        EffortUpTo.of(
+              Effort.parse(value) ??
+                  (throw FormatException('$field.upTo: not an effort level')),
+            ) ??
+            (throw FormatException(
+              '$field.upTo: not a level this code knows: $value',
+            )),
+    },
+  };
+
+  /// Whether a call at [effort] is covered, or at the provider's own
+  /// default when it is null.
+  bool covers(Effort? effort);
+
+  Object toJson();
+}
+
+/// Any level, and the provider's own default.
+final class AnyEffort extends EffortAllowed {
+  const AnyEffort();
+
+  @override
+  bool covers(Effort? effort) => true;
+
+  @override
+  bool operator ==(Object other) => other is AnyEffort;
+
+  @override
+  int get hashCode => (AnyEffort).hashCode;
+
+  @override
+  Object toJson() => _AnyWord.any.name;
+}
+
+/// Levels up to [limit], by [Effort.rank]. A level this code doesn't know
+/// ranks above every limit, so it is never covered. The provider's own
+/// default is not covered either: it could be any level.
+final class EffortUpTo extends EffortAllowed {
+  const EffortUpTo._(this.limit);
+
+  /// The limit, or null when [limit] is a level this code doesn't know,
+  /// since no level could be compared with it.
+  static EffortUpTo? of(Effort limit) =>
+      Effort.known.contains(limit) ? EffortUpTo._(limit) : null;
+
+  final Effort limit;
+
+  @override
+  bool covers(Effort? effort) => effort != null && effort.rank <= limit.rank;
+
+  @override
+  bool operator ==(Object other) => other is EffortUpTo && other.limit == limit;
+
+  @override
+  int get hashCode => limit.hashCode;
+
+  @override
+  Object toJson() => {_EffortCase.upTo.name: limit.wire};
+}
+
+enum _AnyWord { any }
+
+enum _EffortCase { upTo }
+
+/// Which missions a crossing row lets a message go to: [ToAnyMission], or
+/// [ToMission].
+sealed class MissionsReached {
+  const MissionsReached();
+
+  /// [raw] as a rules file writes it: the bare word `anyMission`, or
+  /// `{mission: address}`.
+  static MissionsReached fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_MissionWord.values, word, field)) {
+      _MissionWord.anyMission => const ToAnyMission(),
+    },
+    _ => switch (_soleCase(raw, field, _MissionCase.values)) {
+      (_MissionCase.mission, final value) => ToMission(
+        _address(value, '$field.${_MissionCase.mission.name}'),
+      ),
+    },
+  };
+
+  bool reaches(AddressInExternalSystem mission);
+
+  Object toJson();
+}
+
+final class ToAnyMission extends MissionsReached {
+  const ToAnyMission();
+
+  @override
+  bool reaches(AddressInExternalSystem mission) => true;
+
+  @override
+  bool operator ==(Object other) => other is ToAnyMission;
+
+  @override
+  int get hashCode => (ToAnyMission).hashCode;
+
+  @override
+  Object toJson() => _MissionWord.anyMission.name;
+}
+
+final class ToMission extends MissionsReached {
+  const ToMission(this.mission);
+
+  final AddressInExternalSystem mission;
+
+  @override
+  bool reaches(AddressInExternalSystem mission) => mission == this.mission;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ToMission && other.mission == mission;
+
+  @override
+  int get hashCode => mission.hashCode;
+
+  @override
+  Object toJson() => {_MissionCase.mission.name: mission.value};
+}
+
+enum _MissionWord { anyMission }
+
+enum _MissionCase { mission }
+
+/// What must happen before a crossing goes: [NeedsNothingFirst],
+/// [NeedsOkayFrom] someone, or [NeedsProjection].
+sealed class NeedsFirst {
+  const NeedsFirst();
+
+  /// [raw] as a rules file writes it: the bare word `nothing` or
+  /// `projection`, or `{okayFrom: who}`.
+  static NeedsFirst fromJson(Object? raw, String field) => switch (raw) {
+    final String word => switch (oneOf(_NeedsWord.values, word, field)) {
+      _NeedsWord.nothing => const NeedsNothingFirst(),
+      _NeedsWord.projection => const NeedsProjection(),
+    },
+    _ => switch (_soleCase(raw, field, _NeedsCase.values)) {
+      (_NeedsCase.okayFrom, final value) => NeedsOkayFrom(
+        Who.fromJson(value, '$field.${_NeedsCase.okayFrom.name}'),
+      ),
+    },
+  };
+
+  Object toJson();
+}
+
+final class NeedsNothingFirst extends NeedsFirst {
+  const NeedsNothingFirst();
+
+  @override
+  bool operator ==(Object other) => other is NeedsNothingFirst;
+
+  @override
+  int get hashCode => (NeedsNothingFirst).hashCode;
+
+  @override
+  Object toJson() => _NeedsWord.nothing.name;
+}
+
+/// Someone [who] covers, in the sending conversation, okays that exact text
+/// going out.
+final class NeedsOkayFrom extends NeedsFirst {
+  const NeedsOkayFrom(this.who);
+
+  final Who who;
+
+  @override
+  bool operator ==(Object other) => other is NeedsOkayFrom && other.who == who;
+
+  @override
+  int get hashCode => who.hashCode;
+
+  @override
+  Object toJson() => {_NeedsCase.okayFrom.name: who.toJson()};
+}
+
+/// The text is drawn up by a Projection, not relayed.
+final class NeedsProjection extends NeedsFirst {
+  const NeedsProjection();
+
+  @override
+  bool operator ==(Object other) => other is NeedsProjection;
+
+  @override
+  int get hashCode => (NeedsProjection).hashCode;
+
+  @override
+  Object toJson() => _NeedsWord.projection.name;
+}
+
+enum _NeedsWord { nothing, projection }
+
+enum _NeedsCase { okayFrom }
+
+/// One row of a [RulesTable]: it grants one thing, [where], under its
+/// [name]. Each kind carries only the columns it uses, so a row the airlock
+/// couldn't enforce can't be built: a fetch row names no person, and a
+/// call-settings row needs nothing first, since the person choosing is the
+/// one acting.
+sealed class Rule {
+  const Rule(this.name, this.where);
+
+  /// The row's name, unique in its table, which a decision records as what
+  /// allowed it.
+  final RuleName name;
+
+  final Where where;
+
+  static Rule fromJson(JsonObject json, String field) {
+    final allows = json.object('allows');
+    final kind = oneOf(
+      _RuleKind.values,
+      allows.string('kind'),
+      '$field.allows.kind',
+    );
+    exactly(field, json, switch (kind) {
+      _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
+      _RuleKind.sendToMission => const {
+        'name',
+        'who',
+        'where',
+        'allows',
+        'needsFirst',
+      },
+      _RuleKind.fetch ||
+      _RuleKind.makeWebRequests => const {'name', 'where', 'allows'},
+    });
+    final name =
+        RuleName.parse(json.string('name')) ??
+        (throw FormatException('$field.name: not a row name'));
+    final where = Where.fromJson(json.raw('where'), '$field.where');
+    Who who() => Who.fromJson(json.raw('who'), '$field.who');
+    final at = '$field.allows';
+    switch (kind) {
+      case _RuleKind.chooseCallSettings:
+        exactly(at, allows, const {'kind', 'signIn', 'models', 'effort'});
+        return MayChooseCallSettings(
+          name: name,
+          who: who(),
+          where: where,
+          signIn:
+              ModelSignInName.parse(allows.string('signIn')) ??
+              (throw FormatException('$at.signIn: not a model sign-in')),
+          models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
+          effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
+        );
+      case _RuleKind.sendToMission:
+        exactly(at, allows, const {'kind', 'to'});
+        return MaySendToMission(
+          name: name,
+          who: who(),
+          where: where,
+          to: MissionsReached.fromJson(allows.raw('to'), '$at.to'),
+          needsFirst: NeedsFirst.fromJson(
+            json.raw('needsFirst'),
+            '$field.needsFirst',
+          ),
+        );
+      case _RuleKind.fetch:
+        exactly(at, allows, const {'kind', 'grant'});
+        return MayFetch(
+          name: name,
+          where: where,
+          grant: GrantToFetch.fromJson(allows.object('grant'), '$at.grant'),
+        );
+      case _RuleKind.makeWebRequests:
+        exactly(at, allows, const {'kind', 'grant'});
+        return MayMakeWebRequests(
+          name: name,
+          where: where,
+          grant: GrantToMakeWebRequests.fromJson(
+            allows.object('grant'),
+            '$at.grant',
+          ),
+        );
+    }
+  }
+
+  /// Every person the row names, in `who` or in what it needs first.
+  Iterable<PersonName> get peopleNamed;
+
+  JsonObject toJson();
+}
+
+/// A person [who] covers may choose to have calls go as [signIn], with a
+/// model [models] covers, at an effort [effort] covers.
+final class MayChooseCallSettings extends Rule {
+  const MayChooseCallSettings({
+    required RuleName name,
+    required this.who,
+    required Where where,
+    required this.signIn,
+    required this.models,
+    required this.effort,
+  }) : super(name, where);
+
+  final Who who;
+  final ModelSignInName signIn;
+  final ModelsAllowed models;
+  final EffortAllowed effort;
+
+  /// Whether the row lets [person], in a trajectory at [at], choose
+  /// [settings] at [effortChosen].
+  bool coversChoice({
+    required PersonName? person,
+    required TrajectoryAddress? at,
+    required ModelAndSignIn settings,
+    required Effort? effortChosen,
+  }) =>
+      who.covers(person) &&
+      where.covers(at) &&
+      settings.signIn == signIn &&
+      models.covers(settings.model) &&
+      effort.covers(effortChosen);
+
+  @override
+  Iterable<PersonName> get peopleNamed => _peopleIn(who);
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'who': who.toJson(),
+    'where': where.toJson(),
+    'allows': {
+      'kind': _RuleKind.chooseCallSettings.name,
+      'signIn': signIn.name,
+      'models': models.toJson(),
+      'effort': effort.toJson(),
+    },
+  });
+}
+
+/// The mission's commander may send words of a person [who] covers to a
+/// mission [to] reaches, once what [needsFirst] names has happened.
+final class MaySendToMission extends Rule {
+  const MaySendToMission({
+    required RuleName name,
+    required this.who,
+    required Where where,
+    required this.to,
+    required this.needsFirst,
+  }) : super(name, where);
+
+  final Who who;
+  final MissionsReached to;
+  final NeedsFirst needsFirst;
+
+  @override
+  Iterable<PersonName> get peopleNamed => [
+    ..._peopleIn(who),
+    if (needsFirst case NeedsOkayFrom(:final who)) ..._peopleIn(who),
+  ];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'who': who.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _RuleKind.sendToMission.name, 'to': to.toJson()},
+    'needsFirst': needsFirst.toJson(),
+  });
+}
+
+/// A trajectory may fetch as [grant] lets it.
+final class MayFetch extends Rule {
+  const MayFetch({
+    required RuleName name,
+    required Where where,
+    required this.grant,
+  }) : super(name, where);
+
+  final GrantToFetch grant;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _RuleKind.fetch.name, 'grant': grant.toJson()},
+  });
+}
+
+/// A trajectory's tools may make web requests as [grant] lets them.
+final class MayMakeWebRequests extends Rule {
+  const MayMakeWebRequests({
+    required RuleName name,
+    required Where where,
+    required this.grant,
+  }) : super(name, where);
+
+  final GrantToMakeWebRequests grant;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _RuleKind.makeWebRequests.name, 'grant': grant.toJson()},
+  });
+}
+
+enum _RuleKind { chooseCallSettings, sendToMission, fetch, makeWebRequests }
+
+/// The formats a rules table is written in. A reader learns a format before
+/// any writer moves to it, so an entry names the one it was written in.
+enum RulesTableFormat { v1 }
+
+/// One version of the live rules: the model calls start on, the people
+/// list, and the rows. Rows only ever add, so an action is allowed exactly
+/// when some row covers it, and nothing decides which row wins.
+///
+/// No two rows share a name, and every person a row names is on [people].
+/// Neither can be built otherwise.
+final class RulesTable {
+  RulesTable._(this.startingModel, this.people, this._rowsByName);
+
+  /// The table, or null when two of [rules] share a name, or one names a
+  /// person not on [people].
+  static RulesTable? of({
+    required ModelAndSignIn startingModel,
+    required PersonAccounts people,
+    required Iterable<Rule> rules,
+  }) => switch (_indexRows(people, rules)) {
+    (final rows, null) => RulesTable._(startingModel, people, rows),
+    (_, _?) => null,
+  };
+
+  /// [rules] by name, in the order given, and what breaks the rules [of]
+  /// holds them to, with the row's place in [rules], or null when nothing
+  /// does.
+  static (Map<RuleName, Rule>, String?) _indexRows(
+    PersonAccounts people,
+    Iterable<Rule> rules,
+  ) {
+    final byName = <RuleName, Rule>{};
+    for (final (i, rule) in rules.indexed) {
+      if (byName.containsKey(rule.name)) {
+        return (const {}, '[$i].name: two rows are named ${rule.name}');
+      }
+      for (final person in rule.peopleNamed) {
+        if (people.accountsOf(person) == null) {
+          return (const {}, '[$i]: names $person, who is not on the list');
+        }
+      }
+      byName[rule.name] = rule;
+    }
+    return (Map.unmodifiable(byName), null);
+  }
+
+  /// [json] read back, strictly: a key it does not know, or a part that is
+  /// not what it names, throws a [FormatException] naming the part. A key
+  /// it does not know is never skipped, since a reader that skipped one
+  /// would skip whatever it restricts.
+  static RulesTable fromJson(JsonObject json, [String field = 'rulesTable']) {
+    exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
+    switch (oneOf(
+      RulesTableFormat.values,
+      json.string('format'),
+      '$field.format',
+    )) {
+      case RulesTableFormat.v1:
+    }
+    exactly('$field.startingModel', json.object('startingModel'), const {
+      'signIn',
+      'model',
+    });
+    final ModelAndSignIn startingModel;
+    try {
+      startingModel = ModelAndSignIn.fromJson(json.raw('startingModel'));
+    } on FormatException catch (e) {
+      throw FormatException('$field.startingModel: ${e.message}');
+    }
+    final PersonAccounts people;
+    try {
+      people = PersonAccounts.fromJson(json.object('people'));
+    } on JsonFieldException catch (e) {
+      throw JsonFieldException('$field.people.${e.field}', e.wanted);
+    }
+    final (rows, why) = _indexRows(people, [
+      for (final (i, row) in json.objects('rules').indexed)
+        Rule.fromJson(row, '$field.rules[$i]'),
+    ]);
+    if (why != null) throw FormatException('$field.rules$why');
+    return RulesTable._(startingModel, people, rows);
+  }
+
+  /// The model and sign-in a trajectory's calls go as when no one has
+  /// chosen otherwise, granted by whoever wrote the table.
+  final ModelAndSignIn startingModel;
+
+  /// Each person, with every account that is theirs.
+  final PersonAccounts people;
+
+  final Map<RuleName, Rule> _rowsByName;
+
+  /// The rows, in the order the table lists them.
+  Iterable<Rule> get rules => _rowsByName.values;
+
+  /// The row named [name], or null when the table has none.
+  Rule? rowNamed(RuleName name) => _rowsByName[name];
+
+  JsonObject toJson() => JsonObject.of({
+    'format': RulesTableFormat.v1.name,
+    'startingModel': startingModel.toJson(),
+    'people': people.toJson(),
+    'rules': [for (final rule in rules) rule.toJson()],
+  });
+}
+
+/// A [rules] table as the logbook holds it: the version written as [entry].
+/// Every lookup answers with the row that allowed it and this version, so
+/// the logbook can always say why something was allowed.
+final class RulesVersion {
+  const RulesVersion(this.entry, this.rules);
+
+  /// The logbook entry that wrote this version, which a decision lists as
+  /// relied on.
+  final EntryId entry;
+
+  final RulesTable rules;
+
+  /// The first row that lets [chooser]'s person choose [settings] at
+  /// [effortChosen] in a trajectory at [at], with that person and this
+  /// version; null when none does, or [chooser] is no one's account.
+  ({RuleName row, PersonName person, EntryId version})? choiceRowFor({
+    required ActorId chooser,
+    required TrajectoryAddress? at,
+    required ModelAndSignIn settings,
+    required Effort? effortChosen,
+  }) {
+    final person = rules.people.personOf(chooser);
+    if (person == null) return null;
+    for (final rule in rules.rules) {
+      if (rule is MayChooseCallSettings &&
+          rule.coversChoice(
+            person: person,
+            at: at,
+            settings: settings,
+            effortChosen: effortChosen,
+          )) {
+        return (row: rule.name, person: person, version: entry);
+      }
+    }
+    return null;
+  }
+
+  /// What the next model call of a trajectory at [at] goes as, given the
+  /// airlock's [newestAllowedChoice]: its decision, the row that decision
+  /// named, who chose, and what.
+  ///
+  /// The row is looked up by name in this version, never searched for
+  /// again, since rows overlap and a second search could name another row.
+  /// The chooser's person is found again on this version's list, so an
+  /// account taken off a person withdraws their choices. Never null: a
+  /// withdrawn choice falls back to this version's [RulesTable.startingModel].
+  CallSettingsGrant<D> callSettingsGrantFor<D>({
+    required ({
+      D decision,
+      RuleName row,
+      ActorId chooser,
+      ModelAndSignIn settings,
+      Effort? effortChosen,
+    })?
+    newestAllowedChoice,
+    required TrajectoryAddress? at,
+  }) {
+    if (newestAllowedChoice == null) {
+      return FromStartingModel(entry, rules.startingModel);
+    }
+    final (:decision, :row, :chooser, :settings, :effortChosen) =
+        newestAllowedChoice;
+    return switch (rules.rowNamed(row)) {
+      final MayChooseCallSettings rule
+          when rule.coversChoice(
+            person: rules.people.personOf(chooser),
+            at: at,
+            settings: settings,
+            effortChosen: effortChosen,
+          ) =>
+        ChosenUnderRow(decision),
+      MayChooseCallSettings() ||
+      MaySendToMission() ||
+      MayFetch() ||
+      MayMakeWebRequests() ||
+      null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
+    };
+  }
+
+  /// The row whose grant lets a fetch from [path] on [site] go as [signIn],
+  /// or as nobody when it is null, for a trajectory at [at], with this
+  /// version and the prefix it was granted under, for the request's
+  /// `grantedPathPrefix`; null when none does. [leasedNow] and [pooled] are
+  /// as [webRequestsGrantFor] takes them.
+  ({
+    RuleName row,
+    EntryId version,
+    GrantToFetch grant,
+    PathPrefix grantedPathPrefix,
+  })?
+  fetchGrantFor(
+    Origin site,
+    WebPath path,
+    SignIn? signIn, {
+    required Map<BotPool, SignIn> leasedNow,
+    required Set<SignIn> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
+      for (final rule in rules.rules) {
+        if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
+          if (grant.goesAs != goesAs) continue;
+          if (grant.from.prefixCovering(site, path) case final prefix?) {
+            return (
+              row: rule.name,
+              version: entry,
+              grant: grant,
+              grantedPathPrefix: prefix,
+            );
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Whether some fetch row covering a trajectory at [at] reaches [path] on
+  /// [site] and could let it go as [signIn], or as nobody when it is null.
+  /// False means [fetchGrantFor] refuses that fetch under this version
+  /// whatever the leases and pools, so a fixed fetch can be judged when a
+  /// tool is given. A grant to a pool's leased bot counts for any sign-in,
+  /// since which bot is leased is known only when the fetch runs.
+  bool couldEverFetch(
+    Origin site,
+    WebPath path,
+    SignIn? signIn, {
+    required TrajectoryAddress? at,
+  }) => rules.rules.any(
+    (rule) => switch (rule) {
+      MayFetch(:final grant, :final where) =>
+        where.covers(at) &&
+            grant.from.prefixCovering(site, path) != null &&
+            switch (grant.goesAs) {
+              GoesAsNobody() => signIn == null,
+              GoesAsSignIn(signIn: final named) => named == signIn,
+              GoesAsBotLeasedFrom() => signIn != null,
+            },
+      MayChooseCallSettings() ||
+      MaySendToMission() ||
+      MayMakeWebRequests() => false,
+    },
+  );
+
+  /// The row whose grant lets a web request to [path] on [site] go as
+  /// [signIn], or as nobody when it is null, for a trajectory at [at], with
+  /// this version and the prefix it was granted under, for the request's
+  /// `grantedPathPrefix`; null when none does. Every request a tool builds
+  /// is decided on its own, and all of them must have a grant.
+  ///
+  /// [leasedNow] is each bot this trajectory holds a lease on right now, by
+  /// the pool it came from; [pooled] is every sign-in ever added to any
+  /// pool, whoever holds it, since a bot taken out of a pool must not
+  /// become grantable by name while a lease on it may still run.
+  /// [replyEndpoint] is where replies to the event that started this
+  /// trajectory go, or null when no event did. A [ToOwnReplyEndpoint] grant
+  /// lets a request through only under a [RepliesUnderWebAddress] prefix;
+  /// for a [RepliesWithPinnedBodyFields] it lets none through, since the
+  /// conversation is named in the body, which these rules never read, so
+  /// such a reply leaves only as one the airlock builds from the endpoint.
+  ///
+  /// A request under no sign-in matches only a [GoesAsNobody] grant, so a
+  /// grant to reach a site anonymously never lets the trajectory make
+  /// requests there as a bot. One under a sign-in matches a
+  /// [GoesAsBotLeasedFrom] grant whose pool's lease is that sign-in, or,
+  /// for a sign-in in no pool, a grant of that sign-in. A pooled bot's
+  /// sign-in is never granted by name, so no rules can let a trajectory
+  /// post as a bot leased to another. When both match, the grant of the
+  /// sign-in is returned, since it relies on no lease.
+  ({
+    RuleName row,
+    EntryId version,
+    GrantToMakeWebRequests grant,
+    PathPrefix grantedPathPrefix,
+  })?
+  webRequestsGrantFor(
+    Origin site,
+    WebPath path,
+    SignIn? signIn, {
+    required Map<BotPool, SignIn> leasedNow,
+    required Set<SignIn> pooled,
+    required ReplyEndpoint? replyEndpoint,
+    required TrajectoryAddress? at,
+  }) {
+    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
+      for (final rule in rules.rules) {
+        if (rule case MayMakeWebRequests(:final grant)
+            when rule.where.covers(at)) {
+          if (grant.goesAs != goesAs) continue;
+          if (grant.to.prefixCovering(site, path, replyEndpoint)
+              case final prefix?) {
+            return (
+              row: rule.name,
+              version: entry,
+              grant: grant,
+              grantedPathPrefix: prefix,
+            );
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The sign-in a reply to [replyEndpoint] can go as, for a trajectory at
+  /// [at]: one a [ToOwnReplyEndpoint] row covering it on
+  /// [replyEndpoint]'s origin goes as, by name before by lease, as
+  /// [webRequestsGrantFor] prefers, so every request the loop builds under
+  /// a [RepliesUnderWebAddress] goes as it is granted. For a
+  /// [RepliesWithPinnedBodyFields], whether and as whom the trajectory may
+  /// reply in its conversation at all. Null when none can. A reply grant
+  /// under no sign-in is never chosen, since a reply is posted as someone.
+  /// [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
+  SignIn? signInForReply({
+    required ReplyEndpoint replyEndpoint,
+    required Map<BotPool, SignIn> leasedNow,
+    required Set<SignIn> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    final origin = replyEndpoint.origin;
+    final replyGrantsGoAs = [
+      for (final rule in rules.rules)
+        if (rule case MayMakeWebRequests(:final grant, :final where)
+            when where.covers(at))
+          if (grant.to case ToOwnReplyEndpoint(:final onOneOf)
+              when onOneOf.contains(origin))
+            grant.goesAs,
+    ];
+    for (final goesAs in replyGrantsGoAs) {
+      if (goesAs case GoesAsSignIn(:final signIn)
+          when !pooled.contains(signIn)) {
+        return signIn;
+      }
+    }
+    for (final goesAs in replyGrantsGoAs) {
+      if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
+        if (leasedNow[pool] case final leased?) return leased;
+      }
+    }
+    return null;
+  }
+
+  /// Each [GoesAs] a request under [signIn] may be granted by, the one
+  /// relying on no lease first.
+  static List<GoesAs> _goesAsFor(
+    SignIn? signIn,
+    Map<BotPool, SignIn> leasedNow,
+    Set<SignIn> pooled,
+  ) => switch (signIn) {
+    null => const [GoesAsNobody()],
+    final SignIn signIn => [
+      if (!pooled.contains(signIn)) GoesAsSignIn(signIn),
+      for (final MapEntry(key: pool, value: leased) in leasedNow.entries)
+        if (leased == signIn) GoesAsBotLeasedFrom(pool),
+    ],
+  };
+}
+
+/// What a model call goes as, and why: [FromStartingModel] when no one
+/// chose, [ChosenUnderRow] when the newest choice still stands, or
+/// [WithdrawnToStartingModel] when the rules no longer cover it. [D] is the
+/// airlock's decision on a choice, which already names its row.
+sealed class CallSettingsGrant<D> {
+  const CallSettingsGrant();
+}
+
+/// No one chose, so the call goes as [startingModel], from [version].
+final class FromStartingModel<D> extends CallSettingsGrant<D> {
+  const FromStartingModel(this.version, this.startingModel);
+
+  final EntryId version;
+  final ModelAndSignIn startingModel;
+}
+
+/// The call goes as the choice [decision] allowed.
+final class ChosenUnderRow<D> extends CallSettingsGrant<D> {
+  const ChosenUnderRow(this.decision);
+
+  final D decision;
+}
+
+/// The row [decision] named no longer covers its choice in [version], so
+/// the call goes as that version's [startingModel], and the record says
+/// which choice was withdrawn so the person can be told.
+final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
+  const WithdrawnToStartingModel(
+    this.decision,
+    this.version,
+    this.startingModel,
+  );
+
+  final D decision;
+  final EntryId version;
+  final ModelAndSignIn startingModel;
+}
+
+/// The people [who] names.
+Iterable<PersonName> _peopleIn(Who who) => switch (who) {
+  Anyone() => const [],
+  Person(:final name) => [name],
+};
+
+/// The one case [raw] names, an object with exactly one key from [cases],
+/// and that key's value; a [FormatException] naming [field] otherwise.
+(K, Object?) _soleCase<K extends Enum>(
+  Object? raw,
+  String field,
+  List<K> cases,
+) {
+  final object =
+      JsonObject.parse(raw) ??
+      (throw FormatException('$field: not a word, nor an object'));
+  if (object.keys.length != 1) {
+    throw FormatException(
+      '$field: not one of ${cases.map((c) => c.name).join(', ')}',
+    );
+  }
+  final key = object.keys.single;
+  return (oneOf(cases, key, field), object.raw(key));
+}
+
+PersonName _personName(Object? raw, String field) =>
+    (raw is String ? PersonName.parse(raw) : null) ??
+    (throw FormatException('$field.person: not a person\'s name'));
+
+AddressInExternalSystem _address(Object? raw, String field) =>
+    (raw is String ? AddressInExternalSystem.parse(raw) : null) ??
+    (throw FormatException('$field: not an address'));

@@ -1,0 +1,152 @@
+import 'package:checked_json/checked_json.dart';
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
+    show ProgramName, decodeProgramName, encodeProgramName;
+import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
+    show OneActionTool, ToolName;
+
+import 'read_strictly.dart';
+
+/// What a trajectory is made of, fixed when it is admitted: whether its
+/// programs have a network, the programs it may run and needs, and the
+/// tools it is given. What may leave the machine is not here: that is the
+/// live rules table's, decided at every action, so a grant taken away
+/// reaches threads already open.
+///
+/// Every program in [programsItNeeds] is one in [programsItMayRun], so a
+/// trajectory never needs a program it could not run; and no two of
+/// [givenTools] share a name, so a model's call by name reaches exactly
+/// one.
+final class TrajectoryMakeup {
+  const TrajectoryMakeup._(
+    this.programsNetwork,
+    this.programsItMayRun,
+    this.programsItNeeds,
+    this.givenTools,
+  );
+
+  /// The makeup, or null when a program in [programsItNeeds] is not in
+  /// [programsItMayRun], or two of [givenTools] share a name.
+  static TrajectoryMakeup? of({
+    required ProgramsNetwork programsNetwork,
+    required Iterable<ProgramName> programsItMayRun,
+    required Iterable<ProgramName> programsItNeeds,
+    required Iterable<OneActionTool> givenTools,
+  }) {
+    final mayRun = Set<ProgramName>.unmodifiable(programsItMayRun);
+    final needs = Set<ProgramName>.unmodifiable(programsItNeeds);
+    final (tools, toolsBreak) = _toolsByName(givenTools);
+    return toolsBreak == null && _whyNot(mayRun, needs) == null
+        ? TrajectoryMakeup._(programsNetwork, mayRun, needs, tools)
+        : null;
+  }
+
+  /// Which part breaks the rules [of] holds the makeup to, and how, with
+  /// the part's name relative to it; null when none does.
+  static String? _whyNot(Set<ProgramName> mayRun, Set<ProgramName> needs) {
+    final notAllowed = needs.difference(mayRun);
+    if (notAllowed.isNotEmpty) {
+      return 'programsItNeeds: not in programsItMayRun: '
+          '${notAllowed.join(', ')}';
+    }
+    return null;
+  }
+
+  /// [tools] by name, in the order given, and why they break the rules [of]
+  /// holds them to, as [_whyNot] says it, or null when no two share a name.
+  static (Map<ToolName, OneActionTool>, String?) _toolsByName(
+    Iterable<OneActionTool> tools,
+  ) {
+    final byName = <ToolName, OneActionTool>{};
+    for (final tool in tools) {
+      if (byName.containsKey(tool.name)) {
+        return (const {}, 'givenTools: two tools are named ${tool.name}');
+      }
+      byName[tool.name] = tool;
+    }
+    return (Map.unmodifiable(byName), null);
+  }
+
+  /// [json] read back, strictly: a key it does not know, or a part that is
+  /// not what it names, throws a [FormatException] naming the part. Every
+  /// key is required.
+  static TrajectoryMakeup fromJson(
+    JsonObject json, [
+    String field = 'trajectoryMakeup',
+  ]) {
+    exactly(field, json, const {
+      'programsNetwork',
+      'programsItMayRun',
+      'programsItNeeds',
+      'givenTools',
+    });
+    final programsNetwork = oneOf(
+      ProgramsNetwork.values,
+      json.string('programsNetwork'),
+      '$field.programsNetwork',
+    );
+    List<ProgramName> programs(String key) => [
+      for (final (i, name) in json.list(key).indexed)
+        decodeProgramName(name, '$field.$key[$i]'),
+    ];
+    final mayRun = Set<ProgramName>.unmodifiable(programs('programsItMayRun'));
+    final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
+    final why = _whyNot(mayRun, needs);
+    if (why != null) throw FormatException('$field.$why');
+    final (tools, toolsBreak) = _toolsByName([
+      for (final (i, tool) in json.list('givenTools').indexed)
+        switch (JsonObject.parse(tool)) {
+              final object? => OneActionTool.parse(object),
+              null => null,
+            } ??
+            (throw FormatException(
+              '$field.givenTools[$i]: not a one-action tool',
+            )),
+    ]);
+    if (toolsBreak != null) throw FormatException('$field.$toolsBreak');
+    return TrajectoryMakeup._(programsNetwork, mayRun, needs, tools);
+  }
+
+  final ProgramsNetwork programsNetwork;
+
+  /// The programs the trajectory may run, by name. A program the machine
+  /// lacks may still be here.
+  final Set<ProgramName> programsItMayRun;
+
+  /// The programs the trajectory needs: a machine lacking one of them can't
+  /// start it.
+  final Set<ProgramName> programsItNeeds;
+
+  /// The tools the trajectory is given, by name, in the order listed. A
+  /// tool adds no reach: the airlock decides each action it proposes
+  /// against the newest rules table, so a tool whose grant is taken away is
+  /// still given, and every request it makes is refused.
+  final Map<ToolName, OneActionTool> givenTools;
+
+  /// Whether the trajectory may run [program].
+  bool allowsProgram(ProgramName program) => programsItMayRun.contains(program);
+
+  JsonObject toJson() => JsonObject.of({
+    'programsNetwork': programsNetwork.name,
+    'programsItMayRun': [
+      for (final program in programsItMayRun) encodeProgramName(program),
+    ],
+    'programsItNeeds': [
+      for (final program in programsItNeeds) encodeProgramName(program),
+    ],
+    'givenTools': [for (final tool in givenTools.values) tool.toJson()],
+  });
+}
+
+/// Whether a trajectory's programs can reach a network themselves. Reading,
+/// writing and running a program carry nothing off the machine by
+/// themselves; a program leaves only through its own network.
+enum ProgramsNetwork {
+  /// The suit has no network of its own: a program reaches nothing off
+  /// this machine, and only the web driver can.
+  noNetworkOfTheirOwn,
+
+  /// The suit shares this machine's network: a program can reach any site
+  /// itself. The web grants then limit only the web driver, not the
+  /// trajectory.
+  sharesThisMachinesNetwork,
+}

@@ -1,6 +1,4 @@
 import 'package:checked_json/checked_json.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelSignInName;
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -10,250 +8,15 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
 import 'path_pattern.dart';
 import 'read_strictly.dart';
 
-/// A trajectory's rules: every way words can get off this machine, and what
-/// each may carry where.
-///
-/// Files need no rule, and which programs may run is [FlightRules]'s:
-/// reading, writing and running a program carry nothing off the machine by
-/// themselves. A program can leave only through its own network, which
-/// [programsNetwork] decides. A model
-/// call, a fetch or a web request carries the case's words away, so each is
-/// named here.
-final class WhatMayLeaveThisMachine {
-  WhatMayLeaveThisMachine({
-    required Iterable<ModelSignInName> modelSignInsCallsMayGoOutAs,
-    required Iterable<GrantToFetch> fetchesMayReach,
-    required Iterable<GrantToMakeWebRequests> webRequestsMayReach,
-    required this.programsNetwork,
-  }) : modelSignInsCallsMayGoOutAs = Set.unmodifiable(
-         modelSignInsCallsMayGoOutAs,
-       ),
-       fetchesMayReach = Set.unmodifiable(fetchesMayReach),
-       webRequestsMayReach = Set.unmodifiable(webRequestsMayReach);
-
-  /// [json] read back, strictly: a key it does not know, or a part that is
-  /// not what it names, throws a [FormatException] naming the part. A key
-  /// it does not know is never skipped, since a reader that skipped one
-  /// would skip whatever it restricts.
-  static WhatMayLeaveThisMachine fromJson(
-    JsonObject json, [
-    String field = 'whatMayLeaveThisMachine',
-  ]) {
-    exactly(field, json, const {
-      'modelSignInsCallsMayGoOutAs',
-      'fetchesMayReach',
-      'webRequestsMayReach',
-      'programsNetwork',
-    });
-    return WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [
-        for (final (i, name)
-            in json.strings('modelSignInsCallsMayGoOutAs').indexed)
-          ModelSignInName.parse(name) ??
-              (throw FormatException(
-                '$field.modelSignInsCallsMayGoOutAs[$i]: '
-                'not a model sign-in name: $name',
-              )),
-      ],
-      fetchesMayReach: [
-        for (final (i, grant) in json.objects('fetchesMayReach').indexed)
-          GrantToFetch.fromJson(grant, '$field.fetchesMayReach[$i]'),
-      ],
-      webRequestsMayReach: [
-        for (final (i, grant) in json.objects('webRequestsMayReach').indexed)
-          GrantToMakeWebRequests.fromJson(
-            grant,
-            '$field.webRequestsMayReach[$i]',
-          ),
-      ],
-      programsNetwork: oneOf(
-        ProgramsNetwork.values,
-        json.string('programsNetwork'),
-        '$field.programsNetwork',
-      ),
-    );
-  }
-
-  /// The model sign-ins a model call for this trajectory may go out as, by
-  /// name. The airlock makes the call; the loop holds no credential.
-  final Set<ModelSignInName> modelSignInsCallsMayGoOutAs;
-
-  /// Where a fetch for this trajectory may read from, and who it goes as.
-  final Set<GrantToFetch> fetchesMayReach;
-
-  /// Where the web requests a tool builds for this trajectory may go, and
-  /// who they go as.
-  final Set<GrantToMakeWebRequests> webRequestsMayReach;
-
-  final ProgramsNetwork programsNetwork;
-
-  /// Whether a model call may go out as [signIn].
-  bool allowsModelCall(ModelSignInName signIn) =>
-      modelSignInsCallsMayGoOutAs.contains(signIn);
-
-  /// The grant in [fetchesMayReach] that lets a fetch from [path] on [site]
-  /// go as [signIn], or as nobody when it is null, with the prefix it was
-  /// granted under, for the request's `grantedPathPrefix`; null when none
-  /// does. [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
-  ({GrantToFetch grant, PathPrefix grantedPathPrefix})? fetchGrantFor(
-    Origin site,
-    WebPath path,
-    SignIn? signIn, {
-    required Map<BotPool, SignIn> leasedNow,
-    required Set<SignIn> pooled,
-  }) {
-    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
-      for (final grant in fetchesMayReach) {
-        if (grant.goesAs != goesAs) continue;
-        final prefix = grant.from._prefixCovering(site, path);
-        if (prefix != null) return (grant: grant, grantedPathPrefix: prefix);
-      }
-    }
-    return null;
-  }
-
-  /// Whether some grant in [fetchesMayReach] reaches [path] on [site] and
-  /// could let it go as [signIn], or as nobody when it is null. False means
-  /// [fetchGrantFor] refuses that fetch whatever the leases and pools, so a
-  /// fixed fetch can be judged when the rules are written. A grant to a
-  /// pool's leased bot counts for any sign-in, since which bot is leased is
-  /// known only when the fetch runs.
-  bool couldEverFetch(Origin site, WebPath path, SignIn? signIn) =>
-      fetchesMayReach.any(
-        (grant) =>
-            grant.from._prefixCovering(site, path) != null &&
-            switch (grant.goesAs) {
-              GoesAsNobody() => signIn == null,
-              GoesAsSignIn(signIn: final named) => named == signIn,
-              GoesAsBotLeasedFrom() => signIn != null,
-            },
-      );
-
-  /// The grant in [webRequestsMayReach] that lets a web request to [path]
-  /// on [site] go as [signIn], or as nobody when it is null, with the
-  /// prefix it was granted under, for the request's `grantedPathPrefix`;
-  /// null when none does. Every request a tool builds is decided on its
-  /// own, and all of them must have a grant.
-  ///
-  /// [leasedNow] is each bot this trajectory holds a lease on right now, by
-  /// the pool it came from; [pooled] is every sign-in ever added to any
-  /// pool, whoever holds it, since a bot taken out of a pool must not
-  /// become grantable by name while a lease on it may still run.
-  /// [replyEndpoint] is where replies to the event that started this
-  /// trajectory go, or null when no event did. A [ToOwnReplyEndpoint] grant
-  /// lets a request through only under a [RepliesUnderWebAddress] prefix;
-  /// for a [RepliesWithPinnedBodyFields] it lets none through, since the
-  /// conversation is named in the body, which these rules never read, so
-  /// such a reply leaves only as one the airlock builds from the endpoint.
-  ///
-  /// A request under no sign-in matches only a [GoesAsNobody] grant, so a
-  /// grant to reach a site anonymously never lets the trajectory make
-  /// requests there as a bot. One under a sign-in matches a
-  /// [GoesAsBotLeasedFrom] grant whose pool's lease is that sign-in, or,
-  /// for a sign-in in no pool, a grant of that sign-in. A pooled bot's
-  /// sign-in is never granted by name, so no rules can let a trajectory
-  /// post as a bot leased to another. When both match, the grant of the
-  /// sign-in is returned, since it relies on no lease.
-  ({GrantToMakeWebRequests grant, PathPrefix grantedPathPrefix})?
-  webRequestsGrantFor(
-    Origin site,
-    WebPath path,
-    SignIn? signIn, {
-    required Map<BotPool, SignIn> leasedNow,
-    required Set<SignIn> pooled,
-    required ReplyEndpoint? replyEndpoint,
-  }) {
-    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
-      for (final grant in webRequestsMayReach) {
-        if (grant.goesAs != goesAs) continue;
-        final prefix = grant.to._prefixCovering(site, path, replyEndpoint);
-        if (prefix != null) return (grant: grant, grantedPathPrefix: prefix);
-      }
-    }
-    return null;
-  }
-
-  /// The sign-in a reply to [replyEndpoint] can go as: one a
-  /// [ToOwnReplyEndpoint] grant on [replyEndpoint]'s origin goes as, by
-  /// name before by lease, as [webRequestsGrantFor] prefers, so every
-  /// request the loop builds under a [RepliesUnderWebAddress] goes as it is
-  /// granted. For a [RepliesWithPinnedBodyFields], whether and as whom the
-  /// trajectory may reply in its conversation at all. Null when
-  /// none can. A reply grant under no sign-in is never chosen, since a
-  /// reply is posted as someone. [leasedNow] and [pooled] are as
-  /// [webRequestsGrantFor] takes them.
-  SignIn? signInForReply({
-    required ReplyEndpoint replyEndpoint,
-    required Map<BotPool, SignIn> leasedNow,
-    required Set<SignIn> pooled,
-  }) {
-    final origin = replyEndpoint.origin;
-    final replyGrantsGoAs = [
-      for (final grant in webRequestsMayReach)
-        if (grant.to case ToOwnReplyEndpoint(:final onOneOf)
-            when onOneOf.contains(origin))
-          grant.goesAs,
-    ];
-    for (final goesAs in replyGrantsGoAs) {
-      if (goesAs case GoesAsSignIn(:final signIn)
-          when !pooled.contains(signIn)) {
-        return signIn;
-      }
-    }
-    for (final goesAs in replyGrantsGoAs) {
-      if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
-        if (leasedNow[pool] case final leased?) return leased;
-      }
-    }
-    return null;
-  }
-
-  /// Each [GoesAs] a request under [signIn] may be granted by, the one
-  /// relying on no lease first.
-  static List<GoesAs> _goesAsFor(
-    SignIn? signIn,
-    Map<BotPool, SignIn> leasedNow,
-    Set<SignIn> pooled,
-  ) => switch (signIn) {
-    null => const [GoesAsNobody()],
-    final SignIn signIn => [
-      if (!pooled.contains(signIn)) GoesAsSignIn(signIn),
-      for (final MapEntry(key: pool, value: leased) in leasedNow.entries)
-        if (leased == signIn) GoesAsBotLeasedFrom(pool),
-    ],
-  };
-
-  JsonObject toJson() => JsonObject.of({
-    'modelSignInsCallsMayGoOutAs': [
-      for (final name in modelSignInsCallsMayGoOutAs) name.name,
-    ],
-    'fetchesMayReach': [for (final grant in fetchesMayReach) grant.toJson()],
-    'webRequestsMayReach': [
-      for (final grant in webRequestsMayReach) grant.toJson(),
-    ],
-    'programsNetwork': programsNetwork.name,
-  });
-}
-
-/// Whether a trajectory's programs can reach a network themselves.
-enum ProgramsNetwork {
-  /// The suit has no network of its own: a program reaches nothing off
-  /// this machine, and only the web driver can.
-  noNetworkOfTheirOwn,
-
-  /// The suit shares this machine's network: a program can reach any site
-  /// itself. The web grants then limit only the web driver, not the
-  /// trajectory.
-  sharesThisMachinesNetwork,
-}
-
 /// A grant to fetch [from] somewhere, going as [goesAs]: one grant, never
 /// the addresses alone, since every bot of a kind reads from the same sites.
 final class GrantToFetch {
   const GrantToFetch(this.from, this.goesAs);
 
-  /// [json] read back, strictly, as [WhatMayLeaveThisMachine.fromJson]
-  /// reads its parts.
+  /// [json] read back, strictly: a key it does not know, or a part that is
+  /// not what it names, throws a [FormatException] naming the part. A key
+  /// it does not know is never skipped, since a reader that skipped one
+  /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
     exactly(field, json, const {'from', 'goesAs'});
     return GrantToFetch(
@@ -303,7 +66,7 @@ sealed class WhereFetchesReadFrom {
 
   /// The path prefix under which a fetch of [path] on [site] reads from
   /// here, or null when it doesn't.
-  PathPrefix? _prefixCovering(Origin site, WebPath path);
+  PathPrefix? prefixCovering(Origin site, WebPath path);
 
   JsonObject _toJson();
 }
@@ -315,7 +78,7 @@ final class FromAddressesUnder extends WhereFetchesReadFrom {
   final AddressPrefix prefix;
 
   @override
-  PathPrefix? _prefixCovering(Origin site, WebPath path) =>
+  PathPrefix? prefixCovering(Origin site, WebPath path) =>
       prefix.covers(site, path) ? prefix.pathPrefix : null;
 
   @override
@@ -351,7 +114,7 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
   final Set<PathPattern> patterns;
 
   @override
-  PathPrefix? _prefixCovering(Origin site, WebPath path) {
+  PathPrefix? prefixCovering(Origin site, WebPath path) {
     if (site != origin) return null;
     for (final pattern in patterns) {
       if (pattern.prefixMatching(path) case final prefix?) return prefix;
@@ -432,8 +195,8 @@ enum _FromKind { addressesUnder, pathsMatching }
 final class GrantToMakeWebRequests {
   const GrantToMakeWebRequests(this.to, this.goesAs);
 
-  /// [json] read back, strictly, as [WhatMayLeaveThisMachine.fromJson]
-  /// reads its parts.
+  /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
+  /// parts.
   static GrantToMakeWebRequests fromJson(JsonObject json, String field) {
     exactly(field, json, const {'to', 'goesAs'});
     return GrantToMakeWebRequests(
@@ -483,7 +246,7 @@ sealed class WhereWebRequestsGo {
 
   /// The path prefix under which a request to [path] on [site] goes here,
   /// or null when it doesn't.
-  PathPrefix? _prefixCovering(
+  PathPrefix? prefixCovering(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
@@ -499,7 +262,7 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
   final AddressPrefix prefix;
 
   @override
-  PathPrefix? _prefixCovering(
+  PathPrefix? prefixCovering(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
@@ -520,9 +283,9 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
 }
 
 /// Requests go under the reply endpoint of the event that started the
-/// trajectory, when that endpoint is on one of [onOneOf]. Rules are copied
-/// into every trajectory a mission starts, while each trajectory's
-/// conversation is its own, so a grant can't name the conversation. The
+/// trajectory, when that endpoint is on one of [onOneOf]. One row covers
+/// every thread its `where` covers, while each thread's conversation is its
+/// own, so a grant can't name the conversation. The
 /// endpoint comes from the inbound event, so the rules name the origins it
 /// may be on, never leaving them open.
 final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
@@ -537,7 +300,7 @@ final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
   final Set<Origin> onOneOf;
 
   @override
-  PathPrefix? _prefixCovering(
+  PathPrefix? prefixCovering(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
@@ -626,9 +389,9 @@ final class GoesAsSignIn extends GoesAs {
 }
 
 /// Requests go as the sign-in of the bot this trajectory leases from [pool],
-/// whichever bot that is when the request is decided. Rules are copied
-/// when a mission is admitted, before any bot is leased, so a grant can't
-/// name the bot; granting every bot in the pool would let one trajectory
+/// whichever bot that is when the request is decided. A row is written
+/// before any bot is leased, and covers every thread its `where` covers,
+/// so a grant can't name the bot; granting every bot in the pool would let one trajectory
 /// post as another's. With no lease from [pool], the grant matches nothing.
 final class GoesAsBotLeasedFrom extends GoesAs {
   const GoesAsBotLeasedFrom(this.pool);

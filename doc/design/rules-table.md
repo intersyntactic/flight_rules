@@ -1,7 +1,9 @@
 # The rules table: per-person, per-conversation permissions
 
-Status: for review by Nick and airlock-api-b2. Nothing is built yet. Rules
-are live, and a withdrawn choice falls back and tells the person (Nick, 28
+Status: flight_rules' part is built (`lib/src/rules_table.dart`): the row
+types, the people list, `callSettingsGrantFor`, and the fetch and
+web-request lookups naming their row and version. The crossing lookup and
+the `commander` field are not built yet. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
 Nov). Fetch and web-request grants are live rows too, since threads stay
 open for days to weeks (Nick, 28 Nov).
 
@@ -117,11 +119,11 @@ taken away has to reach the threads already open.
 
 Instead, the rules file is written to the logbook as a versioned entry, and
 the airlock decides each action against the newest version. It matches
-`where` itself, with a function in flight_rules that the docking station
-calls too: a thread's mission is its `containingAddress`, or its own
-address for a chat with no threads, the rule the docking station's
-`AddressesLetIn` keeps today. One function, so the two can't disagree about
-which mission a thread is in. A change
+`where` itself, with `missionAddress` from is_conversation_vocabulary
+0.2.1, which the docking station calls too: a thread's mission is its
+`containingAddress`, or its own address for a chat with no threads, the
+rule the docking station's `AddressesLetIn` keeps today. One function, so
+the two can't disagree about which mission a thread is in. A change
 reaches every open thread at its next action. The record names the version
 and the row.
 
@@ -189,26 +191,33 @@ match over the rows, not a logbook read.
 
 ### allows
 
-- `ChooseCallSettings(signIn, models, effortUpTo)`: the person may choose
-  that sign-in, with any of `models` (or any model), at an effort up to
-  `effortUpTo` (or any). Effort compares by `Effort.rank`, so a level this
-  code doesn't know ranks above every limit and is refused. These rows
+Each kind of row is its own class, named for what it grants:
+
+- `MayChooseCallSettings(signIn, models, effort)`: the person may choose
+  that sign-in, with a model `models` covers (`AnyModel`, or `OneOfModels`),
+  at an effort `effort` covers (`AnyEffort`, or `EffortUpTo` a level).
+  Effort compares by `Effort.rank`, so a level this code doesn't know ranks
+  above every limit and is refused, and a limit this code doesn't know
+  can't be written. A call at the provider's own default effort is covered
+  only by `AnyEffort`, since the default could be any level. These rows
   replace `modelSignInsCallsMayGoOutAs`: the sign-ins calls may go out as
   are the ones the rows name.
-- `SendToMission(to)`: a message may cross to the mission `to`, or to any
-  mission, sent by the mission's commander.
-- `Fetch(GrantToFetch)` and `MakeWebRequests(GrantToMakeWebRequests)`: the
-  grants `WhatMayLeaveThisMachine` holds today, unchanged, moved into rows.
+- `MaySendToMission(to)`: a message may cross to the mission `to`
+  (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
+- `MayFetch(grant)` and `MayMakeWebRequests(grant)`: the `GrantToFetch` and
+  `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
+  keeps them apart from the tool action `Fetch` in
+  is_tool_definition_vocabulary.
 
 ### needs first
 
-- `Nothing`
-- `OkayFrom(who)`: someone `who` covers, in the sending conversation, okays
-  that exact text going out. This is loop-launcher's "decided like a
+- `NeedsNothingFirst`
+- `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
+  okays that exact text going out. This is loop-launcher's "decided like a
   declassification".
-- `Projection`: the text is drawn up by a Projection, not relayed.
+- `NeedsProjection`: the text is drawn up by a Projection, not relayed.
 
-Call-settings rows take only `Nothing`: the person choosing is the one
+Call-settings rows need nothing first: the person choosing is the one
 acting.
 
 ## The people list
@@ -291,6 +300,44 @@ rules:
     where: in mission teams:19:finance@thread.v2
     allows: fetch from addresses under https://ledger.example/api/, as nobody
 ```
+
+## As the logbook entry holds it
+
+`RulesTable.toJson`, read back strictly by `RulesTable.fromJson`. A closed
+choice is a bare word for its keyword case and a one-key object for a case
+that carries a value, so no value can be read as a keyword:
+
+```json
+{
+  "format": "v1",
+  "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
+  "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
+  "rules": [
+    {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
+     "allows": {"kind": "chooseCallSettings", "signIn": "claude-team",
+                "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
+    {"name": "legal-to-finance", "who": "anyone",
+     "where": {"inMission": "teams:19:legal@thread.v2"},
+     "allows": {"kind": "sendToMission",
+                "to": {"mission": "teams:19:finance@thread.v2"}},
+     "needsFirst": {"okayFrom": {"person": "hart"}}},
+    {"name": "finance-reads-ledger",
+     "where": {"inMission": "teams:19:finance@thread.v2"},
+     "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
+                                           "goesAs": {"kind": "nobody"}}}}
+  ]
+}
+```
+
+A `RulesVersion` pairs a table with the `EntryId` of the entry that wrote
+it, and every lookup is on it, so each answer carries its row and version.
+
+What stays fixed at admission is `TrajectoryMakeup`: `programsNetwork`,
+`programsItMayRun`, `programsItNeeds` and `givenTools`. It replaces
+`FlightRules`, whose name meant "what may leave this machine", which is now
+the table's. It no longer checks that each given tool's fetch is one some
+grant could let out, since the grants change under it: the docking station
+asks `RulesVersion.couldEverFetch` at admission instead.
 
 ## What changes, and who does it
 
