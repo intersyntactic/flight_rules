@@ -14,6 +14,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
         PinnedBodyFields,
+        ReplyEndpoint,
         RepliesThroughDriverToAddress,
         RepliesUnderWebAddress,
         RepliesWithPinnedBodyFields;
@@ -780,18 +781,33 @@ void main() {
           ),
         ],
       );
-      expect(
-        ownReply.webRequestsGrantFor(
-          teams,
-          path('/amer/v3/conversations/19%3Aabc/activities'),
-          bot,
-          replyEndpoint: RepliesThroughDriverToAddress(family),
-          leasedNow: const {},
-          pooled: const {},
-          at: inFamily,
-        ),
-        isNull,
+      ({
+        RuleName row,
+        EntryId version,
+        GrantToMakeWebRequests grant,
+        PathPrefix grantedPathPrefix,
+      })?
+      requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
+        teams,
+        path('/amer/v3/conversations/19%3Aabc/activities'),
+        bot,
+        replyEndpoint: endpoint,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
       );
+      // The same row and request are granted under a web endpoint, so the
+      // null below is the driver endpoint's doing, not a row that matches
+      // nothing.
+      expect(
+        requestUnder(
+          RepliesUnderWebAddress(
+            under(teams, '/amer/v3/conversations/19%3Aabc/'),
+          ),
+        )?.row,
+        RuleName.parse('request-0')!,
+      );
+      expect(requestUnder(RepliesThroughDriverToAddress(family)), isNull);
     });
 
     test('reads back as it was written, and strictly', () {

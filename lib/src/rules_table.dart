@@ -484,12 +484,13 @@ sealed class Rule {
   _RuleKind get _kind;
 
   /// [json] read back as a row of a table written in [format]: a kind that
-  /// format can't hold is refused, as a reader on that format would.
+  /// format can't hold is refused, as a reader on that format would. The
+  /// format is required, so no reader can skip the check by leaving it out.
   static Rule fromJson(
     JsonObject json,
-    String field, [
-    RulesTableFormat format = RulesTableFormat.newest,
-  ]) => _under(field, () => _fromJson(json, field, format));
+    String field,
+    RulesTableFormat format,
+  ) => _under(field, () => _fromJson(json, field, format));
 
   static Rule _fromJson(
     JsonObject json,
@@ -779,8 +780,6 @@ enum RulesTableFormat {
 
   /// Also reply-through-driver rows.
   v2;
-
-  static const newest = v2;
 
   bool _holds(_RuleKind kind) => switch (kind) {
     _RuleKind.chooseCallSettings ||
