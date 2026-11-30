@@ -325,7 +325,7 @@ void main() {
       Set<SignIn> pooled = const {},
     }) {
       final replyEndpoint = at ?? endpoint;
-      final reply = rules.signInForReply(
+      final reply = rules.replyGrantFor(
         replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
@@ -333,6 +333,7 @@ void main() {
       );
       if (reply != null) {
         expect(reply.version, rules.entry);
+        expect(reply.to, RepliesUnderWebAddress(replyEndpoint));
         expect(
           rules
               .webRequestsGrantFor(
@@ -424,7 +425,7 @@ void main() {
 
     test('goes as the reply grant on its origin, naming its row', () {
       // The only lookup that allows this reply, so it alone can say why.
-      final reply = replyingOnSlack.signInForReply(
+      final reply = replyingOnSlack.replyGrantFor(
         replyEndpoint: inChannel,
         leasedNow: const {},
         pooled: const {},
@@ -441,7 +442,7 @@ void main() {
 
     test('goes as no one when no reply grant names its origin', () {
       expect(
-        rules.signInForReply(
+        rules.replyGrantFor(
           replyEndpoint: inChannel,
           leasedNow: const {},
           pooled: const {},
@@ -694,12 +695,12 @@ void main() {
     );
     final anywhere = replying([row('family-replies')]);
 
-    ({SignIn signIn, RuleName row, EntryId version})? reply(
+    ReplyGrant? reply(
       RulesVersion rules,
       AddressInExternalSystem to, {
       TrajectoryAddress? at,
       Set<SignIn> pooled = const {},
-    }) => rules.signInForReply(
+    }) => rules.replyGrantFor(
       replyEndpoint: RepliesThroughDriverToAddress(to),
       leasedNow: const {},
       pooled: pooled,
@@ -708,6 +709,7 @@ void main() {
 
     test("goes as the row's sign-in, to the trajectory's own address", () {
       expect(reply(anywhere, family, at: inFamily), (
+        to: RepliesThroughDriverToAddress(family),
         signIn: camWhatsapp,
         row: RuleName.parse('family-replies')!,
         version: entry,
@@ -760,7 +762,7 @@ void main() {
       );
       expect(
         both
-            .signInForReply(
+            .replyGrantFor(
               replyEndpoint: webEndpoint,
               leasedNow: const {},
               pooled: const {},

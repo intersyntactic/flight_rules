@@ -27,6 +27,15 @@ typedef TrajectoryAddress = ({
   AddressInExternalSystem? containingAddress,
 });
 
+/// A reply the rules allow: [to] is where it is sent, as checked, [signIn]
+/// whom it is sent as, and [row] and [version] what allowed it.
+typedef ReplyGrant = ({
+  ReplyEndpoint to,
+  SignIn signIn,
+  RuleName row,
+  EntryId version,
+});
+
 /// Whose action a row covers: [Anyone] named, or one [Person].
 sealed class Who {
   const Who();
@@ -1133,64 +1142,70 @@ final class RulesVersion {
     return null;
   }
 
-  /// The sign-in a reply to [replyEndpoint] can go as, for a trajectory at
-  /// [at]: one a [ToOwnReplyEndpoint] row covering it on
-  /// [replyEndpoint]'s origin goes as, by name before by lease, as
+  /// Where and as whom a reply to [replyEndpoint] may go, for a trajectory
+  /// at [at]; null when it may not. The caller sends to the answer's `to`,
+  /// never to the endpoint it asked about, so what is sent is always what
+  /// was checked.
+  ///
+  /// For a web endpoint: the sign-in a [ToOwnReplyEndpoint] row covering it
+  /// on [replyEndpoint]'s origin goes as, by name before by lease, as
   /// [webRequestsGrantFor] prefers, so every request the loop builds under
   /// a [RepliesUnderWebAddress] goes as it is granted. For a
   /// [RepliesWithPinnedBodyFields], whether and as whom the trajectory may
-  /// reply in its conversation at all. Null when none can. A reply grant
-  /// under no sign-in is never chosen, since a reply is posted as someone.
-  /// With the sign-in come the row that allowed it and this version, as
-  /// every lookup here answers, since for a [RepliesWithPinnedBodyFields]
-  /// this is the only lookup that allows the reply.
+  /// reply in its conversation at all, since this is the only lookup that
+  /// allows it. `to` is the endpoint as checked. A reply grant under no
+  /// sign-in is never chosen, since a reply is posted as someone.
   ///
-  /// For a [RepliesThroughDriverToAddress], the sign-in of the first
-  /// [MayReplyThroughDriver] row covering it: only when the endpoint's
-  /// address is the trajectory's own, which this lookup alone checks, so
-  /// the caller needn't. Web reply rows never cover a driver endpoint, and
-  /// driver rows never cover a web one.
+  /// For a [RepliesThroughDriverToAddress]: the sign-in of the first
+  /// [MayReplyThroughDriver] row covering it, only when the endpoint's
+  /// address is the trajectory's own, and `to` is built from [at]'s own
+  /// address, not taken from the endpoint. Web reply rows never cover a
+  /// driver endpoint, and driver rows never cover a web one.
   ///
-  /// [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
-  ({SignIn signIn, RuleName row, EntryId version})? signInForReply({
+  /// With every grant come the row that allowed it and this version, as
+  /// every lookup here answers. [leasedNow] and [pooled] are as
+  /// [webRequestsGrantFor] takes them.
+  ReplyGrant? replyGrantFor({
     required ReplyEndpoint replyEndpoint,
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
   }) => switch (replyEndpoint) {
-    final WebReplyEndpoint web => _signInForWebReply(
-      web.origin,
-      leasedNow,
-      pooled,
-      at,
-    ),
-    final RepliesThroughDriverToAddress driver => _signInForDriverReply(
+    final WebReplyEndpoint web => _webReplyGrant(web, leasedNow, pooled, at),
+    final RepliesThroughDriverToAddress driver => _driverReplyGrant(
       driver,
       pooled,
       at,
     ),
   };
 
-  ({SignIn signIn, RuleName row, EntryId version})? _signInForDriverReply(
+  ReplyGrant? _driverReplyGrant(
     RepliesThroughDriverToAddress endpoint,
     Set<SignIn> pooled,
     TrajectoryAddress? at,
   ) {
+    if (at == null) return null;
     for (final rule in rules.rules) {
       if (rule case MayReplyThroughDriver(:final goesAs)
           when rule.coversReply(endpoint, at) && !pooled.contains(goesAs)) {
-        return (signIn: goesAs, row: rule.name, version: entry);
+        return (
+          to: RepliesThroughDriverToAddress(at.address),
+          signIn: goesAs,
+          row: rule.name,
+          version: entry,
+        );
       }
     }
     return null;
   }
 
-  ({SignIn signIn, RuleName row, EntryId version})? _signInForWebReply(
-    Origin origin,
+  ReplyGrant? _webReplyGrant(
+    WebReplyEndpoint endpoint,
     Map<BotPool, SignIn> leasedNow,
     Set<SignIn> pooled,
     TrajectoryAddress? at,
   ) {
+    final origin = endpoint.origin;
     final replyRows = [
       for (final rule in rules.rules)
         if (rule case MayMakeWebRequests(:final grant, :final where)
@@ -1202,13 +1217,13 @@ final class RulesVersion {
     for (final (:row, :goesAs) in replyRows) {
       if (goesAs case GoesAsSignIn(:final signIn)
           when !pooled.contains(signIn)) {
-        return (signIn: signIn, row: row, version: entry);
+        return (to: endpoint, signIn: signIn, row: row, version: entry);
       }
     }
     for (final (:row, :goesAs) in replyRows) {
       if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
         if (leasedNow[pool] case final leased?) {
-          return (signIn: leased, row: row, version: entry);
+          return (to: endpoint, signIn: leased, row: row, version: entry);
         }
       }
     }

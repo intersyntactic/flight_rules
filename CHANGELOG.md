@@ -1,3 +1,8 @@
+## 0.15.0
+
+- **Breaking:** `signInForReply` is `replyGrantFor`, and it answers a `ReplyGrant`: `to`, the destination as checked, beside `signIn`, `row` and `version`. A caller sends to `to`, never to the endpoint it asked about, so what is sent is always what was checked.
+  - For a web endpoint, `to` is the endpoint as checked.
+  - For a `RepliesThroughDriverToAddress`, `to` is built from the trajectory's own address `at.address`, not taken from the endpoint.
 ## 0.14.1
 
 - `RulesVersion.signInsCallsCouldGoAs(at)`: the sign-ins a trajectory's model calls could go as under a version, for a limit counted per sign-in. They are the starting model's, and those of the settings rows covering `at` and someone on the list. `callSettingsGrantFor` never answers one outside it.
