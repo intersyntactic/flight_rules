@@ -438,6 +438,9 @@ void main() {
         isA<MayMakeWebRequests>(),
       );
       expect(reply.version, replyingOnSlack.entry);
+      // The conversation lives only in the pinned fields, so `to` must be
+      // this endpoint and no other.
+      expect(reply.to, inChannel);
     });
 
     test('goes as no one when no reply grant names its origin', () {
@@ -775,18 +778,18 @@ void main() {
       final webEndpoint = RepliesUnderWebAddress(
         under(teams, '/amer/v3/conversations/19%3Aabc/'),
       );
-      expect(
-        both
-            .replyGrantFor(
-              replyEndpoint: webEndpoint,
-              leasedNow: const {},
-              pooled: const {},
-              at: inFamily,
-            )
-            ?.signIn,
-        bot,
+      final webGrant = both.replyGrantFor(
+        replyEndpoint: webEndpoint,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
       );
-      expect(reply(both, family, at: inFamily)?.signIn, camWhatsapp);
+      expect((webGrant?.signIn, webGrant?.to), (bot, webEndpoint));
+      final driverGrant = reply(both, family, at: inFamily);
+      expect(
+        (driverGrant?.signIn, driverGrant?.to),
+        (camWhatsapp, RepliesThroughDriverToAddress(family)),
+      );
     });
 
     test('lets no raw web request through an own-reply-endpoint row', () {
