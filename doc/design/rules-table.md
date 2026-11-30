@@ -347,9 +347,15 @@ grant could let out, since the grants change under it. Admission doesn't
 check it either: refusing a new thread a tool that open threads keep would
 treat one withdrawn grant two ways, against "a tool stays given, and its
 requests are refused", and would make admission depend on a rules version.
-Instead the operator command warns, when it writes a version and when the
-service starts, about each given fetch `RulesVersion.couldEverFetch` says
-no covering row could let out.
+Instead the operator command refuses to write a version under which a
+given fetch tool of an open trajectory could never fetch
+(`RulesVersion.couldEverFetch` is false for that trajectory's `at`),
+unless the operator passes a flag saying the withdrawal is meant. A
+warning couldn't report its own absence; a refusal fails loudly and decides
+the same way on replay. The flag is one word on the command line, since
+withdrawing a grant is the safe direction and must never be slow to do.
+Service start only warns, since refusing there would stop the service on a
+version already written.
 
 ## What changes, and who does it
 
