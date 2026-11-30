@@ -11,7 +11,13 @@ import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show PinnedBodyFields, RepliesUnderWebAddress, RepliesWithPinnedBodyFields;
+    show
+        AddressInExternalSystem,
+        PinnedBodyFields,
+        ReplyEndpoint,
+        RepliesThroughDriverToAddress,
+        RepliesUnderWebAddress,
+        RepliesWithPinnedBodyFields;
 import 'package:test/test.dart';
 
 void main() {
@@ -658,6 +664,241 @@ void main() {
 
     test('reads back as it was written', () {
       expect(requestGrantsIn(readBack(leasing)), [leasedGrant]);
+    });
+  });
+
+  group('a reply through a driver', () {
+    AddressInExternalSystem address(String s) =>
+        AddressInExternalSystem.parse(s)!;
+    final family = address('whatsapp-linked:120363@g.us');
+    final work = address('whatsapp-linked:120999@g.us');
+    final camWhatsapp = SignIn.parse('cam-whatsapp')!;
+    final inFamily = (address: family, containingAddress: null);
+
+    RulesVersion replying(List<MayReplyThroughDriver> rows) => RulesVersion(
+      entry,
+      RulesTable.of(
+        startingModel: startingModel,
+        people: PersonAccounts.of({}),
+        rules: rows,
+      )!,
+    );
+    MayReplyThroughDriver row(
+      String name, {
+      Where where = const Anywhere(),
+      SignIn? goesAs,
+    }) => MayReplyThroughDriver(
+      name: RuleName.parse(name)!,
+      where: where,
+      goesAs: goesAs ?? camWhatsapp,
+    );
+    final anywhere = replying([row('family-replies')]);
+
+    ({SignIn signIn, RuleName row, EntryId version})? reply(
+      RulesVersion rules,
+      AddressInExternalSystem to, {
+      TrajectoryAddress? at,
+      Set<SignIn> pooled = const {},
+    }) => rules.signInForReply(
+      replyEndpoint: RepliesThroughDriverToAddress(to),
+      leasedNow: const {},
+      pooled: pooled,
+      at: at,
+    );
+
+    test("goes as the row's sign-in, to the trajectory's own address", () {
+      expect(reply(anywhere, family, at: inFamily), (
+        signIn: camWhatsapp,
+        row: RuleName.parse('family-replies')!,
+        version: entry,
+      ));
+    });
+
+    test('never to an address that is not the trajectory\'s own', () {
+      expect(reply(anywhere, work, at: inFamily), isNull);
+    });
+
+    test('never from a trajectory with no conversation', () {
+      expect(reply(anywhere, family), isNull);
+    });
+
+    test("only where the row's where covers", () {
+      final onlyWork = replying([row('work', where: InMission(work))]);
+      expect(reply(onlyWork, family, at: inFamily), isNull);
+      final onlyFamily = replying([row('family', where: InMission(family))]);
+      expect(reply(onlyFamily, family, at: inFamily)?.signIn, camWhatsapp);
+    });
+
+    test('never as a pooled sign-in, which is granted only by lease', () {
+      expect(
+        reply(anywhere, family, at: inFamily, pooled: {camWhatsapp}),
+        isNull,
+      );
+    });
+
+    test('is covered by no web reply row, and covers no web reply', () {
+      final webOnly = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToOwnReplyEndpoint.of([teams])!,
+            GoesAsSignIn(bot),
+          ),
+        ],
+      );
+      expect(reply(webOnly, family, at: inFamily), isNull);
+      // Both kinds in one table, so each endpoint has a wrong row to pick.
+      final both = RulesVersion(
+        entry,
+        RulesTable.of(
+          startingModel: startingModel,
+          people: PersonAccounts.of({}),
+          rules: [row('family-replies'), ...webOnly.rules.rules],
+        )!,
+      );
+      final webEndpoint = RepliesUnderWebAddress(
+        under(teams, '/amer/v3/conversations/19%3Aabc/'),
+      );
+      expect(
+        both
+            .signInForReply(
+              replyEndpoint: webEndpoint,
+              leasedNow: const {},
+              pooled: const {},
+              at: inFamily,
+            )
+            ?.signIn,
+        bot,
+      );
+      expect(reply(both, family, at: inFamily)?.signIn, camWhatsapp);
+    });
+
+    test('lets no raw web request through an own-reply-endpoint row', () {
+      final ownReply = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToOwnReplyEndpoint.of([teams])!,
+            GoesAsSignIn(bot),
+          ),
+        ],
+      );
+      ({
+        RuleName row,
+        EntryId version,
+        GrantToMakeWebRequests grant,
+        PathPrefix grantedPathPrefix,
+      })?
+      requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
+        teams,
+        path('/amer/v3/conversations/19%3Aabc/activities'),
+        bot,
+        replyEndpoint: endpoint,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
+      );
+      // The same row and request are granted under a web endpoint, so the
+      // null below is the driver endpoint's doing, not a row that matches
+      // nothing.
+      expect(
+        requestUnder(
+          RepliesUnderWebAddress(
+            under(teams, '/amer/v3/conversations/19%3Aabc/'),
+          ),
+        )?.row,
+        RuleName.parse('request-0')!,
+      );
+      expect(requestUnder(RepliesThroughDriverToAddress(family)), isNull);
+    });
+
+    test('reads back as it was written, and strictly', () {
+      final back = readBack(anywhere);
+      expect(back.rules.single, isA<MayReplyThroughDriver>());
+      expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
+      JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
+        jsonEncode({
+          'format': 'v2',
+          'startingModel': startingModel.toJson(),
+          'people': <String, Object?>{},
+          'rules': [
+            {'name': 'r', 'where': 'anywhere', 'allows': allows},
+          ],
+        }),
+      );
+      expect(
+        () => RulesTable.fromJson(
+          rowJson({'kind': 'replyThroughDriver', 'goesAs': 'Not A Sign-In'}),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('rulesTable.rules[0].allows.goesAs'),
+          ),
+        ),
+      );
+      expect(
+        () => RulesTable.fromJson(rowJson({'kind': 'replyThroughDriver'})),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => RulesTable.fromJson(
+          rowJson({
+            'kind': 'replyThroughDriver',
+            'goesAs': 'cam-whatsapp',
+            'to': 'anywhere',
+          }),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    group('and the format a table is written in', () {
+      final webReply = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToOwnReplyEndpoint.of([teams])!,
+            GoesAsSignIn(bot),
+          ),
+        ],
+      );
+
+      test('a table with a driver row needs v2, and one without, v1', () {
+        expect(anywhere.rules.oldestFormatHolding, RulesTableFormat.v2);
+        expect(anywhere.rules.toJson().string('format'), 'v2');
+        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v1);
+        expect(webReply.rules.toJson().string('format'), 'v1');
+      });
+
+      test('a table with a driver row is never written as v1', () {
+        expect(anywhere.rules.toJsonAs(RulesTableFormat.v1), isNull);
+        expect(
+          anywhere.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
+          'v2',
+        );
+        expect(
+          webReply.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
+          'v2',
+        );
+      });
+
+      test('a v1 table holding a driver row is refused, naming the row', () {
+        final asV1 = JsonObject.decode(
+          jsonEncode(anywhere.rules.toJsonAs(RulesTableFormat.v2)),
+        ).withFields({'format': 'v1'});
+        expect(
+          () => RulesTable.fromJson(asV1),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(
+                'rulesTable.rules[0].allows.kind: replyThroughDriver is not '
+                'in format v1',
+              ),
+            ),
+          ),
+        );
+      });
     });
   });
 

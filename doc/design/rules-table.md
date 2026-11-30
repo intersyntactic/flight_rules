@@ -191,7 +191,12 @@ match over the rows, not a logbook read.
   is upgraded. So the command takes a setting for which format it writes,
   defaulting to the oldest format every live reader knows, as decisions do
   with `decisionFormat`. Readers learn a format first; writers move to it
-  after.
+  after. Each format holds a fixed set of row kinds (`v1` the first four,
+  `v2` also `replyThroughDriver`), so the command writes with
+  `toJsonAs(format)`, which refuses a table holding a kind that format
+  can't, and a reader refuses such a table too. A new kind always comes
+  with a new format, so the format a table names is enough to know who can
+  read it.
 
 ### allows
 
@@ -212,6 +217,16 @@ Each kind of row is its own class, named for what it grants:
   `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
   is_tool_definition_vocabulary.
+- `MayReplyThroughDriver(goesAs)`: the trajectory may reply as the sign-in
+  `goesAs` through a driver that sends to an address, such as a WhatsApp
+  linked device (is_conversation_vocabulary's
+  `RepliesThroughDriverToAddress`). It covers only a reply whose endpoint's
+  address is the trajectory's own. `signInForReply` is the only place that
+  check lives, so the airlock trusts its answer. A reply is always sent as
+  someone, so `goesAs` is a sign-in, never nobody. When two driver rows
+  cover a reply, the first in the table decides which account sends. A row
+  names no external system, since an address carries none as a type yet;
+  that waits for a second driver.
 
 ### needs first
 

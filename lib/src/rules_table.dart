@@ -4,7 +4,9 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AddressInExternalSystem,
         ReplyEndpoint,
         RepliesUnderWebAddress,
+        RepliesThroughDriverToAddress,
         RepliesWithPinnedBodyFields,
+        WebReplyEndpoint,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
@@ -479,16 +481,33 @@ sealed class Rule {
 
   final Where where;
 
-  static Rule fromJson(JsonObject json, String field) =>
-      _under(field, () => _fromJson(json, field));
+  _RuleKind get _kind;
 
-  static Rule _fromJson(JsonObject json, String field) {
+  /// [json] read back as a row of a table written in [format]: a kind that
+  /// format can't hold is refused, as a reader on that format would. The
+  /// format is required, so no reader can skip the check by leaving it out.
+  static Rule fromJson(
+    JsonObject json,
+    String field,
+    RulesTableFormat format,
+  ) => _under(field, () => _fromJson(json, field, format));
+
+  static Rule _fromJson(
+    JsonObject json,
+    String field,
+    RulesTableFormat format,
+  ) {
     final allows = json.object('allows');
     final kind = oneOf(
       _RuleKind.values,
       _under('$field.allows', () => allows.string('kind')),
       '$field.allows.kind',
     );
+    if (!format._holds(kind)) {
+      throw FormatException(
+        '$field.allows.kind: ${kind.name} is not in format ${format.name}',
+      );
+    }
     exactly(field, json, switch (kind) {
       _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
       _RuleKind.sendToMission => const {
@@ -499,7 +518,8 @@ sealed class Rule {
         'needsFirst',
       },
       _RuleKind.fetch ||
-      _RuleKind.makeWebRequests => const {'name', 'where', 'allows'},
+      _RuleKind.makeWebRequests ||
+      _RuleKind.replyThroughDriver => const {'name', 'where', 'allows'},
     });
     final name =
         RuleName.parse(json.string('name')) ??
@@ -555,6 +575,16 @@ sealed class Rule {
           where: where,
           grant: grant(GrantToMakeWebRequests.fromJson),
         );
+      case _RuleKind.replyThroughDriver:
+        exactly(at, allows, const {'kind', 'goesAs'});
+        return MayReplyThroughDriver(
+          name: name,
+          where: where,
+          goesAs: decodeSignIn(
+            _under(at, () => allows.raw('goesAs')),
+            '$at.goesAs',
+          ),
+        );
     }
   }
 
@@ -575,6 +605,9 @@ final class MayChooseCallSettings extends Rule {
     required this.models,
     required this.effort,
   }) : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.chooseCallSettings;
 
   final Who who;
   final ModelSignInName signIn;
@@ -604,7 +637,7 @@ final class MayChooseCallSettings extends Rule {
     'who': who.toJson(),
     'where': where.toJson(),
     'allows': {
-      'kind': _RuleKind.chooseCallSettings.name,
+      'kind': _kind.name,
       'signIn': signIn.name,
       'models': models.toJson(),
       'effort': effort.toJson(),
@@ -623,6 +656,9 @@ final class MaySendToMission extends Rule {
     required this.needsFirst,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.sendToMission;
+
   final Who who;
   final MissionsReached to;
   final NeedsFirst needsFirst;
@@ -638,7 +674,7 @@ final class MaySendToMission extends Rule {
     'name': name.toJson(),
     'who': who.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.sendToMission.name, 'to': to.toJson()},
+    'allows': {'kind': _kind.name, 'to': to.toJson()},
     'needsFirst': needsFirst.toJson(),
   });
 }
@@ -651,6 +687,9 @@ final class MayFetch extends Rule {
     required this.grant,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.fetch;
+
   final GrantToFetch grant;
 
   @override
@@ -660,7 +699,7 @@ final class MayFetch extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.fetch.name, 'grant': grant.toJson()},
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
   });
 }
 
@@ -672,6 +711,9 @@ final class MayMakeWebRequests extends Rule {
     required this.grant,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.makeWebRequests;
+
   final GrantToMakeWebRequests grant;
 
   @override
@@ -681,15 +723,72 @@ final class MayMakeWebRequests extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.makeWebRequests.name, 'grant': grant.toJson()},
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
   });
 }
 
-enum _RuleKind { chooseCallSettings, sendToMission, fetch, makeWebRequests }
+/// A trajectory may reply as [goesAs] through a driver that sends to an
+/// address in its external system, such as a WhatsApp linked device. It
+/// covers only a reply to the trajectory's own conversation: the
+/// endpoint's address must be the one the trajectory is at.
+final class MayReplyThroughDriver extends Rule {
+  const MayReplyThroughDriver({
+    required RuleName name,
+    required Where where,
+    required this.goesAs,
+  }) : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.replyThroughDriver;
+
+  /// The account the reply is sent as. A reply is always sent as someone,
+  /// so the row names a sign-in, never nobody.
+  final SignIn goesAs;
+
+  /// Whether the row lets a trajectory at [at] reply to [endpoint].
+  bool coversReply(
+    RepliesThroughDriverToAddress endpoint,
+    TrajectoryAddress? at,
+  ) => at != null && endpoint.address == at.address && where.covers(at);
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _kind.name, 'goesAs': encodeSignIn(goesAs)},
+  });
+}
+
+enum _RuleKind {
+  chooseCallSettings,
+  sendToMission,
+  fetch,
+  makeWebRequests,
+  replyThroughDriver,
+}
 
 /// The formats a rules table is written in. A reader learns a format before
-/// any writer moves to it, so an entry names the one it was written in.
-enum RulesTableFormat { v1 }
+/// any writer moves to it, so an entry names the one it was written in. Each
+/// format holds a fixed set of row kinds, so a table written in one never
+/// carries a kind its readers can't read.
+enum RulesTableFormat {
+  /// Call-settings, send-to-mission, fetch and web-request rows.
+  v1,
+
+  /// Also reply-through-driver rows.
+  v2;
+
+  bool _holds(_RuleKind kind) => switch (kind) {
+    _RuleKind.chooseCallSettings ||
+    _RuleKind.sendToMission ||
+    _RuleKind.fetch ||
+    _RuleKind.makeWebRequests => true,
+    _RuleKind.replyThroughDriver => index >= v2.index,
+  };
+}
 
 /// One version of the live rules: the model calls start on, the people
 /// list, and the rows. Rows only ever add, so an action is allowed exactly
@@ -742,13 +841,11 @@ final class RulesTable {
 
   static RulesTable _fromJson(JsonObject json, String field) {
     exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
-    switch (oneOf(
+    final format = oneOf(
       RulesTableFormat.values,
       json.string('format'),
       '$field.format',
-    )) {
-      case RulesTableFormat.v1:
-    }
+    );
     exactly('$field.startingModel', json.object('startingModel'), const {
       'signIn',
       'model',
@@ -768,7 +865,7 @@ final class RulesTable {
     }
     final (rows, why) = _indexRows(people, [
       for (final (i, row) in json.objects('rules').indexed)
-        Rule.fromJson(row, '$field.rules[$i]'),
+        Rule.fromJson(row, '$field.rules[$i]', format),
     ]);
     if (why != null) throw FormatException('$field.rules$why');
     return RulesTable._(startingModel, people, rows);
@@ -789,8 +886,24 @@ final class RulesTable {
   /// The row named [name], or null when the table has none.
   Rule? rowNamed(RuleName name) => _rowsByName[name];
 
-  JsonObject toJson() => JsonObject.of({
-    'format': RulesTableFormat.v1.name,
+  /// The oldest format that holds every row, which a reader must know to
+  /// read this table.
+  RulesTableFormat get oldestFormatHolding => RulesTableFormat.values
+      .firstWhere((format) => rules.every((rule) => format._holds(rule._kind)));
+
+  /// The table written in [format], or null when a row is of a kind that
+  /// format can't hold, so no table is ever named as a format its readers
+  /// can't read.
+  JsonObject? toJsonAs(RulesTableFormat format) =>
+      rules.every((rule) => format._holds(rule._kind))
+      ? _written(format)
+      : null;
+
+  /// The table written in [oldestFormatHolding].
+  JsonObject toJson() => _written(oldestFormatHolding);
+
+  JsonObject _written(RulesTableFormat format) => JsonObject.of({
+    'format': format.name,
     'startingModel': startingModel.toJson(),
     'people': people.toJson(),
     'rules': [for (final rule in rules) rule.toJson()],
@@ -872,6 +985,7 @@ final class RulesVersion {
       MaySendToMission() ||
       MayFetch() ||
       MayMakeWebRequests() ||
+      MayReplyThroughDriver() ||
       null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
     };
   }
@@ -940,7 +1054,8 @@ final class RulesVersion {
             },
       MayChooseCallSettings() ||
       MaySendToMission() ||
-      MayMakeWebRequests() => false,
+      MayMakeWebRequests() ||
+      MayReplyThroughDriver() => false,
     },
   );
 
@@ -1015,14 +1130,53 @@ final class RulesVersion {
   /// With the sign-in come the row that allowed it and this version, as
   /// every lookup here answers, since for a [RepliesWithPinnedBodyFields]
   /// this is the only lookup that allows the reply.
+  ///
+  /// For a [RepliesThroughDriverToAddress], the sign-in of the first
+  /// [MayReplyThroughDriver] row covering it: only when the endpoint's
+  /// address is the trajectory's own, which this lookup alone checks, so
+  /// the caller needn't. Web reply rows never cover a driver endpoint, and
+  /// driver rows never cover a web one.
+  ///
   /// [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
   ({SignIn signIn, RuleName row, EntryId version})? signInForReply({
     required ReplyEndpoint replyEndpoint,
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
-  }) {
-    final origin = replyEndpoint.origin;
+  }) => switch (replyEndpoint) {
+    final WebReplyEndpoint web => _signInForWebReply(
+      web.origin,
+      leasedNow,
+      pooled,
+      at,
+    ),
+    final RepliesThroughDriverToAddress driver => _signInForDriverReply(
+      driver,
+      pooled,
+      at,
+    ),
+  };
+
+  ({SignIn signIn, RuleName row, EntryId version})? _signInForDriverReply(
+    RepliesThroughDriverToAddress endpoint,
+    Set<SignIn> pooled,
+    TrajectoryAddress? at,
+  ) {
+    for (final rule in rules.rules) {
+      if (rule case MayReplyThroughDriver(:final goesAs)
+          when rule.coversReply(endpoint, at) && !pooled.contains(goesAs)) {
+        return (signIn: goesAs, row: rule.name, version: entry);
+      }
+    }
+    return null;
+  }
+
+  ({SignIn signIn, RuleName row, EntryId version})? _signInForWebReply(
+    Origin origin,
+    Map<BotPool, SignIn> leasedNow,
+    Set<SignIn> pooled,
+    TrajectoryAddress? at,
+  ) {
     final replyRows = [
       for (final rule in rules.rules)
         if (rule case MayMakeWebRequests(:final grant, :final where)

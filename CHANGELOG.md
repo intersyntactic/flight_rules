@@ -1,3 +1,11 @@
+## 0.14.0
+
+- **Breaking:** depends on is_conversation_vocabulary ^0.3.0, whose `ReplyEndpoint` has a third case, `RepliesThroughDriverToAddress`, and moves `origin`, `admitsAddress` and `redirectsStayUnder` onto `WebReplyEndpoint`. A program passing a reply endpoint must build it from 0.3.0.
+- **Breaking:** a new row kind, `MayReplyThroughDriver(name, where, goesAs)`. A `switch` over `Rule` needs an arm for it. It lets a trajectory reply as the sign-in `goesAs` through a driver that sends to an address, such as a WhatsApp linked device, and only to the trajectory's own address.
+- `signInForReply` answers for a `RepliesThroughDriverToAddress`: the first `MayReplyThroughDriver` row covering the trajectory, only when the endpoint's address is the trajectory's own `at.address`, and never as a pooled sign-in. The caller needn't check the address again. Web reply rows never cover a driver endpoint, and driver rows never cover a web one.
+- `webRequestsGrantFor` lets no raw web request through under a driver endpoint: its driver sends the reply.
+- **The rules-table format gains `v2`**, which holds `replyThroughDriver` rows. `v1` never holds one: `RulesTable.toJsonAs(RulesTableFormat.v1)` returns null for a table with a driver row, and a reader refuses a `v1` table carrying one, naming the row. `toJson()` writes `oldestFormatHolding`, so a table without driver rows is still written as `v1` and reads on 0.13 as before. `Rule.fromJson` requires the table's format (breaking), so no reader skips the check by leaving it out.
+
 ## 0.13.0
 
 - **Breaking:** the rules are a live table. `RulesTable` holds the `startingModel`, the people list (is_shapes' `PersonAccounts`) and named rows: `MayChooseCallSettings`, `MaySendToMission`, `MayFetch` and `MayMakeWebRequests`, each with a `who`, `where` and `needs first` only where its kind uses them. `RulesVersion` pairs a table with the `EntryId` of the logbook entry that wrote it.
