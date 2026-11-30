@@ -152,14 +152,8 @@ void main() {
     });
 
     test('a level this code does not know is never under a limit', () {
-      expect(upToHigh.covers(Effort.parse('stratospheric')), isFalse);
+      expect(upToHigh.covers(Effort.parse('stratospheric')!), isFalse);
       expect(EffortUpTo.of(Effort.parse('stratospheric')!), isNull);
-    });
-
-    test("the provider's default is under no limit, since it could be any "
-        'level', () {
-      expect(upToHigh.covers(null), isFalse);
-      expect(const AnyEffort().covers(null), isTrue);
     });
 
     test('a limit is always an object, so no level is read as any', () {
@@ -431,7 +425,7 @@ void main() {
         chooser: leeSlack,
         at: at,
         settings: opusUnderClaude,
-        effortChosen: null,
+        effortChosen: Effort.medium,
       );
       expect(leeOpus(inFinance)?.row, row('lee-opus-in-finance'));
       expect(leeOpus(inThread(legal, null)), isNull);
@@ -455,14 +449,14 @@ void main() {
         RuleName row,
         ActorId chooser,
         ModelAndSignIn settings,
-        Effort? effortChosen,
+        Effort effortChosen,
       })
       leeChoseOpus() => (
         decision: 'decision-1',
         row: row('lee-opus-in-finance'),
         chooser: leeSlack,
         settings: opusUnderClaude,
-        effortChosen: null,
+        effortChosen: Effort.medium,
       );
 
       CallSettingsGrant<String> grantUnder(RulesTable newest) =>
