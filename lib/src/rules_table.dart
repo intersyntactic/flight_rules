@@ -481,16 +481,32 @@ sealed class Rule {
 
   final Where where;
 
-  static Rule fromJson(JsonObject json, String field) =>
-      _under(field, () => _fromJson(json, field));
+  _RuleKind get _kind;
 
-  static Rule _fromJson(JsonObject json, String field) {
+  /// [json] read back as a row of a table written in [format]: a kind that
+  /// format can't hold is refused, as a reader on that format would.
+  static Rule fromJson(
+    JsonObject json,
+    String field, [
+    RulesTableFormat format = RulesTableFormat.newest,
+  ]) => _under(field, () => _fromJson(json, field, format));
+
+  static Rule _fromJson(
+    JsonObject json,
+    String field,
+    RulesTableFormat format,
+  ) {
     final allows = json.object('allows');
     final kind = oneOf(
       _RuleKind.values,
       _under('$field.allows', () => allows.string('kind')),
       '$field.allows.kind',
     );
+    if (!format._holds(kind)) {
+      throw FormatException(
+        '$field.allows.kind: ${kind.name} is not in format ${format.name}',
+      );
+    }
     exactly(field, json, switch (kind) {
       _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
       _RuleKind.sendToMission => const {
@@ -589,6 +605,9 @@ final class MayChooseCallSettings extends Rule {
     required this.effort,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.chooseCallSettings;
+
   final Who who;
   final ModelSignInName signIn;
   final ModelsAllowed models;
@@ -617,7 +636,7 @@ final class MayChooseCallSettings extends Rule {
     'who': who.toJson(),
     'where': where.toJson(),
     'allows': {
-      'kind': _RuleKind.chooseCallSettings.name,
+      'kind': _kind.name,
       'signIn': signIn.name,
       'models': models.toJson(),
       'effort': effort.toJson(),
@@ -636,6 +655,9 @@ final class MaySendToMission extends Rule {
     required this.needsFirst,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.sendToMission;
+
   final Who who;
   final MissionsReached to;
   final NeedsFirst needsFirst;
@@ -651,7 +673,7 @@ final class MaySendToMission extends Rule {
     'name': name.toJson(),
     'who': who.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.sendToMission.name, 'to': to.toJson()},
+    'allows': {'kind': _kind.name, 'to': to.toJson()},
     'needsFirst': needsFirst.toJson(),
   });
 }
@@ -664,6 +686,9 @@ final class MayFetch extends Rule {
     required this.grant,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.fetch;
+
   final GrantToFetch grant;
 
   @override
@@ -673,7 +698,7 @@ final class MayFetch extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.fetch.name, 'grant': grant.toJson()},
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
   });
 }
 
@@ -685,6 +710,9 @@ final class MayMakeWebRequests extends Rule {
     required this.grant,
   }) : super(name, where);
 
+  @override
+  _RuleKind get _kind => _RuleKind.makeWebRequests;
+
   final GrantToMakeWebRequests grant;
 
   @override
@@ -694,7 +722,7 @@ final class MayMakeWebRequests extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _RuleKind.makeWebRequests.name, 'grant': grant.toJson()},
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
   });
 }
 
@@ -708,6 +736,9 @@ final class MayReplyThroughDriver extends Rule {
     required Where where,
     required this.goesAs,
   }) : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.replyThroughDriver;
 
   /// The account the reply is sent as. A reply is always sent as someone,
   /// so the row names a sign-in, never nobody.
@@ -726,10 +757,7 @@ final class MayReplyThroughDriver extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {
-      'kind': _RuleKind.replyThroughDriver.name,
-      'goesAs': encodeSignIn(goesAs),
-    },
+    'allows': {'kind': _kind.name, 'goesAs': encodeSignIn(goesAs)},
   });
 }
 
@@ -742,8 +770,26 @@ enum _RuleKind {
 }
 
 /// The formats a rules table is written in. A reader learns a format before
-/// any writer moves to it, so an entry names the one it was written in.
-enum RulesTableFormat { v1 }
+/// any writer moves to it, so an entry names the one it was written in. Each
+/// format holds a fixed set of row kinds, so a table written in one never
+/// carries a kind its readers can't read.
+enum RulesTableFormat {
+  /// Call-settings, send-to-mission, fetch and web-request rows.
+  v1,
+
+  /// Also reply-through-driver rows.
+  v2;
+
+  static const newest = v2;
+
+  bool _holds(_RuleKind kind) => switch (kind) {
+    _RuleKind.chooseCallSettings ||
+    _RuleKind.sendToMission ||
+    _RuleKind.fetch ||
+    _RuleKind.makeWebRequests => true,
+    _RuleKind.replyThroughDriver => index >= v2.index,
+  };
+}
 
 /// One version of the live rules: the model calls start on, the people
 /// list, and the rows. Rows only ever add, so an action is allowed exactly
@@ -796,13 +842,11 @@ final class RulesTable {
 
   static RulesTable _fromJson(JsonObject json, String field) {
     exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
-    switch (oneOf(
+    final format = oneOf(
       RulesTableFormat.values,
       json.string('format'),
       '$field.format',
-    )) {
-      case RulesTableFormat.v1:
-    }
+    );
     exactly('$field.startingModel', json.object('startingModel'), const {
       'signIn',
       'model',
@@ -822,7 +866,7 @@ final class RulesTable {
     }
     final (rows, why) = _indexRows(people, [
       for (final (i, row) in json.objects('rules').indexed)
-        Rule.fromJson(row, '$field.rules[$i]'),
+        Rule.fromJson(row, '$field.rules[$i]', format),
     ]);
     if (why != null) throw FormatException('$field.rules$why');
     return RulesTable._(startingModel, people, rows);
@@ -843,8 +887,24 @@ final class RulesTable {
   /// The row named [name], or null when the table has none.
   Rule? rowNamed(RuleName name) => _rowsByName[name];
 
-  JsonObject toJson() => JsonObject.of({
-    'format': RulesTableFormat.v1.name,
+  /// The oldest format that holds every row, which a reader must know to
+  /// read this table.
+  RulesTableFormat get oldestFormatHolding => RulesTableFormat.values
+      .firstWhere((format) => rules.every((rule) => format._holds(rule._kind)));
+
+  /// The table written in [format], or null when a row is of a kind that
+  /// format can't hold, so no table is ever named as a format its readers
+  /// can't read.
+  JsonObject? toJsonAs(RulesTableFormat format) =>
+      rules.every((rule) => format._holds(rule._kind))
+      ? _written(format)
+      : null;
+
+  /// The table written in [oldestFormatHolding].
+  JsonObject toJson() => _written(oldestFormatHolding);
+
+  JsonObject _written(RulesTableFormat format) => JsonObject.of({
+    'format': format.name,
     'startingModel': startingModel.toJson(),
     'people': people.toJson(),
     'rules': [for (final rule in rules) rule.toJson()],

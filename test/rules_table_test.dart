@@ -350,7 +350,7 @@ void main() {
     });
 
     test('is refused in a format this code does not know', () {
-      final json = tableJson([]).withFields({'format': 'v2'});
+      final json = tableJson([]).withFields({'format': 'v9'});
       expect(
         () => RulesTable.fromJson(json),
         refusedNaming('rulesTable.format'),

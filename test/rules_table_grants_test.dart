@@ -745,17 +745,30 @@ void main() {
         ],
       );
       expect(reply(webOnly, family, at: inFamily), isNull);
-      expect(
-        anywhere.signInForReply(
-          replyEndpoint: RepliesUnderWebAddress(
-            under(teams, '/amer/v3/conversations/19%3Aabc/'),
-          ),
-          leasedNow: const {},
-          pooled: const {},
-          at: inFamily,
-        ),
-        isNull,
+      // Both kinds in one table, so each endpoint has a wrong row to pick.
+      final both = RulesVersion(
+        entry,
+        RulesTable.of(
+          startingModel: startingModel,
+          people: PersonAccounts.of({}),
+          rules: [row('family-replies'), ...webOnly.rules.rules],
+        )!,
       );
+      final webEndpoint = RepliesUnderWebAddress(
+        under(teams, '/amer/v3/conversations/19%3Aabc/'),
+      );
+      expect(
+        both
+            .signInForReply(
+              replyEndpoint: webEndpoint,
+              leasedNow: const {},
+              pooled: const {},
+              at: inFamily,
+            )
+            ?.signIn,
+        bot,
+      );
+      expect(reply(both, family, at: inFamily)?.signIn, camWhatsapp);
     });
 
     test('lets no raw web request through an own-reply-endpoint row', () {
@@ -787,7 +800,7 @@ void main() {
       expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
       JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
         jsonEncode({
-          'format': 'v1',
+          'format': 'v2',
           'startingModel': startingModel.toJson(),
           'people': <String, Object?>{},
           'rules': [
@@ -821,6 +834,55 @@ void main() {
         ),
         throwsA(isA<FormatException>()),
       );
+    });
+
+    group('and the format a table is written in', () {
+      final webReply = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToOwnReplyEndpoint.of([teams])!,
+            GoesAsSignIn(bot),
+          ),
+        ],
+      );
+
+      test('a table with a driver row needs v2, and one without, v1', () {
+        expect(anywhere.rules.oldestFormatHolding, RulesTableFormat.v2);
+        expect(anywhere.rules.toJson().string('format'), 'v2');
+        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v1);
+        expect(webReply.rules.toJson().string('format'), 'v1');
+      });
+
+      test('a table with a driver row is never written as v1', () {
+        expect(anywhere.rules.toJsonAs(RulesTableFormat.v1), isNull);
+        expect(
+          anywhere.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
+          'v2',
+        );
+        expect(
+          webReply.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
+          'v2',
+        );
+      });
+
+      test('a v1 table holding a driver row is refused, naming the row', () {
+        final asV1 = JsonObject.decode(
+          jsonEncode(anywhere.rules.toJsonAs(RulesTableFormat.v2)),
+        ).withFields({'format': 'v1'});
+        expect(
+          () => RulesTable.fromJson(asV1),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(
+                'rulesTable.rules[0].allows.kind: replyThroughDriver is not '
+                'in format v1',
+              ),
+            ),
+          ),
+        );
+      });
     });
   });
 
