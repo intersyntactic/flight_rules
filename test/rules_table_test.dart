@@ -49,11 +49,12 @@ void main() {
     Where where = const Anywhere(),
     ModelsAllowed models = const AnyModel(),
     EffortAllowed effort = const AnyEffort(),
+    ModelSignInName? under,
   }) => MayChooseCallSettings(
     name: row(name),
     who: who,
     where: where,
-    signIn: claudeTeam,
+    signIn: under ?? claudeTeam,
     models: models,
     effort: effort,
   );
@@ -541,6 +542,53 @@ void main() {
           isA<WithdrawnToStartingModel<String>>(),
         );
       });
+    });
+  });
+
+  group('sign-ins calls could go as', () {
+    final research = signIn('research-team');
+    final legalTeam = signIn('legal-team');
+    final inFinance = inThread(financeThread, finance);
+    final rules = RulesVersion(
+      entry(1),
+      table([
+        choose('lee-research', who: Person(person('lee')), under: research),
+        choose('legal-only', where: InMission(legal), under: legalTeam),
+      ]),
+    );
+
+    test("are the starting model's and each covering row's", () {
+      expect(rules.signInsCallsCouldGoAs(inFinance), {claudeTeam, research});
+      expect(rules.signInsCallsCouldGoAs(inThread(legal, null)), {
+        claudeTeam,
+        research,
+        legalTeam,
+      });
+    });
+
+    test('leave out a row that covers no one on the list', () {
+      final nobody = RulesVersion(
+        entry(1),
+        table([
+          choose('anyone-research', under: research),
+        ], on: PersonAccounts.of({})),
+      );
+      expect(nobody.signInsCallsCouldGoAs(inFinance), {claudeTeam});
+    });
+
+    test('hold every sign-in callSettingsGrantFor answers', () {
+      final grant = rules.callSettingsGrantFor<String>(
+        newestAllowedChoice: (
+          decision: 'decision-1',
+          row: row('lee-research'),
+          chooser: leeSlack,
+          settings: ModelAndSignIn(signIn: research, model: opus),
+          effortChosen: Effort.low,
+        ),
+        at: inFinance,
+      );
+      expect(grant, isA<ChosenUnderRow<String>>());
+      expect(rules.signInsCallsCouldGoAs(inFinance), contains(research));
     });
   });
 

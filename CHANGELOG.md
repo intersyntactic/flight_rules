@@ -1,3 +1,8 @@
+## 0.14.1
+
+- `RulesVersion.signInsCallsCouldGoAs(at)`: the sign-ins a trajectory's model calls could go as under a version, for a limit counted per sign-in. They are the starting model's, and those of the settings rows covering `at` and someone on the list. `callSettingsGrantFor` never answers one outside it.
+- The flight-rules.json format is unchanged.
+
 ## 0.14.0
 
 - **Breaking:** depends on is_conversation_vocabulary ^0.3.0, whose `ReplyEndpoint` has a third case, `RepliesThroughDriverToAddress`, and moves `origin`, `admitsAddress` and `redirectsStayUnder` onto `WebReplyEndpoint`. A program passing a reply endpoint must build it from 0.3.0.

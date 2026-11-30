@@ -990,6 +990,20 @@ final class RulesVersion {
     };
   }
 
+  /// The sign-ins a trajectory at [at]'s model calls could go as under this
+  /// version: the starting model's, and that of each settings row covering
+  /// [at] and someone on the list. [callSettingsGrantFor] on this version
+  /// never answers a sign-in outside it. A row whose `who` covers no one,
+  /// such as `anyone` over an empty list, adds nothing.
+  Set<ModelSignInName> signInsCallsCouldGoAs(TrajectoryAddress? at) => {
+    rules.startingModel.signIn,
+    for (final rule in rules.rules)
+      if (rule
+          case MayChooseCallSettings(:final who, :final where, :final signIn)
+          when where.covers(at) && rules.people.people.any(who.covers))
+        signIn,
+  };
+
   /// The row whose grant lets a fetch from [path] on [site] go as [signIn],
   /// or as nobody when it is null, for a trajectory at [at], with this
   /// version and the prefix it was granted under, for the request's
