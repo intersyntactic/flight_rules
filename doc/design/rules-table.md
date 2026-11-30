@@ -212,6 +212,13 @@ Each kind of row is its own class, named for what it grants:
   `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
   is_tool_definition_vocabulary.
+- `MayReplyThroughDriver(goesAs)`: the trajectory may reply as the sign-in
+  `goesAs` through a driver that sends to an address, such as a WhatsApp
+  linked device (is_conversation_vocabulary's
+  `RepliesThroughDriverToAddress`). It covers only a reply whose endpoint's
+  address is the trajectory's own. `signInForReply` is the only place that
+  check lives, so the airlock trusts its answer. A reply is always sent as
+  someone, so `goesAs` is a sign-in, never nobody.
 
 ### needs first
 

@@ -3,7 +3,11 @@ import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show ReplyEndpoint, RepliesUnderWebAddress, RepliesWithPinnedBodyFields;
+    show
+        ReplyEndpoint,
+        RepliesThroughDriverToAddress,
+        RepliesUnderWebAddress,
+        RepliesWithPinnedBodyFields;
 
 import 'path_pattern.dart';
 import 'read_strictly.dart';
@@ -311,7 +315,11 @@ final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
       replyEndpoint.redirectsStayUnder,
     // These endpoints name the conversation in the request's body, which
     // these rules never read, so no raw request to one is confined to it.
-    RepliesUnderWebAddress() || RepliesWithPinnedBodyFields() || null => null,
+    // A driver endpoint takes no web request at all: its driver sends.
+    RepliesUnderWebAddress() ||
+    RepliesWithPinnedBodyFields() ||
+    RepliesThroughDriverToAddress() ||
+    null => null,
   };
 
   @override

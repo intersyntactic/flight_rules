@@ -4,7 +4,9 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AddressInExternalSystem,
         ReplyEndpoint,
         RepliesUnderWebAddress,
+        RepliesThroughDriverToAddress,
         RepliesWithPinnedBodyFields,
+        WebReplyEndpoint,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
@@ -499,7 +501,8 @@ sealed class Rule {
         'needsFirst',
       },
       _RuleKind.fetch ||
-      _RuleKind.makeWebRequests => const {'name', 'where', 'allows'},
+      _RuleKind.makeWebRequests ||
+      _RuleKind.replyThroughDriver => const {'name', 'where', 'allows'},
     });
     final name =
         RuleName.parse(json.string('name')) ??
@@ -554,6 +557,16 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToMakeWebRequests.fromJson),
+        );
+      case _RuleKind.replyThroughDriver:
+        exactly(at, allows, const {'kind', 'goesAs'});
+        return MayReplyThroughDriver(
+          name: name,
+          where: where,
+          goesAs: decodeSignIn(
+            _under(at, () => allows.raw('goesAs')),
+            '$at.goesAs',
+          ),
         );
     }
   }
@@ -685,7 +698,48 @@ final class MayMakeWebRequests extends Rule {
   });
 }
 
-enum _RuleKind { chooseCallSettings, sendToMission, fetch, makeWebRequests }
+/// A trajectory may reply as [goesAs] through a driver that sends to an
+/// address in its external system, such as a WhatsApp linked device. It
+/// covers only a reply to the trajectory's own conversation: the
+/// endpoint's address must be the one the trajectory is at.
+final class MayReplyThroughDriver extends Rule {
+  const MayReplyThroughDriver({
+    required RuleName name,
+    required Where where,
+    required this.goesAs,
+  }) : super(name, where);
+
+  /// The account the reply is sent as. A reply is always sent as someone,
+  /// so the row names a sign-in, never nobody.
+  final SignIn goesAs;
+
+  /// Whether the row lets a trajectory at [at] reply to [endpoint].
+  bool coversReply(
+    RepliesThroughDriverToAddress endpoint,
+    TrajectoryAddress? at,
+  ) => at != null && endpoint.address == at.address && where.covers(at);
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {
+      'kind': _RuleKind.replyThroughDriver.name,
+      'goesAs': encodeSignIn(goesAs),
+    },
+  });
+}
+
+enum _RuleKind {
+  chooseCallSettings,
+  sendToMission,
+  fetch,
+  makeWebRequests,
+  replyThroughDriver,
+}
 
 /// The formats a rules table is written in. A reader learns a format before
 /// any writer moves to it, so an entry names the one it was written in.
@@ -872,6 +926,7 @@ final class RulesVersion {
       MaySendToMission() ||
       MayFetch() ||
       MayMakeWebRequests() ||
+      MayReplyThroughDriver() ||
       null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
     };
   }
@@ -940,7 +995,8 @@ final class RulesVersion {
             },
       MayChooseCallSettings() ||
       MaySendToMission() ||
-      MayMakeWebRequests() => false,
+      MayMakeWebRequests() ||
+      MayReplyThroughDriver() => false,
     },
   );
 
@@ -1015,14 +1071,53 @@ final class RulesVersion {
   /// With the sign-in come the row that allowed it and this version, as
   /// every lookup here answers, since for a [RepliesWithPinnedBodyFields]
   /// this is the only lookup that allows the reply.
+  ///
+  /// For a [RepliesThroughDriverToAddress], the sign-in of the first
+  /// [MayReplyThroughDriver] row covering it: only when the endpoint's
+  /// address is the trajectory's own, which this lookup alone checks, so
+  /// the caller needn't. Web reply rows never cover a driver endpoint, and
+  /// driver rows never cover a web one.
+  ///
   /// [leasedNow] and [pooled] are as [webRequestsGrantFor] takes them.
   ({SignIn signIn, RuleName row, EntryId version})? signInForReply({
     required ReplyEndpoint replyEndpoint,
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
-  }) {
-    final origin = replyEndpoint.origin;
+  }) => switch (replyEndpoint) {
+    final WebReplyEndpoint web => _signInForWebReply(
+      web.origin,
+      leasedNow,
+      pooled,
+      at,
+    ),
+    final RepliesThroughDriverToAddress driver => _signInForDriverReply(
+      driver,
+      pooled,
+      at,
+    ),
+  };
+
+  ({SignIn signIn, RuleName row, EntryId version})? _signInForDriverReply(
+    RepliesThroughDriverToAddress endpoint,
+    Set<SignIn> pooled,
+    TrajectoryAddress? at,
+  ) {
+    for (final rule in rules.rules) {
+      if (rule case MayReplyThroughDriver(:final goesAs)
+          when rule.coversReply(endpoint, at) && !pooled.contains(goesAs)) {
+        return (signIn: goesAs, row: rule.name, version: entry);
+      }
+    }
+    return null;
+  }
+
+  ({SignIn signIn, RuleName row, EntryId version})? _signInForWebReply(
+    Origin origin,
+    Map<BotPool, SignIn> leasedNow,
+    Set<SignIn> pooled,
+    TrajectoryAddress? at,
+  ) {
     final replyRows = [
       for (final rule in rules.rules)
         if (rule case MayMakeWebRequests(:final grant, :final where)
