@@ -1,125 +1,123 @@
 # is_flight_rules
 
-A trajectory's flight rules: what may leave this machine, to where, and as
-which sign-in, the model its loop starts on, the programs it may run and needs,
-and the tools it is given.
+A trajectory's flight rules, in two parts:
+
+- the **rules table**, which is live: what may leave this machine, to where,
+  as whom, and which call settings each person may choose. The airlock
+  decides every action against the newest version, so a grant taken away
+  reaches threads already open.
+- the **makeup** a trajectory is fixed with when it is admitted: whether its
+  programs have a network, the programs it may run and needs, and the tools
+  it is given.
+
+The design, and the reasons for it, are in
+[doc/design/rules-table.md](doc/design/rules-table.md).
+
+## The rules table
+
+Each row grants one thing, somewhere, under a name unique in the table.
+Rows only ever add, so an action is allowed exactly when some row covers
+it, and nothing decides which row wins.
 
 ```dart
-final flightRules = FlightRules.of(
-  whatMayLeaveThisMachine: rules,
-  startingModel: ModelAndSignIn(
-    signIn: ModelSignInName.parse('claude-team')!,
-    model: ModelName.parse('claude-opus-5-5')!,
-  ),
-  programsItMayRun: [git, pandoc],
-  programsItNeeds: [git],
-  givenTools: [listCaseFolder],
-); // null unless the rules let a model call go out as claude-team,
-   // every program it needs is one it may run, no two given tools share
-   // a name, and some fetch grant could let each tool's fetch out
+final table = RulesTable.of(
+  startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
+  people: PersonAccounts.of({hart: {hartOnSlack, hartOnTeams}}),
+  rules: [
+    MayChooseCallSettings(
+      name: RuleName.parse('hart-claude-anything')!,
+      who: Person(hart),
+      where: const Anywhere(),
+      signIn: claudeTeam,
+      models: const AnyModel(),
+      effort: const AnyEffort(),
+    ),
+    MayFetch(
+      name: RuleName.parse('finance-reads-ledger')!,
+      where: InMission(financeChannel),
+      grant: GrantToFetch(FromAddressesUnder(ledgerApi), const GoesAsNobody()),
+    ),
+  ],
+); // null when two rows share a name, or a row names someone not on the list
+
+final newest = RulesVersion(rulesEntryId, table!);
 ```
 
-`startingModel`'s sign-in is always one the rules let a model call go out as,
-so a trajectory is never started on a model whose first call is refused.
-Every program in `programsItNeeds` is one in `programsItMayRun`, so a
-trajectory never needs a program it could not run. A program it may run can
-be missing from a machine; one it needs can't, and the check against the
-machine's programs happens when the trajectory starts.
+The columns are closed sets, so a row the airlock couldn't enforce can't
+be written:
 
-`givenTools` are is_tool_definition_vocabulary `OneActionTool`s, written inline, so the
-admission that starts a trajectory records exactly what it was given. They
-are keyed by `ToolName` in the order listed, and no two share a name, since a model
-calls a tool by name. A tool adds no reach: the airlock still decides each
-action one proposes against the rest of the rules. A tool's fixed values,
-such as the path it fetches, limit nothing; only `whatMayLeaveThisMachine`
-limits where its actions reach.
+- **who**: `Anyone` on the people list, or one `Person`. An account on no
+  one's list is covered by no row, not even `Anyone`. In the file a person
+  is always an object, `{"person": "hart"}`, so a person named `anyone`
+  can't collide with the keyword.
+- **where**: `Anywhere`, `InMission(address)` for every thread of a channel,
+  or `InThread(address)` for one thread. A trajectory's place is a
+  `TrajectoryAddress`, its address and the one it sits inside, and
+  `InMission` groups them with is_conversation_vocabulary's
+  `missionAddress`, so the docking station and the rules agree which
+  mission a thread is in.
+- **allows**, one class per kind: `MayChooseCallSettings`,
+  `MaySendToMission`, `MayFetch` and `MayMakeWebRequests`. Each carries only
+  the columns it uses: a fetch row names no person, since a tool's fetch is
+  the agent's act.
+- **needs first**, crossings only: `NeedsNothingFirst`, `NeedsOkayFrom(who)`
+  or `NeedsProjection`.
 
-A given tool's action is one some grant could let out, so a tool every call
-of which would be refused can't be given. A `Fetch(origin, path, signIn)` is
-checked with `whatMayLeaveThisMachine.couldEverFetch(origin, path, signIn)`:
-some grant in `fetchesMayReach` reaches the path and goes as that sign-in,
-or as the bot leased from a pool, since which bot is leased is known only
-when the fetch runs. Whether a fetch is granted is still decided each time
-by `fetchGrantFor`.
+Every lookup is on a `RulesVersion` and answers with the row that allowed
+it and the version, so the logbook can say why something was allowed:
 
-`FlightRules.fromJson` reads `{"whatMayLeaveThisMachine": …,
-"startingModel": {"signIn": …, "model": …}, "programsItMayRun": […],
-"programsItNeeds": […], "givenTools": […]}`; every key is required, and a
-tool `OneActionTool.parse` refuses makes the rules unreadable.
+- `choiceRowFor(chooser:, at:, settings:, effortChosen:)`: the first row
+  that lets the chooser's person choose those settings there.
+- `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
+  call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
+  while the row the airlock's decision named, looked up again by name,
+  still covers the choice; `WithdrawnToStartingModel` when it doesn't, so
+  the call falls back and the person can be told. Each names the version
+  it was decided under. Generic over the airlock's decision type, which
+  this package can't name.
+- `fetchGrantFor`, `webRequestsGrantFor`, `signInForReply` and
+  `couldEverFetch`, as below, each taking the trajectory's `at`.
 
-## What may leave this machine
+Whether a refusal is a withdrawal is the same lookup against an older
+version: if the version the thread's last allowed request relied on would
+have let this one through, the grant was withdrawn.
 
-The rules never say whether an action reads or writes. Files carry nothing
-off the machine by themselves, and running a program doesn't either: which
-programs may run is `FlightRules`', beside the rest. Here only the ways words
-can leave are named.
+`RulesTable.fromJson` is strict, and reads the wire form shown in the
+design doc. It names its `format`, so a reader can refuse one it doesn't
+know rather than misread it. A faulty part of the people list is named
+under `people.`.
+
+## Grants
 
 ```dart
-final rules = WhatMayLeaveThisMachine(
-  modelSignInsCallsMayGoOutAs: [ModelSignInName.parse('claude-team')!],
-  fetchesMayReach: [
-    GrantToFetch(
-      FromAddressesUnder(AddressPrefix.of(Origin.parse('https://docs.example.com')!,
-          PathPrefix.parse('/guides/')!)),
-      const GoesAsNobody(),
-    ),
-    // One folder of a Microsoft Graph drive: its listing, and a file in it
-    // by name.
-    GrantToFetch(
-      FromPathsMatching.of(Origin.parse('https://graph.microsoft.com')!, [
-        PathPattern.parse('/v1.0/drives/b!abc/items/01F/children',
-            queryOptions: {
-              QueryOptionName.parse(r'$select')!: QueryOptionRule.of(
-                  QueryOptionPresence.mustCarry,
-                  ['name', 'size', 'lastModifiedDateTime', 'folder'])!,
-            })!,
-        PathPattern.parse('/v1.0/drives/b!abc/items/01F:/{name}:/content')!,
-      ])!,
-      GoesAsBotLeasedFrom(BotPool.parse('teams-agents')!),
-    ),
-  ],
-  webRequestsMayReach: [
-    GrantToMakeWebRequests(
-      ToOwnReplyEndpoint.of([Origin.parse('https://smba.trafficmanager.net')!])!,
-      GoesAsBotLeasedFrom(BotPool.parse('teams-agents')!),
-    ),
-  ],
-  programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
-);
-
-rules.fetchGrantFor(graph,
+newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
-    researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled);
-    // the folder grant
-rules.fetchGrantFor(graph, WebPath.parse('/v1.0/drives/b!abc/items/01X')!,
-    researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled);
-    // null: a file by its id, which names no folder
-rules.webRequestsGrantFor(teams, replyPath, researcher1,
+    researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
+    at: thread);
+    // the folder grant's row, its version, the grant and its prefix
+newest.webRequestsGrantFor(teams, replyPath, researcher1,
     leasedNow: {teamsAgents: researcher1}, pooled: pooled,
-    replyEndpoint: startEntry.replyEndpoint);
-    // the reply grant, while replyPath is under that endpoint
+    replyEndpoint: startEntry.replyEndpoint, at: thread);
+    // the reply grant's row, while replyPath is under that endpoint
 ```
 
 Each grant method returns the grant that allowed the request, not just yes
 or no, so the airlock can record which entries a decision relied on: one
 from a `GoesAsBotLeasedFrom` grant relied on that pool's lease, any other
 on none beyond the rules. It returns too the `grantedPathPrefix` the
-request was granted under, which the airlock hands to is_effects'
-`GrantedRequest.under` so the driver keeps a redirect on the same site under it; for a reply grant
-it is the endpoint's prefix, never one the rules wrote. A sign-in in `pooled` is never granted by name, so no rules, old or
-new, can let a trajectory post as a bot leased to another.
+request was granted under, which the airlock hands to the driver so a
+redirect on the same site stays under it; for a reply grant it is the
+endpoint's prefix, never one the rules wrote. A sign-in in `pooled` is
+never granted by name, so no rules, old or new, can let a trajectory post
+as a bot leased to another.
 
-- `modelSignInsCallsMayGoOutAs`: the model sign-ins a model call for this
-  trajectory may go out as, by name. The airlock makes the call; the loop
-  holds no credential, and the credential behind each name never appears
-  here.
-- `fetchesMayReach` and `webRequestsMayReach`: kept apart, so a grant to
-  make requests to a site never lets the trajectory read from it, and the
-  reverse. Each grant is where *and* who the request goes as: a
-  sign-in, the bot this trajectory leases from a pool, or nobody. An address
-  is never granted alone, and a path reaches under a prefix only when it
-  goes deeper than it, so `/v1.0/drives/abc/` reaches neither
-  `/v1.0/drives/abc` nor `/v1.0/drives/abcdef/`. `/` is the whole site.
+- Fetch rows and web-request rows are kept apart, so a grant to make
+  requests to a site never lets the trajectory read from it, and the
+  reverse. Each grant is where *and* who the request goes as: a sign-in,
+  the bot this trajectory leases from a pool, or nobody. An address is
+  never granted alone, and a path reaches under a prefix only when it goes
+  deeper than it, so `/v1.0/drives/abc/` reaches neither `/v1.0/drives/abc`
+  nor `/v1.0/drives/abcdef/`. `/` is the whole site.
 - `FromPathsMatching.of(origin, patterns)`: a fetch grant for a site where
   no prefix can bound a read. Microsoft Graph, for one, names a file in a
   folder as `{folder}:/{name}:`, a segment that isn't `{folder}`, and a
@@ -139,24 +137,56 @@ new, can let a trajectory post as a bot leased to another.
   signed in as nobody for no `$select`, `$select=*` and
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
-  it refused, so a bare `/children` never matches. A read is
-  granted under its own path less its last segment, so a redirect on the
-  same site stays on that read.
-- `ToOwnReplyEndpoint`: rules are copied into every trajectory a mission
-  starts, while each trajectory's conversation is its own, so a grant to
-  reply names the role, and the airlock passes in the endpoint from the
-  trajectory's start entry. The endpoint comes from an inbound event, so
-  the grant names the origins it may be on, and never none. The endpoint is
-  is_conversation_vocabulary's `ReplyEndpoint`. Under a `RepliesUnderWebAddress`,
-  as Teams takes replies, the grant lets through web requests under the
-  endpoint's prefix. Under a `RepliesInSlackConversation` it lets none
-  through: Slack names the conversation in the request's body, which these
-  rules never read. There, `signInForReply` says only whether, and as whom,
-  the trajectory may reply at all, and the airlock builds the reply from
-  the endpoint itself.
-- `programsNetwork`: whether the trajectory's programs have a network of
-  their own. With `sharesThisMachinesNetwork` the web grants limit only the
-  web driver.
+  it refused, so a bare `/children` never matches. A read is granted under
+  its own path less its last segment, so a redirect on the same site stays
+  on that read.
+- `ToOwnReplyEndpoint`: one row covers every thread its `where` covers,
+  while each thread's conversation is its own, so a grant to reply names
+  the role, and the airlock passes in the endpoint from the trajectory's
+  start entry. The endpoint comes from an inbound event, so the grant names
+  the origins it may be on, and never none. The endpoint is
+  is_conversation_vocabulary's `ReplyEndpoint`. Under a
+  `RepliesUnderWebAddress`, as Teams takes replies, the grant lets through
+  web requests under the endpoint's prefix. Under a
+  `RepliesWithPinnedBodyFields` it lets none through: the conversation is
+  named in the request's body, which these rules never read. There,
+  `signInForReply` says only whether, and as whom, the trajectory may reply
+  at all, with the row that allowed it, and the airlock builds the reply
+  from the endpoint itself.
+- `couldEverFetch(origin, path, signIn, pooled:, at:)`: whether some fetch
+  row covering the trajectory could ever let that fetch out, whatever the
+  leases. A grant of a pooled bot by name never counts, since none is ever
+  made. It decides nothing: the docking station's operator command warns
+  with it about a given `Fetch` tool no row could let out, since such a
+  tool stays given and every request it makes is refused.
 
-`fromJson` is strict: an unknown key at any level, or a part that is not what
-it names, is a `FormatException` naming the part.
+## The makeup
+
+```dart
+final makeup = TrajectoryMakeup.of(
+  programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+  programsItMayRun: [git, pandoc],
+  programsItNeeds: [git],
+  givenTools: [listCaseFolder],
+); // null unless every program it needs is one it may run, and no two
+   // given tools share a name
+```
+
+A program it may run can be missing from a machine; one it needs can't,
+and the check against the machine's programs happens when the trajectory
+starts. Reading, writing and running a program carry nothing off the
+machine by themselves; a program leaves only through its own network,
+which `programsNetwork` decides. With `sharesThisMachinesNetwork` the web
+grants limit only the web driver.
+
+`givenTools` are is_tool_definition_vocabulary `OneActionTool`s, written
+inline, so the admission that starts a trajectory records exactly what it
+was given, keyed by `ToolName` in the order listed. A tool adds no reach:
+the airlock decides each action it proposes against the newest rules
+table, so a tool whose grant is taken away is still given, and every
+request it makes is refused.
+
+`TrajectoryMakeup.fromJson` reads `{"programsNetwork": …,
+"programsItMayRun": […], "programsItNeeds": […], "givenTools": […]}`;
+every key is required, an unknown one is refused, and a tool
+`OneActionTool.parse` refuses makes the makeup unreadable.

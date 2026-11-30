@@ -1,3 +1,15 @@
+## 0.13.0
+
+- **Breaking:** the rules are a live table. `RulesTable` holds the `startingModel`, the people list (is_shapes' `PersonAccounts`) and named rows: `MayChooseCallSettings`, `MaySendToMission`, `MayFetch` and `MayMakeWebRequests`, each with a `who`, `where` and `needs first` only where its kind uses them. `RulesVersion` pairs a table with the `EntryId` of the logbook entry that wrote it.
+- **Breaking:** `WhatMayLeaveThisMachine` is gone. Its grants are rows, and its lookups are `RulesVersion`'s: `fetchGrantFor`, `webRequestsGrantFor`, `signInForReply` and `couldEverFetch` take the trajectory's `at`, a `TrajectoryAddress`, and each returns the row's name and the version: the grant lookups beside the grant, and `signInForReply` as `(signIn, row, version)`. `couldEverFetch` takes `pooled`, and never counts a grant of a pooled bot by name, which `fetchGrantFor` never makes.
+- **Breaking:** `allowsModelCall` is replaced by `callSettingsGrantFor`, which returns a sealed `CallSettingsGrant`: `FromStartingModel`, `ChosenUnderRow` or `WithdrawnToStartingModel`, each naming the version it was decided under. `choiceRowFor` finds the row that lets a person choose settings.
+- **Breaking:** `FlightRules` is `TrajectoryMakeup`, the part fixed at admission: `programsNetwork`, `programsItMayRun`, `programsItNeeds` and `givenTools`. It no longer holds `whatMayLeaveThisMachine` or `startingModel`, nor checks that each given tool's fetch could be let out: a tool stays given and its requests are refused. The docking station's operator command warns with `RulesVersion.couldEverFetch` instead.
+- A refusal names the faulty part by its whole path, such as `rulesTable.rules[3].name`, for checked_json's reads too.
+- `InMission` groups threads with is_conversation_vocabulary's `missionAddress`.
+- `prefixCovering` on `WhereFetchesReadFrom` and `WhereWebRequestsGo` is public.
+- Depends on is_conversation_vocabulary ^0.2.1 and is_shapes ^0.6.1.
+- **The flight-rules.json format changes:** the live rules are a `RulesTable` (`format: v1`), and an admission's part is a `TrajectoryMakeup`. Ships in one infra window with the airlock and the docking station.
+
 ## 0.12.0
 
 - **Breaking:** no longer depends on is_effects, which was broken up into vocabularies. The types in this package's API come from them:

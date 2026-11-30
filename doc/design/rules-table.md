@@ -1,7 +1,9 @@
 # The rules table: per-person, per-conversation permissions
 
-Status: for review by Nick and airlock-api-b2. Nothing is built yet. Rules
-are live, and a withdrawn choice falls back and tells the person (Nick, 28
+Status: flight_rules' part is built (`lib/src/rules_table.dart`): the row
+types, the people list, `callSettingsGrantFor`, and the fetch and
+web-request lookups naming their row and version. The crossing lookup and
+the `commander` field are not built yet. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
 Nov). Fetch and web-request grants are live rows too, since threads stay
 open for days to weeks (Nick, 28 Nov).
 
@@ -96,9 +98,11 @@ one trajectory, as the docking station's README puts it.
 
 The docking station's rules file is already a table with only this column:
 `default` is an `Anywhere` row, and `byMissionAddress` holds `InMission`
-rows. This design adds the other three columns. A row whose `InMission`
-names a channel the docking station doesn't let in makes the file
-unreadable, as it does today.
+rows. This design adds the other three columns. The docking station's
+operator command refuses to write a version with a row whose `InMission`
+names a channel it doesn't let in, as its reader refuses one today. That
+check is the command's: `RulesTable.fromJson` can't make it, since it
+doesn't know which channels are let in.
 
 ### Each row has a name
 
@@ -117,11 +121,11 @@ taken away has to reach the threads already open.
 
 Instead, the rules file is written to the logbook as a versioned entry, and
 the airlock decides each action against the newest version. It matches
-`where` itself, with a function in flight_rules that the docking station
-calls too: a thread's mission is its `containingAddress`, or its own
-address for a chat with no threads, the rule the docking station's
-`AddressesLetIn` keeps today. One function, so the two can't disagree about
-which mission a thread is in. A change
+`where` itself, with `missionAddress` from is_conversation_vocabulary
+0.2.1, which the docking station calls too: a thread's mission is its
+`containingAddress`, or its own address for a chat with no threads, the
+rule the docking station's `AddressesLetIn` keeps today. One function, so
+the two can't disagree about which mission a thread is in. A change
 reaches every open thread at its next action. The record names the version
 and the row.
 
@@ -138,7 +142,9 @@ match over the rows, not a logbook read.
   admission, so a new version can't take away a program partway through a
   step. Fetch and web-request grants are rows in the table, so they are
   live: taking one away refuses the next request, which harms nothing
-  already running.
+  already running. The makeup is one for every mission: the per-mission
+  override, which could give a mission its own programs and tools, is
+  given up, since only the live grants needed to vary by mission.
 - **The rules entry is its own logbook kind**, which the sender table lets
   only the docking station's user write. The airlock decides each action
   against the newest rules entry written before that action's proposal. The
@@ -189,26 +195,33 @@ match over the rows, not a logbook read.
 
 ### allows
 
-- `ChooseCallSettings(signIn, models, effortUpTo)`: the person may choose
-  that sign-in, with any of `models` (or any model), at an effort up to
-  `effortUpTo` (or any). Effort compares by `Effort.rank`, so a level this
-  code doesn't know ranks above every limit and is refused. These rows
+Each kind of row is its own class, named for what it grants:
+
+- `MayChooseCallSettings(signIn, models, effort)`: the person may choose
+  that sign-in, with a model `models` covers (`AnyModel`, or `OneOfModels`),
+  at an effort `effort` covers (`AnyEffort`, or `EffortUpTo` a level).
+  Effort compares by `Effort.rank`, so a level this code doesn't know ranks
+  above every limit and is refused, and a limit this code doesn't know
+  can't be written. A call at the provider's own default effort is covered
+  only by `AnyEffort`, since the default could be any level. These rows
   replace `modelSignInsCallsMayGoOutAs`: the sign-ins calls may go out as
   are the ones the rows name.
-- `SendToMission(to)`: a message may cross to the mission `to`, or to any
-  mission, sent by the mission's commander.
-- `Fetch(GrantToFetch)` and `MakeWebRequests(GrantToMakeWebRequests)`: the
-  grants `WhatMayLeaveThisMachine` holds today, unchanged, moved into rows.
+- `MaySendToMission(to)`: a message may cross to the mission `to`
+  (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
+- `MayFetch(grant)` and `MayMakeWebRequests(grant)`: the `GrantToFetch` and
+  `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
+  keeps them apart from the tool action `Fetch` in
+  is_tool_definition_vocabulary.
 
 ### needs first
 
-- `Nothing`
-- `OkayFrom(who)`: someone `who` covers, in the sending conversation, okays
-  that exact text going out. This is loop-launcher's "decided like a
+- `NeedsNothingFirst`
+- `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
+  okays that exact text going out. This is loop-launcher's "decided like a
   declassification".
-- `Projection`: the text is drawn up by a Projection, not relayed.
+- `NeedsProjection`: the text is drawn up by a Projection, not relayed.
 
-Call-settings rows take only `Nothing`: the person choosing is the one
+Call-settings rows need nothing first: the person choosing is the one
 acting.
 
 ## The people list
@@ -244,10 +257,13 @@ relative to it, so the rules reader prefixes `people.`.
    exact settings it accepts, so a "yes" can't bind something the loop
    swapped in.
 2. The airlock reads choosers only from that kind. It finds the person for
-   the account, then a `ChooseCallSettings` row that covers them. If one
-   does, it writes its decision: the settings, the chooser's `ActorId`, the
-   `PersonName` it resolved to, the row's name, and the choice it answers.
-   If none does, nothing changes.
+   the account, then a `MayChooseCallSettings` row that covers them
+   (`choiceRowFor`). If one does, it writes its decision: the sign-in and
+   model, the effort chosen (or none), the chooser's `ActorId`, the
+   `PersonName` it resolved to, the row's name, the rules version, and the
+   choice it answers. If none does, nothing changes. The call then goes at
+   exactly the effort chosen, never one the airlock filled in, since a
+   limit covers a named level and not the provider's default.
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
    longer sends them: `ModelCall` shrinks to its request (airlock-api's
@@ -291,6 +307,55 @@ rules:
     where: in mission teams:19:finance@thread.v2
     allows: fetch from addresses under https://ledger.example/api/, as nobody
 ```
+
+## As the logbook entry holds it
+
+`RulesTable.toJson`, read back strictly by `RulesTable.fromJson`. A closed
+choice is a bare word for its keyword case and a one-key object for a case
+that carries a value, so no value can be read as a keyword:
+
+```json
+{
+  "format": "v1",
+  "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
+  "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
+  "rules": [
+    {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
+     "allows": {"kind": "chooseCallSettings", "signIn": "claude-team",
+                "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
+    {"name": "legal-to-finance", "who": "anyone",
+     "where": {"inMission": "teams:19:legal@thread.v2"},
+     "allows": {"kind": "sendToMission",
+                "to": {"mission": "teams:19:finance@thread.v2"}},
+     "needsFirst": {"okayFrom": {"person": "hart"}}},
+    {"name": "finance-reads-ledger",
+     "where": {"inMission": "teams:19:finance@thread.v2"},
+     "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
+                                           "goesAs": {"kind": "nobody"}}}}
+  ]
+}
+```
+
+A `RulesVersion` pairs a table with the `EntryId` of the entry that wrote
+it, and every lookup is on it, so each answer carries its row and version.
+
+What stays fixed at admission is `TrajectoryMakeup`: `programsNetwork`,
+`programsItMayRun`, `programsItNeeds` and `givenTools`. It replaces
+`FlightRules`, whose name meant "what may leave this machine", which is now
+the table's. It no longer checks that each given tool's fetch is one some
+grant could let out, since the grants change under it. Admission doesn't
+check it either: refusing a new thread a tool that open threads keep would
+treat one withdrawn grant two ways, against "a tool stays given, and its
+requests are refused", and would make admission depend on a rules version.
+Instead the operator command refuses to write a version under which a
+given fetch tool of an open trajectory could never fetch
+(`RulesVersion.couldEverFetch` is false for that trajectory's `at`),
+unless the operator passes a flag saying the withdrawal is meant. A
+warning couldn't report its own absence; a refusal fails loudly and decides
+the same way on replay. The flag is one word on the command line, since
+withdrawing a grant is the safe direction and must never be slow to do.
+Service start only warns, since refusing there would stop the service on a
+version already written.
 
 ## What changes, and who does it
 

@@ -1,0 +1,623 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:checked_json/checked_json.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show AddressInExternalSystem;
+import 'package:is_flight_rules/is_flight_rules.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart'
+    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_shapes/is_shapes.dart'
+    show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:test/test.dart';
+
+void main() {
+  AddressInExternalSystem address(String s) =>
+      AddressInExternalSystem.parse(s)!;
+  PersonName person(String s) => PersonName.parse(s)!;
+  RuleName row(String s) => RuleName.parse(s)!;
+  ActorId actor(String s) => ActorId.parse(s)!;
+  ModelSignInName signIn(String s) => ModelSignInName.parse(s)!;
+  ModelName model(String s) => ModelName.parse(s)!;
+  EntryId entry(int n) => EntryId.of(Uint8List.fromList([n]));
+
+  final finance = address('teams:19:finance@thread.v2');
+  final legal = address('teams:19:legal@thread.v2');
+  final financeThread = address('teams:19:finance@thread.v2;messageid=7');
+  final hartSlack = actor('slack:T01/U9');
+  final hartTeams = actor('teams:acme/4f2');
+  final leeSlack = actor('slack:T01/U4');
+  final claudeTeam = signIn('claude-team');
+  final opus = model('claude-opus-5-5');
+  final sonnet = model('claude-sonnet-5-5');
+  final starting = ModelAndSignIn(signIn: claudeTeam, model: sonnet);
+
+  final people = PersonAccounts.of({
+    person('hart'): {hartSlack, hartTeams},
+    person('lee'): {leeSlack},
+  });
+
+  TrajectoryAddress inThread(
+    AddressInExternalSystem thread,
+    AddressInExternalSystem? channel,
+  ) => (address: thread, containingAddress: channel);
+
+  MayChooseCallSettings choose(
+    String name, {
+    Who who = const Anyone(),
+    Where where = const Anywhere(),
+    ModelsAllowed models = const AnyModel(),
+    EffortAllowed effort = const AnyEffort(),
+  }) => MayChooseCallSettings(
+    name: row(name),
+    who: who,
+    where: where,
+    signIn: claudeTeam,
+    models: models,
+    effort: effort,
+  );
+
+  RulesTable table(Iterable<Rule> rules, {PersonAccounts? on}) => RulesTable.of(
+    startingModel: starting,
+    people: on ?? people,
+    rules: rules,
+  )!;
+
+  RulesTable readBack(RulesTable t) =>
+      RulesTable.fromJson(JsonObject.decode(jsonEncode(t.toJson())));
+
+  JsonObject tableJson(List<Object?> rules, {Object? people}) =>
+      JsonObject.decode(
+        jsonEncode({
+          'format': 'v1',
+          'startingModel': starting.toJson(),
+          'people': people ?? {},
+          'rules': rules,
+        }),
+      );
+
+  Matcher refusedNaming(String field) => throwsA(
+    isA<FormatException>().having((e) => e.message, 'message', contains(field)),
+  );
+
+  group('who', () {
+    test('anyone is any person on the list, never an unlisted account', () {
+      expect(const Anyone().covers(person('lee')), isTrue);
+      expect(const Anyone().covers(null), isFalse);
+    });
+
+    test('a person named anyone does not collide with the keyword', () {
+      final anyoneThePersonOnly = table(
+        [choose('anyone-the-person', who: Person(person('anyone')))],
+        on: PersonAccounts.of({
+          person('anyone'): {hartSlack},
+          person('lee'): {leeSlack},
+        }),
+      );
+      final back = readBack(anyoneThePersonOnly);
+      final rule = back.rowNamed(row('anyone-the-person'))!;
+      expect(rule, isA<MayChooseCallSettings>());
+      final who = (rule as MayChooseCallSettings).who; // cast-ok: just checked
+      expect(who, Person(person('anyone')));
+      expect(who.covers(person('lee')), isFalse);
+      expect(jsonEncode(rule.toJson().raw('who')), '{"person":"anyone"}');
+    });
+
+    test('is the bare word anyone, or an object naming a person', () {
+      expect(Who.fromJson('anyone', 'who'), const Anyone());
+      expect(Who.fromJson({'person': 'hart'}, 'who'), Person(person('hart')));
+      expect(() => Who.fromJson('hart', 'who'), refusedNaming('who'));
+      expect(
+        () => Who.fromJson({'person': 'Hart'}, 'who'),
+        refusedNaming('who.person'),
+      );
+      expect(
+        () => Who.fromJson({'person': 'hart', 'also': 'lee'}, 'who'),
+        refusedNaming('who'),
+      );
+    });
+  });
+
+  group('where', () {
+    test('a mission covers each of its threads, through missionAddress', () {
+      final row = InMission(finance);
+      expect(row.covers(inThread(financeThread, finance)), isTrue);
+      expect(row.covers(inThread(financeThread, legal)), isFalse);
+      expect(row.covers(null), isFalse);
+    });
+
+    test('a mission is its own address for a chat with no threads', () {
+      expect(InMission(finance).covers(inThread(finance, null)), isTrue);
+    });
+
+    test('a thread row covers that thread only', () {
+      final row = InThread(financeThread);
+      expect(row.covers(inThread(financeThread, finance)), isTrue);
+      expect(row.covers(inThread(finance, null)), isFalse);
+    });
+
+    test('anywhere covers a trajectory with no conversation too', () {
+      expect(const Anywhere().covers(null), isTrue);
+    });
+  });
+
+  group('effort', () {
+    final upToHigh = EffortUpTo.of(Effort.high)!;
+
+    test('a limit covers levels up to it, by rank', () {
+      expect(upToHigh.covers(Effort.medium), isTrue);
+      expect(upToHigh.covers(Effort.high), isTrue);
+      expect(upToHigh.covers(Effort.max), isFalse);
+    });
+
+    test('a level this code does not know is never under a limit', () {
+      expect(upToHigh.covers(Effort.parse('stratospheric')), isFalse);
+      expect(EffortUpTo.of(Effort.parse('stratospheric')!), isNull);
+    });
+
+    test("the provider's default is under no limit, since it could be any "
+        'level', () {
+      expect(upToHigh.covers(null), isFalse);
+      expect(const AnyEffort().covers(null), isTrue);
+    });
+
+    test('a limit is always an object, so no level is read as any', () {
+      expect(EffortAllowed.fromJson('any', 'effort'), const AnyEffort());
+      expect(EffortAllowed.fromJson({'upTo': 'high'}, 'effort'), upToHigh);
+      expect(
+        () => EffortAllowed.fromJson('high', 'effort'),
+        refusedNaming('effort'),
+      );
+    });
+  });
+
+  test('a call-settings row names at least one model, or any', () {
+    expect(OneOfModels.of([]), isNull);
+    expect(
+      () => ModelsAllowed.fromJson(<Object?>[], 'models'),
+      refusedNaming('models'),
+    );
+    expect(ModelsAllowed.fromJson('any', 'models'), const AnyModel());
+  });
+
+  group('a table', () {
+    // The design doc's examples, as rows.
+    final examples = table([
+      choose(
+        'everyone-sonnet',
+        models: OneOfModels.of([sonnet])!,
+        effort: EffortUpTo.of(Effort.high)!,
+      ),
+      choose('hart-claude-anything', who: Person(person('hart'))),
+      MaySendToMission(
+        name: row('legal-to-finance'),
+        who: const Anyone(),
+        where: InMission(legal),
+        to: ToMission(finance),
+        needsFirst: NeedsOkayFrom(Person(person('hart'))),
+      ),
+      MayFetch(
+        name: row('finance-reads-ledger'),
+        where: InMission(finance),
+        grant: GrantToFetch(
+          FromAddressesUnder(
+            AddressPrefix.of(
+              Origin.parse('https://ledger.example')!,
+              PathPrefix.parse('/api/')!,
+            ),
+          ),
+          const GoesAsNobody(),
+        ),
+      ),
+    ]);
+
+    test('reads back as it was written, rows in order', () {
+      final back = readBack(examples);
+      expect(back.startingModel, starting);
+      expect(back.people, people);
+      expect(
+        [for (final r in back.rules) r.name],
+        [for (final r in examples.rules) r.name],
+      );
+      expect(jsonEncode(back.toJson()), jsonEncode(examples.toJson()));
+    });
+
+    test('never has two rows of one name', () {
+      expect(
+        RulesTable.of(
+          startingModel: starting,
+          people: people,
+          rules: [choose('same'), choose('same')],
+        ),
+        isNull,
+      );
+      expect(
+        () => RulesTable.fromJson(
+          tableJson([choose('same').toJson(), choose('same').toJson()]),
+        ),
+        refusedNaming('rulesTable.rules[1].name'),
+      );
+    });
+
+    test('names no person who is not on the list, even one who must okay', () {
+      expect(
+        RulesTable.of(
+          startingModel: starting,
+          people: people,
+          rules: [choose('ghost', who: Person(person('ghost')))],
+        ),
+        isNull,
+      );
+      expect(
+        RulesTable.of(
+          startingModel: starting,
+          people: people,
+          rules: [
+            MaySendToMission(
+              name: row('okayed-by-ghost'),
+              who: const Anyone(),
+              where: const Anywhere(),
+              to: const ToAnyMission(),
+              needsFirst: NeedsOkayFrom(Person(person('ghost'))),
+            ),
+          ],
+        ),
+        isNull,
+      );
+    });
+
+    test("names a faulty part of the people list under people.", () {
+      expect(
+        () => RulesTable.fromJson(
+          tableJson(
+            [],
+            people: {
+              'hart': ['slack:T01/U9'],
+              'lee': ['slack:T01/U9'],
+            },
+          ),
+        ),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => e.field,
+            'field',
+            'rulesTable.people.lee[0]',
+          ),
+        ),
+      );
+    });
+
+    group('names the faulty part by its whole path', () {
+      Matcher fieldIs(String field) => throwsA(
+        isA<JsonFieldException>().having((e) => e.field, 'field', field),
+      );
+      final fetchRow = examples.rowNamed(row('finance-reads-ledger'))!.toJson();
+
+      test('a missing people list, not people.people', () {
+        expect(
+          () => RulesTable.fromJson(tableJson([]).without(['people'])),
+          fieldIs('rulesTable.people'),
+        );
+      });
+
+      test("a row's missing name, with the row's place", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              choose('x').toJson().without(['name']),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].name'),
+        );
+      });
+
+      test("a row's missing kind, under allows", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({'allows': <String, Object?>{}}),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.kind'),
+        );
+      });
+
+      test('a missing grant, not grant.grant', () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({
+                'allows': {'kind': 'fetch'},
+              }),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.grant'),
+        );
+      });
+
+      test("a part missing inside the grant, under the grant", () {
+        expect(
+          () => RulesTable.fromJson(
+            tableJson([
+              fetchRow.withFields({
+                'allows': {
+                  'kind': 'fetch',
+                  'grant': {
+                    'goesAs': {'kind': 'nobody'},
+                  },
+                },
+              }),
+            ]),
+          ),
+          fieldIs('rulesTable.rules[0].allows.grant.from'),
+        );
+      });
+    });
+
+    test('is refused in a format this code does not know', () {
+      final json = tableJson([]).withFields({'format': 'v2'});
+      expect(
+        () => RulesTable.fromJson(json),
+        refusedNaming('rulesTable.format'),
+      );
+    });
+
+    test('a row carries only the columns its kind uses', () {
+      final fetchRow = examples.rowNamed(row('finance-reads-ledger'))!.toJson();
+      expect(
+        () => RulesTable.fromJson(
+          tableJson([
+            fetchRow.withFields({'who': 'anyone'}),
+          ]),
+        ),
+        refusedNaming('rulesTable.rules[0]: unexpected who'),
+      );
+      expect(
+        () => RulesTable.fromJson(
+          tableJson([
+            choose('needs').toJson().withFields({'needsFirst': 'nothing'}),
+          ]),
+        ),
+        refusedNaming('rulesTable.rules[0]: unexpected needsFirst'),
+      );
+    });
+  });
+
+  group('choosing call settings', () {
+    final rules = RulesVersion(
+      entry(1),
+      table([
+        choose(
+          'everyone-sonnet',
+          models: OneOfModels.of([sonnet])!,
+          effort: EffortUpTo.of(Effort.high)!,
+        ),
+        choose('hart-claude-anything', who: Person(person('hart'))),
+        choose(
+          'lee-opus-in-finance',
+          who: Person(person('lee')),
+          where: InMission(finance),
+          models: OneOfModels.of([opus])!,
+        ),
+      ]),
+    );
+    final opusUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: opus);
+    final sonnetUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: sonnet);
+    final inFinance = inThread(financeThread, finance);
+
+    test('finds the first row covering the person, under any account', () {
+      for (final account in [hartSlack, hartTeams]) {
+        expect(
+          rules.choiceRowFor(
+            chooser: account,
+            at: null,
+            settings: opusUnderClaude,
+            effortChosen: Effort.max,
+          ),
+          (
+            row: row('hart-claude-anything'),
+            person: person('hart'),
+            version: entry(1),
+          ),
+        );
+      }
+    });
+
+    test('covers a choice only where the row says', () {
+      ({RuleName row, PersonName person, EntryId version})? leeOpus(
+        TrajectoryAddress? at,
+      ) => rules.choiceRowFor(
+        chooser: leeSlack,
+        at: at,
+        settings: opusUnderClaude,
+        effortChosen: null,
+      );
+      expect(leeOpus(inFinance)?.row, row('lee-opus-in-finance'));
+      expect(leeOpus(inThread(legal, null)), isNull);
+    });
+
+    test('covers no account on no one\'s list', () {
+      expect(
+        rules.choiceRowFor(
+          chooser: actor('slack:T01/U0'),
+          at: null,
+          settings: sonnetUnderClaude,
+          effortChosen: Effort.low,
+        ),
+        isNull,
+      );
+    });
+
+    group('at each call', () {
+      ({
+        String decision,
+        RuleName row,
+        ActorId chooser,
+        ModelAndSignIn settings,
+        Effort? effortChosen,
+      })
+      leeChoseOpus() => (
+        decision: 'decision-1',
+        row: row('lee-opus-in-finance'),
+        chooser: leeSlack,
+        settings: opusUnderClaude,
+        effortChosen: null,
+      );
+
+      CallSettingsGrant<String> grantUnder(RulesTable newest) =>
+          RulesVersion(entry(2), newest).callSettingsGrantFor(
+            newestAllowedChoice: leeChoseOpus(),
+            at: inFinance,
+          );
+
+      test('goes as the starting model when no one chose', () {
+        final grant = rules.callSettingsGrantFor<String>(
+          newestAllowedChoice: null,
+          at: inFinance,
+        );
+        expect(
+          grant,
+          isA<FromStartingModel<String>>()
+              .having((g) => g.version, 'version', entry(1))
+              .having((g) => g.startingModel, 'startingModel', starting),
+        );
+      });
+
+      test('goes as the choice while its row still covers it', () {
+        expect(
+          grantUnder(rules.rules),
+          isA<ChosenUnderRow<String>>()
+              .having((g) => g.decision, 'decision', 'decision-1')
+              .having((g) => g.version, 'version', entry(2)),
+        );
+      });
+
+      test('looks the row up by name, never searching again', () {
+        // A wider row covering the same choice doesn't stand in for the
+        // decision's row once that is gone.
+        final grant = grantUnder(
+          table([choose('lee-anything', who: Person(person('lee')))]),
+        );
+        expect(grant, isA<WithdrawnToStartingModel<String>>());
+      });
+
+      test('keeps the choice when a row is fixed under the same name', () {
+        expect(
+          grantUnder(
+            table([
+              choose(
+                'lee-opus-in-finance',
+                who: Person(person('lee')),
+                where: InMission(finance),
+                models: OneOfModels.of([opus, sonnet])!,
+              ),
+            ]),
+          ),
+          isA<ChosenUnderRow<String>>(),
+        );
+      });
+
+      test('falls back, naming the version, when the row is narrowed', () {
+        expect(
+          grantUnder(
+            table([
+              choose(
+                'lee-opus-in-finance',
+                who: Person(person('lee')),
+                where: InMission(finance),
+                models: OneOfModels.of([sonnet])!,
+              ),
+            ]),
+          ),
+          isA<WithdrawnToStartingModel<String>>()
+              .having((g) => g.decision, 'decision', 'decision-1')
+              .having((g) => g.version, 'version', entry(2))
+              .having((g) => g.startingModel, 'startingModel', starting),
+        );
+      });
+
+      test("falls back when the chooser's account leaves the person", () {
+        final leeMoved = PersonAccounts.of({
+          person('hart'): {hartSlack, hartTeams},
+          person('lee'): {actor('teams:acme/9c1')},
+        });
+        expect(
+          grantUnder(table(rules.rules.rules, on: leeMoved)),
+          isA<WithdrawnToStartingModel<String>>(),
+        );
+      });
+    });
+  });
+
+  group('a fetch', () {
+    final ledger = Origin.parse('https://ledger.example')!;
+    final rules = RulesVersion(
+      entry(3),
+      table([
+        MayFetch(
+          name: row('finance-reads-ledger'),
+          where: InMission(finance),
+          grant: GrantToFetch(
+            FromAddressesUnder(
+              AddressPrefix.of(ledger, PathPrefix.parse('/api/')!),
+            ),
+            const GoesAsNobody(),
+          ),
+        ),
+      ]),
+    );
+    final path = WebPath.parse('/api/accounts')!;
+
+    test('names the row and version that allowed it', () {
+      final grant = rules.fetchGrantFor(
+        ledger,
+        path,
+        null,
+        leasedNow: const {},
+        pooled: const {},
+        at: inThread(financeThread, finance),
+      );
+      expect(grant?.row, row('finance-reads-ledger'));
+      expect(grant?.version, entry(3));
+    });
+
+    test('is refused outside the row\'s where', () {
+      expect(
+        rules.fetchGrantFor(
+          ledger,
+          path,
+          null,
+          leasedNow: const {},
+          pooled: const {},
+          at: inThread(legal, null),
+        ),
+        isNull,
+      );
+      expect(
+        rules.couldEverFetch(
+          ledger,
+          path,
+          null,
+          pooled: const {},
+          at: inThread(legal, null),
+        ),
+        isFalse,
+      );
+    });
+
+    test('is not let through by a call-settings row', () {
+      final onlySettings = RulesVersion(entry(4), table([choose('any')]));
+      expect(
+        onlySettings.couldEverFetch(
+          ledger,
+          path,
+          null,
+          pooled: const {},
+          at: null,
+        ),
+        isFalse,
+      );
+    });
+  });
+}

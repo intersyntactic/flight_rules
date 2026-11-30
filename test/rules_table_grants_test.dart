@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelSignInName;
+    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_shapes/is_shapes.dart'
+    show EntryId, PersonAccounts, RuleName;
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -16,7 +19,52 @@ void main() {
   final docs = Origin.parse('https://docs.example.com')!;
   final teams = Origin.parse('https://smba.trafficmanager.net')!;
   final bot = SignIn.parse('teams-bot')!;
-  final claudeTeam = ModelSignInName.parse('claude-team')!;
+  final startingModel = ModelAndSignIn(
+    signIn: ModelSignInName.parse('claude-team')!,
+    model: ModelName.parse('claude-opus-5-5')!,
+  );
+  final entry = EntryId.of(Uint8List.fromList([1]));
+
+  /// A rules version whose rows grant [fetches] and [webRequests] anywhere,
+  /// in that order.
+  RulesVersion version({
+    Iterable<GrantToFetch> fetches = const [],
+    Iterable<GrantToMakeWebRequests> webRequests = const [],
+  }) => RulesVersion(
+    entry,
+    RulesTable.of(
+      startingModel: startingModel,
+      people: PersonAccounts.of({}),
+      rules: [
+        for (final (i, grant) in fetches.indexed)
+          MayFetch(
+            name: RuleName.parse('fetch-$i')!,
+            where: const Anywhere(),
+            grant: grant,
+          ),
+        for (final (i, grant) in webRequests.indexed)
+          MayMakeWebRequests(
+            name: RuleName.parse('request-$i')!,
+            where: const Anywhere(),
+            grant: grant,
+          ),
+      ],
+    )!,
+  );
+
+  /// [version] read back from its JSON.
+  RulesTable readBack(RulesVersion version) => RulesTable.fromJson(
+    JsonObject.decode(jsonEncode(version.rules.toJson())),
+  );
+
+  List<GrantToFetch> fetchGrantsIn(RulesTable table) => [
+    for (final rule in table.rules)
+      if (rule case MayFetch(:final grant)) grant,
+  ];
+  List<GrantToMakeWebRequests> requestGrantsIn(RulesTable table) => [
+    for (final rule in table.rules)
+      if (rule case MayMakeWebRequests(:final grant)) grant,
+  ];
   WebPath path(String raw) => WebPath.parse(raw)!;
   AddressPrefix under(Origin origin, String prefix) =>
       AddressPrefix.of(origin, PathPrefix.parse(prefix)!);
@@ -51,11 +99,9 @@ void main() {
     ToOwnReplyEndpoint.of([teams])!,
     GoesAsSignIn(bot),
   );
-  final rules = WhatMayLeaveThisMachine(
-    modelSignInsCallsMayGoOutAs: [claudeTeam],
-    fetchesMayReach: [fetchDrive, fetchDocs, folderGrant],
-    webRequestsMayReach: [toOwnReplies],
-    programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+  final rules = version(
+    fetches: [fetchDrive, fetchDocs, folderGrant],
+    webRequests: [toOwnReplies],
   );
 
   GrantToFetch? fetch(Origin site, String raw, SignIn? signIn) => rules
@@ -65,17 +111,31 @@ void main() {
         signIn,
         leasedNow: const {},
         pooled: const {},
+        at: null,
       )
       ?.grant;
 
-  test('what may leave this machine reads back as it was written', () {
-    final back = WhatMayLeaveThisMachine.fromJson(
-      JsonObject.decode(jsonEncode(rules.toJson())),
+  test('the grant rows read back as they were written', () {
+    final back = readBack(rules);
+    expect(fetchGrantsIn(back), [fetchDrive, fetchDocs, folderGrant]);
+    expect(requestGrantsIn(back), [toOwnReplies]);
+    expect(
+      [for (final rule in back.rules) rule.name.value],
+      ['fetch-0', 'fetch-1', 'fetch-2', 'request-0'],
     );
-    expect(back.modelSignInsCallsMayGoOutAs, rules.modelSignInsCallsMayGoOutAs);
-    expect(back.fetchesMayReach, rules.fetchesMayReach);
-    expect(back.webRequestsMayReach, rules.webRequestsMayReach);
-    expect(back.programsNetwork, ProgramsNetwork.noNetworkOfTheirOwn);
+  });
+
+  test('a fetch says the row that granted it, and the version', () {
+    final granted = rules.fetchGrantFor(
+      docs,
+      path('/guide'),
+      null,
+      leasedNow: const {},
+      pooled: const {},
+      at: null,
+    );
+    expect(granted?.row, RuleName.parse('fetch-1'));
+    expect(granted?.version, entry);
   });
 
   test('an address is granted with its sign-in, never alone', () {
@@ -118,13 +178,10 @@ void main() {
   });
 
   test('a fetch grant never lets a web request through, nor the reverse', () {
-    final fetchOnly = WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [claudeTeam],
-      fetchesMayReach: [
+    final fetchOnly = version(
+      fetches: [
         GrantToFetch(FromAddressesUnder(under(teams, '/')), GoesAsSignIn(bot)),
       ],
-      webRequestsMayReach: const [],
-      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
     );
     expect(
       fetchOnly.webRequestsGrantFor(
@@ -134,19 +191,17 @@ void main() {
         leasedNow: const {},
         pooled: const {},
         replyEndpoint: null,
+        at: null,
       ),
       isNull,
     );
-    final requestsOnly = WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [claudeTeam],
-      fetchesMayReach: const [],
-      webRequestsMayReach: [
+    final requestsOnly = version(
+      webRequests: [
         GrantToMakeWebRequests(
           ToAddressesUnder(under(teams, '/')),
           GoesAsSignIn(bot),
         ),
       ],
-      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
     );
     expect(
       requestsOnly.fetchGrantFor(
@@ -155,6 +210,7 @@ void main() {
         bot,
         leasedNow: const {},
         pooled: const {},
+        at: null,
       ),
       isNull,
     );
@@ -181,6 +237,7 @@ void main() {
             final prefix? => RepliesUnderWebAddress(prefix),
             null => null,
           },
+          at: null,
         )
         ?.grant;
 
@@ -247,45 +304,48 @@ void main() {
     final agents = BotPool.parse('teams-agents')!;
     final researcher1 = SignIn.parse('researcher1')!;
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
-    WhatMayLeaveThisMachine replyingAs(List<GoesAs> goesAs) =>
-        WhatMayLeaveThisMachine(
-          modelSignInsCallsMayGoOutAs: [claudeTeam],
-          fetchesMayReach: const [],
-          webRequestsMayReach: [
-            for (final as in goesAs)
-              GrantToMakeWebRequests(ToOwnReplyEndpoint.of([teams])!, as),
-          ],
-          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
-        );
+    RulesVersion replyingAs(List<GoesAs> goesAs) => version(
+      webRequests: [
+        for (final as in goesAs)
+          GrantToMakeWebRequests(ToOwnReplyEndpoint.of([teams])!, as),
+      ],
+    );
 
     /// The chosen sign-in, after checking the airlock grants a reply as it.
     SignIn? chosen(
-      WhatMayLeaveThisMachine rules, {
+      RulesVersion rules, {
       AddressPrefix? at,
       Map<BotPool, SignIn> leasedNow = const {},
       Set<SignIn> pooled = const {},
     }) {
       final replyEndpoint = at ?? endpoint;
-      final signIn = rules.signInForReply(
+      final reply = rules.signInForReply(
         replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
+        at: null,
       );
-      if (signIn != null) {
+      if (reply != null) {
+        expect(reply.version, rules.entry);
         expect(
-          rules.webRequestsGrantFor(
-            replyEndpoint.origin,
-            WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
-            signIn,
-            leasedNow: leasedNow,
-            pooled: pooled,
-            replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
-          ),
-          isNotNull,
-          reason: 'the airlock must grant a reply as the sign-in chosen',
+          rules
+              .webRequestsGrantFor(
+                replyEndpoint.origin,
+                WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
+                reply.signIn,
+                leasedNow: leasedNow,
+                pooled: pooled,
+                replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+                at: null,
+              )
+              ?.row,
+          reply.row,
+          reason:
+              'the airlock must grant a reply as the sign-in chosen, '
+              'under the row that chose it',
         );
       }
-      return signIn;
+      return reply?.signIn;
     }
 
     test('is the named sign-in of the reply grant', () {
@@ -347,27 +407,30 @@ void main() {
       path: path('/api/chat.postMessage'),
       pinned: PinnedBodyFields.of({'channel': 'C0123ABC'})!,
     )!;
-    final replyingOnSlack = WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [claudeTeam],
-      fetchesMayReach: const [],
-      webRequestsMayReach: [
+    final replyingOnSlack = version(
+      webRequests: [
         GrantToMakeWebRequests(
           ToOwnReplyEndpoint.of([slack])!,
           GoesAsSignIn(bot),
         ),
       ],
-      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
     );
 
-    test('goes as the reply grant on its origin', () {
-      expect(
-        replyingOnSlack.signInForReply(
-          replyEndpoint: inChannel,
-          leasedNow: const {},
-          pooled: const {},
-        ),
-        bot,
+    test('goes as the reply grant on its origin, naming its row', () {
+      // The only lookup that allows this reply, so it alone can say why.
+      final reply = replyingOnSlack.signInForReply(
+        replyEndpoint: inChannel,
+        leasedNow: const {},
+        pooled: const {},
+        at: null,
       );
+      expect(reply?.signIn, bot);
+      expect(reply?.row, isNotNull);
+      expect(
+        replyingOnSlack.rules.rowNamed(reply!.row),
+        isA<MayMakeWebRequests>(),
+      );
+      expect(reply.version, replyingOnSlack.entry);
     });
 
     test('goes as no one when no reply grant names its origin', () {
@@ -376,6 +439,7 @@ void main() {
           replyEndpoint: inChannel,
           leasedNow: const {},
           pooled: const {},
+          at: null,
         ),
         isNull,
       );
@@ -392,6 +456,7 @@ void main() {
             leasedNow: const {},
             pooled: const {},
             replyEndpoint: inChannel,
+            at: null,
           ),
           isNull,
           reason: raw,
@@ -409,18 +474,16 @@ void main() {
             bot,
             leasedNow: const {},
             pooled: const {},
+            at: null,
           )
           ?.grantedPathPrefix,
       driveAbc.pathPrefix,
     );
     final fixed = under(teams, '/v3/conversations/x/');
-    final toFixed = WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [claudeTeam],
-      fetchesMayReach: const [],
-      webRequestsMayReach: [
+    final toFixed = version(
+      webRequests: [
         GrantToMakeWebRequests(ToAddressesUnder(fixed), GoesAsSignIn(bot)),
       ],
-      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
     );
     expect(
       toFixed
@@ -431,6 +494,7 @@ void main() {
             leasedNow: const {},
             pooled: const {},
             replyEndpoint: null,
+            at: null,
           )
           ?.grantedPathPrefix,
       fixed.pathPrefix,
@@ -446,6 +510,7 @@ void main() {
             leasedNow: const {},
             pooled: const {},
             replyEndpoint: RepliesUnderWebAddress(endpoint),
+            at: null,
           )
           ?.grantedPathPrefix,
       endpoint.pathPrefix,
@@ -463,16 +528,11 @@ void main() {
       ToAddressesUnder(everywhere),
       GoesAsBotLeasedFrom(agents),
     );
-    WhatMayLeaveThisMachine allowing(List<GrantToMakeWebRequests> grants) =>
-        WhatMayLeaveThisMachine(
-          modelSignInsCallsMayGoOutAs: [claudeTeam],
-          fetchesMayReach: const [],
-          webRequestsMayReach: grants,
-          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
-        );
+    RulesVersion allowing(List<GrantToMakeWebRequests> grants) =>
+        version(webRequests: grants);
     final leasing = allowing([leasedGrant]);
     GrantToMakeWebRequests? post(
-      WhatMayLeaveThisMachine rules,
+      RulesVersion rules,
       Origin site,
       SignIn? signIn, {
       required Map<BotPool, SignIn> leasedNow,
@@ -485,6 +545,7 @@ void main() {
           leasedNow: leasedNow,
           pooled: pooled,
           replyEndpoint: null,
+          at: null,
         )
         ?.grant;
 
@@ -596,16 +657,8 @@ void main() {
     });
 
     test('reads back as it was written', () {
-      final back = WhatMayLeaveThisMachine.fromJson(
-        JsonObject.decode(jsonEncode(leasing.toJson())),
-      );
-      expect(back.webRequestsMayReach, {leasedGrant});
+      expect(requestGrantsIn(readBack(leasing)), [leasedGrant]);
     });
-  });
-
-  test('a model call goes out only as a sign-in the rules name', () {
-    expect(rules.allowsModelCall(claudeTeam), isTrue);
-    expect(rules.allowsModelCall(ModelSignInName.parse('other')!), isFalse);
   });
 
   group("a Graph folder's patterns", () {
@@ -617,6 +670,7 @@ void main() {
         signIn ?? bot,
         leasedNow: const {},
         pooled: const {},
+        at: null,
       );
       if (granted == null) return null;
       expect(granted.grant, folderGrant);
@@ -717,6 +771,7 @@ void main() {
           null,
           leasedNow: const {},
           pooled: const {},
+          at: null,
         ),
         isNull,
       );
@@ -852,17 +907,14 @@ void main() {
   test('a fetch no grant could let go is refused whatever the leases', () {
     final agents = BotPool.parse('teams-agents')!;
     final other = SignIn.parse('other-bot')!;
-    final withPool = WhatMayLeaveThisMachine(
-      modelSignInsCallsMayGoOutAs: [claudeTeam],
-      fetchesMayReach: [
-        ...rules.fetchesMayReach,
+    final withPool = version(
+      fetches: [
+        ...fetchGrantsIn(rules.rules),
         GrantToFetch(
           FromAddressesUnder(under(docs, '/leased/')),
           GoesAsBotLeasedFrom(agents),
         ),
       ],
-      webRequestsMayReach: const [],
-      programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
     );
     final cases = [
       (graph, '/v1.0/drives/abc/items/x'),
@@ -875,36 +927,61 @@ void main() {
       (teams, '/v3/conversations/x'),
       (docs, '/v1.0/drives/abc/items/x'),
     ];
-    for (final (site, raw) in cases) {
-      for (final signIn in [null, bot, other]) {
-        // Granted now, or once signIn is the bot leased from the pool.
-        final grantedSomehow =
-            [
-              const <BotPool, SignIn>{},
-              if (signIn != null) {agents: signIn},
-            ].any(
-              (leasedNow) =>
-                  withPool.fetchGrantFor(
-                    site,
-                    path(raw),
-                    signIn,
-                    leasedNow: leasedNow,
-                    pooled: const {},
-                  ) !=
-                  null,
-            );
-        expect(
-          withPool.couldEverFetch(site, path(raw), signIn),
-          grantedSomehow,
-          reason: '$site$raw as $signIn',
-        );
+    // With bot in a pool too, since a pooled bot is never granted by name.
+    for (final pooled in [
+      const <SignIn>{},
+      {bot},
+    ]) {
+      for (final (site, raw) in cases) {
+        for (final signIn in [null, bot, other]) {
+          // Granted now, or once signIn is the bot leased from the pool.
+          final grantedSomehow =
+              [
+                const <BotPool, SignIn>{},
+                if (signIn != null) {agents: signIn},
+              ].any(
+                (leasedNow) =>
+                    withPool.fetchGrantFor(
+                      site,
+                      path(raw),
+                      signIn,
+                      leasedNow: leasedNow,
+                      pooled: pooled,
+                      at: null,
+                    ) !=
+                    null,
+              );
+          expect(
+            withPool.couldEverFetch(
+              site,
+              path(raw),
+              signIn,
+              pooled: pooled,
+              at: null,
+            ),
+            grantedSomehow,
+            reason: '$site$raw as $signIn, pooled $pooled',
+          );
+        }
       }
     }
     final driveItem = path('/v1.0/drives/abc/items/x');
-    expect(rules.couldEverFetch(graph, driveItem, null), isFalse);
-    expect(rules.couldEverFetch(graph, driveItem, bot), isTrue);
-    expect(rules.couldEverFetch(graph, driveItem, other), isFalse);
-    expect(withPool.couldEverFetch(docs, path('/leased/a'), other), isTrue);
+    bool could(RulesVersion v, WebPath p, SignIn? s, {Set<SignIn>? pooled}) =>
+        v.couldEverFetch(graph, p, s, pooled: pooled ?? const {}, at: null);
+    expect(could(rules, driveItem, null), isFalse);
+    expect(could(rules, driveItem, bot), isTrue);
+    expect(could(rules, driveItem, bot, pooled: {bot}), isFalse);
+    expect(could(rules, driveItem, other), isFalse);
+    expect(
+      withPool.couldEverFetch(
+        docs,
+        path('/leased/a'),
+        other,
+        pooled: const {},
+        at: null,
+      ),
+      isTrue,
+    );
   });
 
   test('a grant under no sign-in is not a grant under a sign-in', () {
@@ -925,8 +1002,18 @@ void main() {
     );
   });
 
-  test('what may leave this machine is read strictly', () {
-    final good = rules.toJson().asUncheckedMap();
+  test('the grant rows are read strictly', () {
+    final good = rules.rules.toJson().asUncheckedMap();
+    Map<String, Object?> withRow(String kind, Object? grant) => {
+      ...good,
+      'rules': [
+        {
+          'name': 'bad',
+          'where': 'anywhere',
+          'allows': {'kind': kind, 'grant': grant},
+        },
+      ],
+    };
     final from = {'origin': 'https://docs.example.com', 'pathPrefix': '/'};
     final nobody = {'kind': 'nobody'};
     Map<String, Object?> fromUnder(Object? prefix) => {
@@ -953,18 +1040,17 @@ void main() {
       null,
       <String, Object?>{},
       {...good, 'mayWrite': true},
-      {...good, 'programsNetwork': 'visorUp'},
-      {...good, 'modelSignInsCallsMayGoOutAs': 'claude-team'},
-      {
-        ...good,
-        'modelSignInsCallsMayGoOutAs': ['Claude Team'],
-      },
-      {
-        ...good,
-        'modelSignInsCallsMayGoOutAs': [null],
-      },
-      // 0.3.0's single list: a fresh logbook, never read as either.
-      {...good, 'sitesTheWebDriverMayReach': const <Object?>[]},
+      // The lists rows replaced, never read as rows.
+      {...good, 'fetchesMayReach': const <Object?>[]},
+      {...good, 'webRequestsMayReach': const <Object?>[]},
+      // A grant row names no person and needs nothing first.
+      for (final (key, value) in [('who', 'anyone'), ('needsFirst', 'nothing')])
+        {
+          ...good,
+          'rules': [
+            {...rules.rules.rules.first.toJson().asUncheckedMap(), key: value},
+          ],
+        },
       for (final bad in <Object?>[
         {...fetchGrant, 'goesAs': null},
         {...fetchGrant, 'goesAs': 'nobody'},
@@ -1110,10 +1196,7 @@ void main() {
         ])
           {...fetchGrant, 'from': from},
       ])
-        {
-          ...good,
-          'fetchesMayReach': [bad],
-        },
+        withRow('fetch', bad),
       for (final bad in <Object?>[
         {...requestGrant, 'to': null},
         {
@@ -1158,15 +1241,10 @@ void main() {
         // A fetch grant's shape is not a web-request grant.
         fetchGrant,
       ])
-        {
-          ...good,
-          'webRequestsMayReach': [bad],
-        },
+        withRow('makeWebRequests', bad),
     ]) {
       expect(
-        () => WhatMayLeaveThisMachine.fromJson(
-          JsonObject.decode(jsonEncode(json)),
-        ),
+        () => RulesTable.fromJson(JsonObject.decode(jsonEncode(json))),
         throwsFormatException,
         reason: '$json',
       );
