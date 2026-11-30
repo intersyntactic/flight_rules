@@ -280,19 +280,19 @@ sealed class EffortAllowed {
     },
   };
 
-  /// Whether a call at [effort] is covered, or at the provider's own
-  /// default when it is null.
-  bool covers(Effort? effort);
+  /// Whether a call at [effort] is covered. Every choice names a level, so
+  /// there is no "provider's default" to judge.
+  bool covers(Effort effort);
 
   Object toJson();
 }
 
-/// Any level, and the provider's own default.
+/// Any level.
 final class AnyEffort extends EffortAllowed {
   const AnyEffort();
 
   @override
-  bool covers(Effort? effort) => true;
+  bool covers(Effort effort) => true;
 
   @override
   bool operator ==(Object other) => other is AnyEffort;
@@ -305,8 +305,7 @@ final class AnyEffort extends EffortAllowed {
 }
 
 /// Levels up to [limit], by [Effort.rank]. A level this code doesn't know
-/// ranks above every limit, so it is never covered. The provider's own
-/// default is not covered either: it could be any level.
+/// ranks above every limit, so it is never covered.
 final class EffortUpTo extends EffortAllowed {
   const EffortUpTo._(this.limit);
 
@@ -318,7 +317,7 @@ final class EffortUpTo extends EffortAllowed {
   final Effort limit;
 
   @override
-  bool covers(Effort? effort) => effort != null && effort.rank <= limit.rank;
+  bool covers(Effort effort) => effort.rank <= limit.rank;
 
   @override
   bool operator ==(Object other) => other is EffortUpTo && other.limit == limit;
@@ -588,7 +587,7 @@ final class MayChooseCallSettings extends Rule {
     required PersonName? person,
     required TrajectoryAddress? at,
     required ModelAndSignIn settings,
-    required Effort? effortChosen,
+    required Effort effortChosen,
   }) =>
       who.covers(person) &&
       where.covers(at) &&
@@ -817,7 +816,7 @@ final class RulesVersion {
     required ActorId chooser,
     required TrajectoryAddress? at,
     required ModelAndSignIn settings,
-    required Effort? effortChosen,
+    required Effort effortChosen,
   }) {
     final person = rules.people.personOf(chooser);
     if (person == null) return null;
@@ -850,7 +849,7 @@ final class RulesVersion {
       RuleName row,
       ActorId chooser,
       ModelAndSignIn settings,
-      Effort? effortChosen,
+      Effort effortChosen,
     })?
     newestAllowedChoice,
     required TrajectoryAddress? at,

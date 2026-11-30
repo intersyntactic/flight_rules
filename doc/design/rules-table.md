@@ -202,8 +202,8 @@ Each kind of row is its own class, named for what it grants:
   at an effort `effort` covers (`AnyEffort`, or `EffortUpTo` a level).
   Effort compares by `Effort.rank`, so a level this code doesn't know ranks
   above every limit and is refused, and a limit this code doesn't know
-  can't be written. A call at the provider's own default effort is covered
-  only by `AnyEffort`, since the default could be any level. These rows
+  can't be written. Every choice names a level (the one the dialog shows),
+  so there is no "provider's default" for a limit to judge. These rows
   replace `modelSignInsCallsMayGoOutAs`: the sign-ins calls may go out as
   are the ones the rows name.
 - `MaySendToMission(to)`: a message may cross to the mission `to`
@@ -259,11 +259,11 @@ relative to it, so the rules reader prefixes `people.`.
 2. The airlock reads choosers only from that kind. It finds the person for
    the account, then a `MayChooseCallSettings` row that covers them
    (`choiceRowFor`). If one does, it writes its decision: the sign-in and
-   model, the effort chosen (or none), the chooser's `ActorId`, the
-   `PersonName` it resolved to, the row's name, the rules version, and the
-   choice it answers. If none does, nothing changes. The call then goes at
-   exactly the effort chosen, never one the airlock filled in, since a
-   limit covers a named level and not the provider's default.
+   model, the effort chosen (always a level: the dialog's own when the
+   person changed nothing), the chooser's `ActorId`, the `PersonName` it
+   resolved to, the row's name, the rules version, and the choice it
+   answers. If none does, nothing changes. The call then goes at exactly
+   the effort chosen, never one the airlock filled in.
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
    longer sends them: `ModelCall` shrinks to its request (airlock-api's
