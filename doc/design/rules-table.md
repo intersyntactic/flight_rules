@@ -221,8 +221,9 @@ Each kind of row is its own class, named for what it grants:
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's
   `RepliesThroughDriverToAddress`). It covers only a reply whose endpoint's
-  address is the trajectory's own. `signInForReply` is the only place that
-  check lives, so the airlock trusts its answer. A reply is always sent as
+  address is the trajectory's own. `replyGrantFor` is the only place that
+  check lives, and its answer names the destination, built from the
+  trajectory's address, so the airlock sends only where it was told. A reply is always sent as
   someone, so `goesAs` is a sign-in, never nobody. When two driver rows
   cover a reply, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;

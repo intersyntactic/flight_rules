@@ -1,3 +1,11 @@
+## 0.15.0
+
+- **Breaking:** `signInForReply` is `replyGrantFor`, and it answers a `ReplyGrant`: `to`, where the reply is sent, beside `signIn`, `row` and `version`. A caller sends to `to`, never to an endpoint of its own.
+  - For a web endpoint, `to` is the endpoint passed in. The rows check only its origin, since one row covers every conversation and can't name one, so which conversation it is in still rests on the caller passing the start event's endpoint.
+  - For a `RepliesThroughDriverToAddress`, `to` is built from the trajectory's own address `at.address`, not taken from the endpoint.
+- **Breaking:** `MayReplyThroughDriver.coversReply` takes a non-null `TrajectoryAddress`. A trajectory with no conversation has no address to reply to, and `replyGrantFor` answers null for it before any row is asked, so a caller holding a nullable address checks it first rather than forcing it.
+- The flight-rules.json format is unchanged.
+
 ## 0.14.1
 
 - `RulesVersion.signInsCallsCouldGoAs(at)`: the sign-ins a trajectory's model calls could go as under a version, for a limit counted per sign-in. They are the starting model's, and those of the settings rows covering `at` and someone on the list. `callSettingsGrantFor` never answers one outside it.

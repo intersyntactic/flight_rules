@@ -325,7 +325,7 @@ void main() {
       Set<SignIn> pooled = const {},
     }) {
       final replyEndpoint = at ?? endpoint;
-      final reply = rules.signInForReply(
+      final reply = rules.replyGrantFor(
         replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
@@ -333,6 +333,7 @@ void main() {
       );
       if (reply != null) {
         expect(reply.version, rules.entry);
+        expect(reply.to, RepliesUnderWebAddress(replyEndpoint));
         expect(
           rules
               .webRequestsGrantFor(
@@ -424,7 +425,7 @@ void main() {
 
     test('goes as the reply grant on its origin, naming its row', () {
       // The only lookup that allows this reply, so it alone can say why.
-      final reply = replyingOnSlack.signInForReply(
+      final reply = replyingOnSlack.replyGrantFor(
         replyEndpoint: inChannel,
         leasedNow: const {},
         pooled: const {},
@@ -437,11 +438,14 @@ void main() {
         isA<MayMakeWebRequests>(),
       );
       expect(reply.version, replyingOnSlack.entry);
+      // The conversation lives only in the pinned fields, so `to` must be
+      // this endpoint and no other.
+      expect(reply.to, inChannel);
     });
 
     test('goes as no one when no reply grant names its origin', () {
       expect(
-        rules.signInForReply(
+        rules.replyGrantFor(
           replyEndpoint: inChannel,
           leasedNow: const {},
           pooled: const {},
@@ -694,12 +698,12 @@ void main() {
     );
     final anywhere = replying([row('family-replies')]);
 
-    ({SignIn signIn, RuleName row, EntryId version})? reply(
+    ReplyGrant? reply(
       RulesVersion rules,
       AddressInExternalSystem to, {
       TrajectoryAddress? at,
       Set<SignIn> pooled = const {},
-    }) => rules.signInForReply(
+    }) => rules.replyGrantFor(
       replyEndpoint: RepliesThroughDriverToAddress(to),
       leasedNow: const {},
       pooled: pooled,
@@ -708,10 +712,26 @@ void main() {
 
     test("goes as the row's sign-in, to the trajectory's own address", () {
       expect(reply(anywhere, family, at: inFamily), (
+        to: RepliesThroughDriverToAddress(family),
         signIn: camWhatsapp,
         row: RuleName.parse('family-replies')!,
         version: entry,
       ));
+    });
+
+    test("builds the destination from the trajectory's address, never "
+        'echoing the endpoint', () {
+      // The check makes the two addresses equal, so only identity shows
+      // which side the destination came from.
+      final inbound = RepliesThroughDriverToAddress(family);
+      final grant = anywhere.replyGrantFor(
+        replyEndpoint: inbound,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
+      );
+      expect(grant?.to, inbound);
+      expect(identical(grant?.to, inbound), isFalse);
     });
 
     test('never to an address that is not the trajectory\'s own', () {
@@ -758,18 +778,18 @@ void main() {
       final webEndpoint = RepliesUnderWebAddress(
         under(teams, '/amer/v3/conversations/19%3Aabc/'),
       );
-      expect(
-        both
-            .signInForReply(
-              replyEndpoint: webEndpoint,
-              leasedNow: const {},
-              pooled: const {},
-              at: inFamily,
-            )
-            ?.signIn,
-        bot,
+      final webGrant = both.replyGrantFor(
+        replyEndpoint: webEndpoint,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
       );
-      expect(reply(both, family, at: inFamily)?.signIn, camWhatsapp);
+      expect((webGrant?.signIn, webGrant?.to), (bot, webEndpoint));
+      final driverGrant = reply(both, family, at: inFamily);
+      expect(
+        (driverGrant?.signIn, driverGrant?.to),
+        (camWhatsapp, RepliesThroughDriverToAddress(family)),
+      );
     });
 
     test('lets no raw web request through an own-reply-endpoint row', () {

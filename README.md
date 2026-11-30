@@ -75,7 +75,7 @@ it and the version, so the logbook can say why something was allowed:
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the airlock's decision type, which
   this package can't name.
-- `fetchGrantFor`, `webRequestsGrantFor`, `signInForReply` and
+- `fetchGrantFor`, `webRequestsGrantFor`, `replyGrantFor` and
   `couldEverFetch`, as below, each taking the trajectory's `at`.
 
 Whether a refusal is a withdrawal is the same lookup against an older
@@ -150,9 +150,12 @@ as a bot leased to another.
   web requests under the endpoint's prefix. Under a
   `RepliesWithPinnedBodyFields` it lets none through: the conversation is
   named in the request's body, which these rules never read. There,
-  `signInForReply` says only whether, and as whom, the trajectory may reply
-  at all, with the row that allowed it, and the airlock builds the reply
-  from the endpoint itself.
+  `replyGrantFor` says only whether, and as whom, the trajectory may reply
+  at all, with the row that allowed it. Every reply grant names its `to`,
+  where the reply is sent, and the airlock sends there and nowhere else.
+  For a driver endpoint, `to` is built from the trajectory's own address.
+  For a web endpoint it is the endpoint passed in, whose origin the rows
+  checked.
 - `couldEverFetch(origin, path, signIn, pooled:, at:)`: whether some fetch
   row covering the trajectory could ever let that fetch out, whatever the
   leases. A grant of a pooled bot by name never counts, since none is ever
