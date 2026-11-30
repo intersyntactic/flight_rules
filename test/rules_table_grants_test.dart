@@ -716,6 +716,21 @@ void main() {
       ));
     });
 
+    test("builds the destination from the trajectory's address, never "
+        'echoing the endpoint', () {
+      // The check makes the two addresses equal, so only identity shows
+      // which side the destination came from.
+      final inbound = RepliesThroughDriverToAddress(family);
+      final grant = anywhere.replyGrantFor(
+        replyEndpoint: inbound,
+        leasedNow: const {},
+        pooled: const {},
+        at: inFamily,
+      );
+      expect(grant?.to, inbound);
+      expect(identical(grant?.to, inbound), isFalse);
+    });
+
     test('never to an address that is not the trajectory\'s own', () {
       expect(reply(anywhere, work, at: inFamily), isNull);
     });

@@ -1,7 +1,7 @@
 ## 0.15.0
 
-- **Breaking:** `signInForReply` is `replyGrantFor`, and it answers a `ReplyGrant`: `to`, the destination as checked, beside `signIn`, `row` and `version`. A caller sends to `to`, never to the endpoint it asked about, so what is sent is always what was checked.
-  - For a web endpoint, `to` is the endpoint as checked.
+- **Breaking:** `signInForReply` is `replyGrantFor`, and it answers a `ReplyGrant`: `to`, where the reply is sent, beside `signIn`, `row` and `version`. A caller sends to `to`, never to an endpoint of its own.
+  - For a web endpoint, `to` is the endpoint passed in. The rows check only its origin, since one row covers every conversation and can't name one, so which conversation it is in still rests on the caller passing the start event's endpoint.
   - For a `RepliesThroughDriverToAddress`, `to` is built from the trajectory's own address `at.address`, not taken from the endpoint.
 ## 0.14.1
 

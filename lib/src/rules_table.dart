@@ -27,8 +27,9 @@ typedef TrajectoryAddress = ({
   AddressInExternalSystem? containingAddress,
 });
 
-/// A reply the rules allow: [to] is where it is sent, as checked, [signIn]
-/// whom it is sent as, and [row] and [version] what allowed it.
+/// A reply the rules allow: [to] is where it is sent, [signIn] whom it is
+/// sent as, and [row] and [version] what allowed it. What [to] is confined
+/// to is as [RulesVersion.replyGrantFor] says for each kind of endpoint.
 typedef ReplyGrant = ({
   ReplyEndpoint to,
   SignIn signIn,
@@ -754,11 +755,13 @@ final class MayReplyThroughDriver extends Rule {
   /// so the row names a sign-in, never nobody.
   final SignIn goesAs;
 
-  /// Whether the row lets a trajectory at [at] reply to [endpoint].
+  /// Whether the row lets a trajectory at [at] reply to [endpoint]. A
+  /// trajectory with no conversation has no address to reply to, so [at] is
+  /// never null here.
   bool coversReply(
     RepliesThroughDriverToAddress endpoint,
-    TrajectoryAddress? at,
-  ) => at != null && endpoint.address == at.address && where.covers(at);
+    TrajectoryAddress at,
+  ) => endpoint.address == at.address && where.covers(at);
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -1144,8 +1147,8 @@ final class RulesVersion {
 
   /// Where and as whom a reply to [replyEndpoint] may go, for a trajectory
   /// at [at]; null when it may not. The caller sends to the answer's `to`,
-  /// never to the endpoint it asked about, so what is sent is always what
-  /// was checked.
+  /// never to an endpoint of its own. What `to` is confined to depends on
+  /// the endpoint's kind, as below.
   ///
   /// For a web endpoint: the sign-in a [ToOwnReplyEndpoint] row covering it
   /// on [replyEndpoint]'s origin goes as, by name before by lease, as
@@ -1153,8 +1156,12 @@ final class RulesVersion {
   /// a [RepliesUnderWebAddress] goes as it is granted. For a
   /// [RepliesWithPinnedBodyFields], whether and as whom the trajectory may
   /// reply in its conversation at all, since this is the only lookup that
-  /// allows it. `to` is the endpoint as checked. A reply grant under no
-  /// sign-in is never chosen, since a reply is posted as someone.
+  /// allows it. A reply grant under no sign-in is never chosen, since a
+  /// reply is posted as someone. `to` is [replyEndpoint] itself: the rows
+  /// check only its origin, since one row covers every conversation its
+  /// `where` covers and so can't name one. Which conversation it is in rests
+  /// on the caller passing the endpoint of the event that started the
+  /// trajectory.
   ///
   /// For a [RepliesThroughDriverToAddress]: the sign-in of the first
   /// [MayReplyThroughDriver] row covering it, only when the endpoint's
