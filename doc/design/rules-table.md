@@ -281,13 +281,19 @@ relative to it, so the rules reader prefixes `people.`.
      resolved to, the row's name, the rules version, and the choice it
      answers. Calls then go at exactly the effort chosen, never one the
      airlock filled in.
-   - A refusal, as a logbook entry of its own (Nick, 1 Dec): the choice it
-     answers, the rules version, and why. `ChooserOnNoList(version)`: the
-     account is under no one on the people list. `NoRowCoversChoice(person,
-     version)`: the person is on the list, and no row covers the choice
-     there. The airlock's own reasons (no rules yet, rules it can't read)
-     are its to record. A refused choice changes no call: calls keep going
-     as the newest allowed choice, or `startingModel`.
+   - A refusal, as a logbook entry of its own (Nick, 1 Dec): is_airlock_api's
+     `AirlockRefusedCallSettingsChoice` (kind
+     `airlock-refused-call-settings-choice`), naming the trajectory, the
+     choice entry it answers, the chooser, and a sealed `ChoiceRefusal`
+     reason. Two reasons come from this package's answer:
+     `ChooserOnNoList(version)` (the account is under no one on the people
+     list) becomes `ChooserIsOnNoList(rules:)`, and
+     `NoRowCoversChoice(person, version)` (the person is on the list, and no
+     row covers the choice there) becomes `NoRowLetsPersonChoose(person,
+     rules:)`. The airlock adds its own two, `NoRulesEntry` and
+     `UnreadableRules(entry:)`, from before there is a version to ask. A
+     refused choice changes no call: calls keep going as the newest allowed
+     choice, or `startingModel`.
 
    The agent loop tells the person each choice's outcome as a reply:
    allowed, refused, or later withdrawn (Nick, 1 Dec).
