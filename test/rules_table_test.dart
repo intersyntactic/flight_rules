@@ -404,43 +404,53 @@ void main() {
     test('finds the first row covering the person, under any account', () {
       for (final account in [hartSlack, hartTeams]) {
         expect(
-          rules.choiceRowFor(
+          rules.choiceUnderRules(
             chooser: account,
             at: null,
             settings: opusUnderClaude,
             effortChosen: Effort.max,
           ),
-          (
-            row: row('hart-claude-anything'),
-            person: person('hart'),
-            version: entry(1),
-          ),
+          isA<ChoiceAllowed>()
+              .having((c) => c.row, 'row', row('hart-claude-anything'))
+              .having((c) => c.person, 'person', person('hart'))
+              .having((c) => c.version, 'version', entry(1)),
         );
       }
     });
 
-    test('covers a choice only where the row says', () {
-      ({RuleName row, PersonName person, EntryId version})? leeOpus(
-        TrajectoryAddress? at,
-      ) => rules.choiceRowFor(
+    test('covers a choice only where the row says, and names who was '
+        'refused', () {
+      ChoiceUnderRules leeOpus(TrajectoryAddress? at) => rules.choiceUnderRules(
         chooser: leeSlack,
         at: at,
         settings: opusUnderClaude,
         effortChosen: Effort.medium,
       );
-      expect(leeOpus(inFinance)?.row, row('lee-opus-in-finance'));
-      expect(leeOpus(inThread(legal, null)), isNull);
+      expect(
+        leeOpus(inFinance),
+        isA<ChoiceAllowed>().having(
+          (c) => c.row,
+          'row',
+          row('lee-opus-in-finance'),
+        ),
+      );
+      expect(
+        leeOpus(inThread(legal, null)),
+        isA<NoRowCoversChoice>()
+            .having((c) => c.person, 'person', person('lee'))
+            .having((c) => c.version, 'version', entry(1)),
+      );
     });
 
-    test('covers no account on no one\'s list', () {
+    test('refuses an account on no one\'s list as such, not as uncovered', () {
       expect(
-        rules.choiceRowFor(
+        rules.choiceUnderRules(
           chooser: actor('slack:T01/U0'),
           at: null,
           settings: sonnetUnderClaude,
           effortChosen: Effort.low,
         ),
-        isNull,
+        isA<ChooserOnNoList>().having((c) => c.version, 'version', entry(1)),
       );
     });
 

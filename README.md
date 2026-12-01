@@ -66,8 +66,11 @@ be written:
 Every lookup is on a `RulesVersion` and answers with the row that allowed
 it and the version, so the logbook can say why something was allowed:
 
-- `choiceRowFor(chooser:, at:, settings:, effortChosen:)`: the first row
-  that lets the chooser's person choose those settings there.
+- `choiceUnderRules(chooser:, at:, settings:, effortChosen:)`: what the
+  version says about a call-settings choice. `ChoiceAllowed` names the
+  first row that lets the chooser's person choose those settings there; a
+  refusal says why: `ChooserOnNoList`, or `NoRowCoversChoice` naming the
+  person. Each names the version, since a refusal is recorded too.
 - `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
   while the row the airlock's decision named, looked up again by name,

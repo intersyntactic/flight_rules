@@ -1,3 +1,8 @@
+## 0.16.0
+
+- **Breaking:** `choiceRowFor` is `choiceUnderRules`, and it answers a sealed `ChoiceUnderRules` in place of a nullable record: `ChoiceAllowed(row, person, version)`, or a refusal saying why, `ChooserOnNoList(version)` or `NoRowCoversChoice(person, version)`. The airlock records a refused choice as an entry of its own, so it needs to tell "this account is on no people list" from "no row covers this person's choice". Each case names the version it was decided under.
+- The flight-rules.json format is unchanged.
+
 ## 0.15.0
 
 - **Breaking:** `signInForReply` is `replyGrantFor`, and it answers a `ReplyGrant`: `to`, where the reply is sent, beside `signIn`, `row` and `version`. A caller sends to `to`, never to an endpoint of its own.
