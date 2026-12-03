@@ -113,10 +113,12 @@ newest.webRequestsGrantFor(teams, replyPath, researcher1,
 Each grant method returns the grant that allowed the request, not just yes
 or no, so the airlock can record which entries a decision relied on: one
 from a `GoesAsBotLeasedFrom` grant relied on that pool's lease, any other
-on none beyond the rules. It returns too the `grantedPathPrefix` the
-request was granted under, which the airlock hands to the driver so a
-redirect on the same site stays under it; for a reply grant it is the
-endpoint's prefix, never one the rules wrote. A sign-in in `pooled` is
+on none beyond the rules. It returns too the `redirects` the request may
+follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
+to the driver in the `GrantedRequest`. It is the grant's own limit carried
+whole, never one cut from the request's path: an addresses-under grant
+gives `RedirectsStayUnder` its own prefix; a reply grant, the endpoint's
+own prefix; a pattern grant, `FollowsNoRedirect`. A sign-in in `pooled` is
 never granted by name, so no rules, old or new, can let a trajectory post
 as a bot leased to another.
 
@@ -146,9 +148,9 @@ as a bot leased to another.
   signed in as nobody for no `$select`, `$select=*` and
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
-  it refused, so a bare `/children` never matches. A read is granted under
-  its own path less its last segment, so a redirect on the same site stays
-  on that read.
+  it refused, so a bare `/children` never matches. A read it grants follows
+  no redirect: a pattern bounds exactly the paths it spells, and no prefix
+  cut from one bounds a redirect as tightly.
 - `ToOwnReplyEndpoint`: one row covers every thread its `where` covers,
   while each thread's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's

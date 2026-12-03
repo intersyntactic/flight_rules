@@ -15,6 +15,8 @@ import 'package:is_shapes/is_shapes.dart'
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show RedirectRule;
 
 import 'grants.dart';
 import 'read_strictly.dart';
@@ -1048,15 +1050,10 @@ final class RulesVersion {
 
   /// The row whose grant lets a fetch from [path] on [site] go as [signIn],
   /// or as nobody when it is null, for a trajectory at [at], with this
-  /// version and the prefix it was granted under, for the request's
-  /// `grantedPathPrefix`; null when none does. [leasedNow] and [pooled] are
-  /// as [webRequestsGrantFor] takes them.
-  ({
-    RuleName row,
-    EntryId version,
-    GrantToFetch grant,
-    PathPrefix grantedPathPrefix,
-  })?
+  /// version and the redirects the grant lets the fetch follow, its own limit
+  /// carried whole; null when none does. [leasedNow] and [pooled] are as
+  /// [webRequestsGrantFor] takes them.
+  ({RuleName row, EntryId version, GrantToFetch grant, RedirectRule redirects})?
   fetchGrantFor(
     Origin site,
     WebPath path,
@@ -1069,12 +1066,12 @@ final class RulesVersion {
       for (final rule in rules.rules) {
         if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
-          if (grant.from.prefixCovering(site, path) case final prefix?) {
+          if (grant.from.redirectsFor(site, path) case final redirects?) {
             return (
               row: rule.name,
               version: entry,
               grant: grant,
-              grantedPathPrefix: prefix,
+              redirects: redirects,
             );
           }
         }
@@ -1101,7 +1098,7 @@ final class RulesVersion {
     (rule) => switch (rule) {
       MayFetch(:final grant, :final where) =>
         where.covers(at) &&
-            grant.from.prefixCovering(site, path) != null &&
+            grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
               GoesAsNobody() => signIn == null,
               GoesAsSignIn(signIn: final named) =>
@@ -1117,8 +1114,8 @@ final class RulesVersion {
 
   /// The row whose grant lets a web request to [path] on [site] go as
   /// [signIn], or as nobody when it is null, for a trajectory at [at], with
-  /// this version and the prefix it was granted under, for the request's
-  /// `grantedPathPrefix`; null when none does. Every request a tool builds
+  /// this version and the redirects the grant lets the request follow, its
+  /// own limit carried whole; null when none does. Every request a tool builds
   /// is decided on its own, and all of them must have a grant.
   ///
   /// [leasedNow] is each bot this trajectory holds a lease on right now, by
@@ -1144,7 +1141,7 @@ final class RulesVersion {
     RuleName row,
     EntryId version,
     GrantToMakeWebRequests grant,
-    PathPrefix grantedPathPrefix,
+    RedirectRule redirects,
   })?
   webRequestsGrantFor(
     Origin site,
@@ -1160,13 +1157,13 @@ final class RulesVersion {
         if (rule case MayMakeWebRequests(:final grant)
             when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
-          if (grant.to.prefixCovering(site, path, replyEndpoint)
-              case final prefix?) {
+          if (grant.to.redirectsFor(site, path, replyEndpoint)
+              case final redirects?) {
             return (
               row: rule.name,
               version: entry,
               grant: grant,
-              grantedPathPrefix: prefix,
+              redirects: redirects,
             );
           }
         }

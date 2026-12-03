@@ -8,6 +8,8 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         RepliesThroughDriverToAddress,
         RepliesUnderWebAddress,
         RepliesWithPinnedBodyFields;
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder;
 
 import 'path_pattern.dart';
 import 'read_strictly.dart';
@@ -68,9 +70,10 @@ sealed class WhereFetchesReadFrom {
     }
   }
 
-  /// The path prefix under which a fetch of [path] on [site] reads from
-  /// here, or null when it doesn't.
-  PathPrefix? prefixCovering(Origin site, WebPath path);
+  /// The redirects a fetch of [path] on [site] may follow when it reads
+  /// from here, or null when it doesn't read from here. The rule is this
+  /// grant's own limit, carried whole, never one derived from the path.
+  RedirectRule? redirectsFor(Origin site, WebPath path);
 
   JsonObject _toJson();
 }
@@ -81,9 +84,10 @@ final class FromAddressesUnder extends WhereFetchesReadFrom {
 
   final AddressPrefix prefix;
 
+  /// A redirect stays under exactly [prefix].
   @override
-  PathPrefix? prefixCovering(Origin site, WebPath path) =>
-      prefix.covers(site, path) ? prefix.pathPrefix : null;
+  RedirectRule? redirectsFor(Origin site, WebPath path) =>
+      prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
 
   @override
   bool operator ==(Object other) =>
@@ -117,14 +121,13 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
   final Origin origin;
   final Set<PathPattern> patterns;
 
+  /// No redirect is followed: a pattern bounds exactly the paths it
+  /// spells, and no prefix of one bounds a redirect as tightly.
   @override
-  PathPrefix? prefixCovering(Origin site, WebPath path) {
-    if (site != origin) return null;
-    for (final pattern in patterns) {
-      if (pattern.prefixMatching(path) case final prefix?) return prefix;
-    }
-    return null;
-  }
+  RedirectRule? redirectsFor(Origin site, WebPath path) =>
+      site == origin && patterns.any((pattern) => pattern.matches(path))
+      ? const FollowsNoRedirect()
+      : null;
 
   @override
   bool operator ==(Object other) =>
@@ -248,9 +251,10 @@ sealed class WhereWebRequestsGo {
     }
   }
 
-  /// The path prefix under which a request to [path] on [site] goes here,
-  /// or null when it doesn't.
-  PathPrefix? prefixCovering(
+  /// The redirects a request to [path] on [site] may follow when it goes
+  /// here, or null when it doesn't go here. The rule is this grant's own
+  /// limit, carried whole, never one derived from the path.
+  RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
@@ -265,12 +269,13 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
 
   final AddressPrefix prefix;
 
+  /// A redirect stays under exactly [prefix].
   @override
-  PathPrefix? prefixCovering(
+  RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
-  ) => prefix.covers(site, path) ? prefix.pathPrefix : null;
+  ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
 
   @override
   bool operator ==(Object other) =>
@@ -303,16 +308,17 @@ final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
 
   final Set<Origin> onOneOf;
 
+  /// A redirect stays under exactly the endpoint's own prefix.
   @override
-  PathPrefix? prefixCovering(
+  RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
     ReplyEndpoint? replyEndpoint,
   ) => switch (replyEndpoint) {
-    RepliesUnderWebAddress()
+    RepliesUnderWebAddress(:final prefix)
         when onOneOf.contains(replyEndpoint.origin) &&
             replyEndpoint.admitsAddress(site, path) =>
-      replyEndpoint.redirectsStayUnder,
+      RedirectsStayUnder(prefix),
     // These endpoints name the conversation in the request's body, which
     // these rules never read, so no raw request to one is confined to it.
     // A driver endpoint takes no web request at all: its driver sends.
