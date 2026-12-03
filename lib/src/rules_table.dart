@@ -16,7 +16,7 @@ import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show RedirectRule;
+    show FollowsNoRedirect, RedirectRule, RedirectsTo;
 
 import 'grants.dart';
 import 'read_strictly.dart';
@@ -540,7 +540,14 @@ sealed class Rule {
       },
       _RuleKind.fetch ||
       _RuleKind.makeWebRequests ||
-      _RuleKind.replyThroughDriver => const {'name', 'where', 'allows'},
+      _RuleKind.replyThroughDriver ||
+      _RuleKind.followRedirect ||
+      _RuleKind.fetchFromAnyAddress ||
+      _RuleKind.makeWebRequestsToAnyAddress => const {
+        'name',
+        'where',
+        'allows',
+      },
     });
     final name =
         RuleName.parse(json.string('name')) ??
@@ -606,6 +613,24 @@ sealed class Rule {
             '$at.goesAs',
           ),
         );
+      case _RuleKind.followRedirect:
+        exactly(at, allows, const {'kind', 'extends', 'to'});
+        return MayFollowRedirect(
+          name: name,
+          where: where,
+          extendsRow:
+              RuleName.parse(_under(at, () => allows.string('extends'))) ??
+              (throw refused('$at.extends', 'not a row name')),
+          to:
+              RedirectsTo.of(decodeOrigin(allows.raw('to'), '$at.to')) ??
+              (throw refused('$at.to', 'not an https origin')),
+        );
+      case _RuleKind.fetchFromAnyAddress:
+        exactly(at, allows, const {'kind'});
+        return MayFetchFromAnyAddress(name: name, where: where);
+      case _RuleKind.makeWebRequestsToAnyAddress:
+        exactly(at, allows, const {'kind'});
+        return MayMakeWebRequestsToAnyAddress(name: name, where: where);
     }
   }
 
@@ -794,12 +819,98 @@ final class MayReplyThroughDriver extends Rule {
   });
 }
 
+/// A fetch the [MayFetch] row [extendsRow] grants may follow one redirect,
+/// to [to]'s site, fetched under no sign-in: the site that serves a signed
+/// download, such as the SharePoint site a Graph `/content` read answers
+/// with. The table holds the row it names to a pattern grant, which follows
+/// no redirect of its own, and lets no other row extend that one, so one
+/// fetch has exactly one place it may be sent on to.
+final class MayFollowRedirect extends Rule {
+  const MayFollowRedirect({
+    required RuleName name,
+    required Where where,
+    required this.extendsRow,
+    required this.to,
+  }) : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.followRedirect;
+
+  /// The name of the fetch row whose grant this row lets follow [to].
+  final RuleName extendsRow;
+
+  /// The redirect a fetch under [extendsRow] may follow.
+  final RedirectsTo to;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {
+      'kind': _kind.name,
+      'extends': extendsRow.toJson(),
+      'to': encodeOrigin(to.to),
+    },
+  });
+}
+
+/// A trajectory may fetch from any address, under no sign-in, following no
+/// redirect: for one person's own box, where they trust the agent with
+/// everything. The row has no sign-in column, so it can never hand a
+/// sign-in to a site the agent names; a fetch as someone still needs a
+/// [MayFetch] row for its site.
+final class MayFetchFromAnyAddress extends Rule {
+  const MayFetchFromAnyAddress({required RuleName name, required Where where})
+    : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.fetchFromAnyAddress;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _kind.name},
+  });
+}
+
+/// A trajectory's tools may make web requests to any address, under no
+/// sign-in, following no redirect, as [MayFetchFromAnyAddress] fetches.
+final class MayMakeWebRequestsToAnyAddress extends Rule {
+  const MayMakeWebRequestsToAnyAddress({
+    required RuleName name,
+    required Where where,
+  }) : super(name, where);
+
+  @override
+  _RuleKind get _kind => _RuleKind.makeWebRequestsToAnyAddress;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _kind.name},
+  });
+}
+
 enum _RuleKind {
   chooseCallSettings,
   sendToMission,
   fetch,
   makeWebRequests,
   replyThroughDriver,
+  followRedirect,
+  fetchFromAnyAddress,
+  makeWebRequestsToAnyAddress,
 }
 
 /// The formats a rules table is written in. A reader learns a format before
@@ -811,7 +922,11 @@ enum RulesTableFormat {
   v1,
 
   /// Also reply-through-driver rows.
-  v2;
+  v2,
+
+  /// Also follow-redirect rows, and fetch and web-request rows for any
+  /// address.
+  v3;
 
   bool _holds(_RuleKind kind) => switch (kind) {
     _RuleKind.chooseCallSettings ||
@@ -819,6 +934,9 @@ enum RulesTableFormat {
     _RuleKind.fetch ||
     _RuleKind.makeWebRequests => true,
     _RuleKind.replyThroughDriver => index >= v2.index,
+    _RuleKind.followRedirect ||
+    _RuleKind.fetchFromAnyAddress ||
+    _RuleKind.makeWebRequestsToAnyAddress => index >= v3.index,
   };
 }
 
@@ -826,13 +944,15 @@ enum RulesTableFormat {
 /// list, and the rows. Rows only ever add, so an action is allowed exactly
 /// when some row covers it, and nothing decides which row wins.
 ///
-/// No two rows share a name, and every person a row names is on [people].
-/// Neither can be built otherwise.
+/// No two rows share a name, every person a row names is on [people], and
+/// each [MayFollowRedirect] extends a [MayFetch] row with path patterns
+/// that no other follow-redirect row extends. None can be built otherwise.
 final class RulesTable {
   RulesTable._(this.startingModel, this.people, this._rowsByName);
 
-  /// The table, or null when two of [rules] share a name, or one names a
-  /// person not on [people].
+  /// The table, or null when two of [rules] share a name, one names a
+  /// person not on [people], or a follow-redirect row extends a row it
+  /// may not.
   static RulesTable? of({
     required ModelAndSignIn startingModel,
     required PersonAccounts people,
@@ -866,6 +986,20 @@ final class RulesTable {
         }
       }
       byName[rule.name] = rule;
+    }
+    final extended = <RuleName>{};
+    for (final (i, rule) in byName.values.indexed) {
+      if (rule is! MayFollowRedirect) continue;
+      final target = byName[rule.extendsRow];
+      final what =
+          !(target is MayFetch && target.grant.from is FromPathsMatching)
+          ? 'extends no fetch row with path patterns'
+          : !extended.add(rule.extendsRow)
+          ? 'an earlier follow-redirect row extends the same row'
+          : null;
+      if (what != null) {
+        return (const {}, (part: '[$i].allows.extends', what: what));
+      }
     }
     return (Map.unmodifiable(byName), null);
   }
@@ -1030,6 +1164,9 @@ final class RulesVersion {
       MayFetch() ||
       MayMakeWebRequests() ||
       MayReplyThroughDriver() ||
+      MayFollowRedirect() ||
+      MayFetchFromAnyAddress() ||
+      MayMakeWebRequestsToAnyAddress() ||
       null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
     };
   }
@@ -1053,8 +1190,13 @@ final class RulesVersion {
   /// version and the redirects the grant lets the fetch follow, its own limit
   /// carried whole; null when none does. [leasedNow] and [pooled] are as
   /// [webRequestsGrantFor] takes them.
-  ({RuleName row, EntryId version, GrantToFetch grant, RedirectRule redirects})?
-  fetchGrantFor(
+  ///
+  /// A [MayFollowRedirect] row extending the granting row, and covering
+  /// [at] itself, replaces the grant's own rule with its one redirect. A
+  /// [MayFetchFromAnyAddress] row is looked at only after every [MayFetch]
+  /// row, so a fetch a named site's row grants carries that row's
+  /// redirects, and only for a fetch under no sign-in.
+  ({RuleName row, EntryId version, RedirectRule redirects})? fetchGrantFor(
     Origin site,
     WebPath path,
     SignIn? signIn, {
@@ -1070,11 +1212,34 @@ final class RulesVersion {
             return (
               row: rule.name,
               version: entry,
-              grant: grant,
-              redirects: redirects,
+              redirects: _redirectExtending(rule.name, at) ?? redirects,
             );
           }
         }
+      }
+    }
+    if (signIn == null) {
+      for (final rule in rules.rules) {
+        if (rule is MayFetchFromAnyAddress && rule.where.covers(at)) {
+          return (
+            row: rule.name,
+            version: entry,
+            redirects: const FollowsNoRedirect(),
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The redirect of the [MayFollowRedirect] row extending [row] and
+  /// covering [at], or null when none does. The table lets at most one
+  /// row extend any row.
+  RedirectsTo? _redirectExtending(RuleName row, TrajectoryAddress? at) {
+    for (final rule in rules.rules) {
+      if (rule case MayFollowRedirect(:final extendsRow, :final to)
+          when extendsRow == row && rule.where.covers(at)) {
+        return to;
       }
     }
     return null;
@@ -1105,10 +1270,14 @@ final class RulesVersion {
                 named == signIn && !pooled.contains(named),
               GoesAsBotLeasedFrom() => signIn != null,
             },
+      MayFetchFromAnyAddress(:final where) =>
+        where.covers(at) && signIn == null,
       MayChooseCallSettings() ||
       MaySendToMission() ||
       MayMakeWebRequests() ||
-      MayReplyThroughDriver() => false,
+      MayReplyThroughDriver() ||
+      MayFollowRedirect() ||
+      MayMakeWebRequestsToAnyAddress() => false,
     },
   );
 
@@ -1137,12 +1306,11 @@ final class RulesVersion {
   /// sign-in is never granted by name, so no rules can let a trajectory
   /// post as a bot leased to another. When both match, the grant of the
   /// sign-in is returned, since it relies on no lease.
-  ({
-    RuleName row,
-    EntryId version,
-    GrantToMakeWebRequests grant,
-    RedirectRule redirects,
-  })?
+  ///
+  /// A [MayMakeWebRequestsToAnyAddress] row is looked at only after every
+  /// [MayMakeWebRequests] row, and only for a request under no sign-in, as
+  /// [fetchGrantFor] looks at its any-address rows.
+  ({RuleName row, EntryId version, RedirectRule redirects})?
   webRequestsGrantFor(
     Origin site,
     WebPath path,
@@ -1159,13 +1327,19 @@ final class RulesVersion {
           if (grant.goesAs != goesAs) continue;
           if (grant.to.redirectsFor(site, path, replyEndpoint)
               case final redirects?) {
-            return (
-              row: rule.name,
-              version: entry,
-              grant: grant,
-              redirects: redirects,
-            );
+            return (row: rule.name, version: entry, redirects: redirects);
           }
+        }
+      }
+    }
+    if (signIn == null) {
+      for (final rule in rules.rules) {
+        if (rule is MayMakeWebRequestsToAnyAddress && rule.where.covers(at)) {
+          return (
+            row: rule.name,
+            version: entry,
+            redirects: const FollowsNoRedirect(),
+          );
         }
       }
     }
