@@ -40,26 +40,27 @@ final class TrajectoryMakeup {
         : null;
   }
 
-  /// Which part breaks the rules [of] holds the makeup to, and how, with
-  /// the part's name relative to it; null when none does.
-  static String? _whyNot(Set<ProgramName> mayRun, Set<ProgramName> needs) {
-    final notAllowed = needs.difference(mayRun);
-    if (notAllowed.isNotEmpty) {
-      return 'programsItNeeds: not in programsItMayRun: '
-          '${notAllowed.join(', ')}';
-    }
-    return null;
-  }
+  /// Which part breaks the rules [of] holds the makeup to, by its name
+  /// relative to the makeup, and how; null when none does. It names no
+  /// program, since a refusal never repeats what it read.
+  static ({String part, String what})? _whyNot(
+    Set<ProgramName> mayRun,
+    Set<ProgramName> needs,
+  ) => needs.difference(mayRun).isEmpty
+      ? null
+      : (
+          part: 'programsItNeeds',
+          what: 'names a program not in programsItMayRun',
+        );
 
   /// [tools] by name, in the order given, and why they break the rules [of]
   /// holds them to, as [_whyNot] says it, or null when no two share a name.
-  static (Map<ToolName, OneActionTool>, String?) _toolsByName(
-    Iterable<OneActionTool> tools,
-  ) {
+  static (Map<ToolName, OneActionTool>, ({String part, String what})?)
+  _toolsByName(Iterable<OneActionTool> tools) {
     final byName = <ToolName, OneActionTool>{};
     for (final tool in tools) {
       if (byName.containsKey(tool.name)) {
-        return (const {}, 'givenTools: two tools are named ${tool.name}');
+        return (const {}, (part: 'givenTools', what: 'two tools share a name'));
       }
       byName[tool.name] = tool;
     }
@@ -90,19 +91,20 @@ final class TrajectoryMakeup {
     ];
     final mayRun = Set<ProgramName>.unmodifiable(programs('programsItMayRun'));
     final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
-    final why = _whyNot(mayRun, needs);
-    if (why != null) throw FormatException('$field.$why');
+    if (_whyNot(mayRun, needs) case (:final part, :final what)?) {
+      throw refused('$field.$part', what);
+    }
     final (tools, toolsBreak) = _toolsByName([
       for (final (i, tool) in json.list('givenTools').indexed)
         switch (JsonObject.parse(tool)) {
               final object? => OneActionTool.parse(object),
               null => null,
             } ??
-            (throw FormatException(
-              '$field.givenTools[$i]: not a one-action tool',
-            )),
+            (throw refused('$field.givenTools[$i]', 'not a one-action tool')),
     ]);
-    if (toolsBreak != null) throw FormatException('$field.$toolsBreak');
+    if (toolsBreak case (:final part, :final what)?) {
+      throw refused('$field.$part', what);
+    }
     return TrajectoryMakeup._(programsNetwork, mayRun, needs, tools);
   }
 

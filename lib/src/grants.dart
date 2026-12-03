@@ -64,7 +64,7 @@ sealed class WhereFetchesReadFrom {
                   _pathPatternFromJson(pattern, '$field.patterns[$i]'),
               ],
             ) ??
-            (throw FormatException('$field.patterns: names no pattern'));
+            (throw refused('$field.patterns', 'names no pattern'));
     }
   }
 
@@ -167,7 +167,7 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
     exactly(at, option, const {'name', 'presence', 'wordsFrom'});
     final name =
         QueryOptionName.parse(option.string('name')) ??
-        (throw FormatException('$at.name: not a query option name'));
+        (throw refused('$at.name', 'not a query option name'));
     final rule =
         QueryOptionRule.of(
           oneOf(
@@ -179,17 +179,17 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
             for (final (j, word) in option.list('wordsFrom').indexed)
               word is String
                   ? word
-                  : throw FormatException('$at.wordsFrom[$j]: not a word'),
+                  : throw refused('$at.wordsFrom[$j]', 'not a word'),
           ],
         ) ??
-        (throw FormatException('$at.wordsFrom: not a list of words'));
+        (throw refused('$at.wordsFrom', 'not a list of words'));
     if (options.containsKey(name)) {
-      throw FormatException('$at.name: named twice: $name');
+      throw refused('$at.name', 'an earlier query option has this name');
     }
     options[name] = rule;
   }
   return PathPattern.parse(json.string('path'), queryOptions: options) ??
-      (throw FormatException('$field.path: not a path pattern'));
+      (throw refused('$field.path', 'not a path pattern'));
 }
 
 /// The tag a [WhereFetchesReadFrom] carries on the wire.
@@ -244,7 +244,7 @@ sealed class WhereWebRequestsGo {
               for (final (i, origin) in json.list('onOneOf').indexed)
                 decodeOrigin(origin, '$field.onOneOf[$i]'),
             ]) ??
-            (throw FormatException('$field.onOneOf: names no origin'));
+            (throw refused('$field.onOneOf', 'names no origin'));
     }
   }
 

@@ -1,3 +1,9 @@
+## 0.16.2
+
+- No refusal repeats what it refused. Every reader's FormatException is built by one function, `refused(field, what)`, which is never given the value or key it refused, since a message reaches logs and either could be a token. `field` is built only from this package's own key names and list positions. So an unknown key, a word that is none of its cases, an effort limit, a duplicated row, tool or query-option name, a person not on the list, a program not allowed, and an unreadable starting model are refused by where they are and what is wrong, not by what they said. A test plants a secret in each and fails if any file but `read_strictly.dart` builds a FormatException. Eight of its nine cases fail on 0.16.1.
+- Tests build entry ids with `EntryId.parse`, ready for is_shapes 0.7.0 dropping `EntryId.of`.
+- The flight-rules.json format is unchanged.
+
 ## 0.16.1
 
 - `RulesVersion.crossingUnderRules`: what a version says about a person's words, from a trajectory at `at`, crossing to another mission, so `MaySendToMission` rows are enforced. The caller passes every account that okayed that exact text in the sending conversation, and a `CrossingText` saying whether a Projection drew it up. It answers a sealed `CrossingUnderRules`, each case naming its version:

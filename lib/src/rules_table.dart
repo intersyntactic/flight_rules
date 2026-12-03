@@ -213,10 +213,10 @@ sealed class ModelsAllowed {
       OneOfModels.of([
             for (final (i, model) in models.indexed)
               (model is String ? ModelName.parse(model) : null) ??
-                  (throw FormatException('$field[$i]: not a model id')),
+                  (throw refused('$field[$i]', 'not a model id')),
           ]) ??
-          (throw FormatException('$field: names no model')),
-    _ => throw FormatException('$field: not any, nor a list of models'),
+          (throw refused(field, 'names no model')),
+    _ => throw refused(field, 'not any, nor a list of models'),
   };
 
   bool covers(ModelName model);
@@ -284,11 +284,9 @@ sealed class EffortAllowed {
       (_EffortCase.upTo, final value) =>
         EffortUpTo.of(
               Effort.parse(value) ??
-                  (throw FormatException('$field.upTo: not an effort level')),
+                  (throw refused('$field.upTo', 'not an effort level')),
             ) ??
-            (throw FormatException(
-              '$field.upTo: not a level this code knows: $value',
-            )),
+            (throw refused('$field.upTo', 'not a level this code knows')),
     },
   };
 
@@ -523,8 +521,10 @@ sealed class Rule {
       '$field.allows.kind',
     );
     if (!format._holds(kind)) {
-      throw FormatException(
-        '$field.allows.kind: ${kind.name} is not in format ${format.name}',
+      // Both names are this package's own enum values, never the file's text.
+      throw refused(
+        '$field.allows.kind',
+        '${kind.name} is not in format ${format.name}',
       );
     }
     exactly(field, json, switch (kind) {
@@ -542,7 +542,7 @@ sealed class Rule {
     });
     final name =
         RuleName.parse(json.string('name')) ??
-        (throw FormatException('$field.name: not a row name'));
+        (throw refused('$field.name', 'not a row name'));
     final where = Where.fromJson(json.raw('where'), '$field.where');
     Who who() => Who.fromJson(json.raw('who'), '$field.who');
     final at = '$field.allows';
@@ -564,7 +564,7 @@ sealed class Rule {
               ModelSignInName.parse(
                 _under(at, () => allows.string('signIn')),
               ) ??
-              (throw FormatException('$at.signIn: not a model sign-in')),
+              (throw refused('$at.signIn', 'not a model sign-in')),
           models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
           effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
         );
@@ -843,18 +843,24 @@ final class RulesTable {
   /// [rules] by name, in the order given, and what breaks the rules [of]
   /// holds them to, with the row's place in [rules], or null when nothing
   /// does.
-  static (Map<RuleName, Rule>, String?) _indexRows(
+  static (Map<RuleName, Rule>, ({String part, String what})?) _indexRows(
     PersonAccounts people,
     Iterable<Rule> rules,
   ) {
     final byName = <RuleName, Rule>{};
     for (final (i, rule) in rules.indexed) {
       if (byName.containsKey(rule.name)) {
-        return (const {}, '[$i].name: two rows are named ${rule.name}');
+        return (
+          const {},
+          (part: '[$i].name', what: 'an earlier row has this name'),
+        );
       }
       for (final person in rule.peopleNamed) {
         if (people.accountsOf(person) == null) {
-          return (const {}, '[$i]: names $person, who is not on the list');
+          return (
+            const {},
+            (part: '[$i]', what: 'names someone not on the people list'),
+          );
         }
       }
       byName[rule.name] = rule;
@@ -883,8 +889,9 @@ final class RulesTable {
     final ModelAndSignIn startingModel;
     try {
       startingModel = ModelAndSignIn.fromJson(json.raw('startingModel'));
-    } on FormatException catch (e) {
-      throw FormatException('$field.startingModel: ${e.message}');
+    } on FormatException {
+      // Its message comes from another package and may repeat what it read.
+      throw refused('$field.startingModel', 'not a model and sign-in');
     }
     final peopleJson = json.object('people');
     final PersonAccounts people;
@@ -897,7 +904,9 @@ final class RulesTable {
       for (final (i, row) in json.objects('rules').indexed)
         Rule.fromJson(row, '$field.rules[$i]', format),
     ]);
-    if (why != null) throw FormatException('$field.rules$why');
+    if (why case (:final part, :final what)?) {
+      throw refused('$field.rules$part', what);
+    }
     return RulesTable._(startingModel, people, rows);
   }
 
@@ -1541,11 +1550,9 @@ Iterable<PersonName> _peopleIn(Who who) => switch (who) {
 ) {
   final object =
       JsonObject.parse(raw) ??
-      (throw FormatException('$field: not a word, nor an object'));
+      (throw refused(field, 'not a word, nor an object'));
   if (object.keys.length != 1) {
-    throw FormatException(
-      '$field: not one of ${cases.map((c) => c.name).join(', ')}',
-    );
+    throw refused(field, 'not one of ${cases.map((c) => c.name).join(', ')}');
   }
   final key = object.keys.single;
   return (oneOf(cases, key, field), object.raw(key));
@@ -1553,8 +1560,8 @@ Iterable<PersonName> _peopleIn(Who who) => switch (who) {
 
 PersonName _personName(Object? raw, String field) =>
     (raw is String ? PersonName.parse(raw) : null) ??
-    (throw FormatException('$field.person: not a person\'s name'));
+    (throw refused('$field.person', 'not a person\'s name'));
 
 AddressInExternalSystem _address(Object? raw, String field) =>
     (raw is String ? AddressInExternalSystem.parse(raw) : null) ??
-    (throw FormatException('$field: not an address'));
+    (throw refused(field, 'not an address'));
