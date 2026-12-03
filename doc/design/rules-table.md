@@ -67,7 +67,7 @@ collide.
 
 ### The commander
 
-Nick ruled on 28 Nov (loop-launcher's task 57) that each mission has exactly
+Nick ruled on 28 Nov that each mission has exactly
 one commander, named in a `commander` field of its rules. Left unset, it is
 the coordinator bot of whoever started the mission (such as CAM). Every
 crossing to another mission goes out through the commander. The
