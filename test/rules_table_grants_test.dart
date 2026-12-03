@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
@@ -29,7 +28,7 @@ void main() {
     signIn: ModelSignInName.parse('claude-team')!,
     model: ModelName.parse('claude-opus-5-5')!,
   );
-  final entry = EntryId.of(Uint8List.fromList([1]));
+  final entry = EntryId.parse('1'.padLeft(64, '0'))!;
 
   /// A rules version whose rows grant [fetches] and [webRequests] anywhere,
   /// in that order.

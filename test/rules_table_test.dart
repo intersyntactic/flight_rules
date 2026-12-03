@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
@@ -20,7 +19,7 @@ void main() {
   ActorId actor(String s) => ActorId.parse(s)!;
   ModelSignInName signIn(String s) => ModelSignInName.parse(s)!;
   ModelName model(String s) => ModelName.parse(s)!;
-  EntryId entry(int n) => EntryId.of(Uint8List.fromList([n]));
+  EntryId entry(int n) => EntryId.parse(n.toRadixString(16).padLeft(64, '0'))!;
 
   final finance = address('teams:19:finance@thread.v2');
   final legal = address('teams:19:legal@thread.v2');
@@ -366,7 +365,7 @@ void main() {
             fetchRow.withFields({'who': 'anyone'}),
           ]),
         ),
-        refusedNaming('rulesTable.rules[0]: unexpected who'),
+        refusedNaming('rulesTable.rules[0]: a key it does not know'),
       );
       expect(
         () => RulesTable.fromJson(
@@ -374,7 +373,7 @@ void main() {
             choose('needs').toJson().withFields({'needsFirst': 'nothing'}),
           ]),
         ),
-        refusedNaming('rulesTable.rules[0]: unexpected needsFirst'),
+        refusedNaming('rulesTable.rules[0]: a key it does not know'),
       );
     });
   });
