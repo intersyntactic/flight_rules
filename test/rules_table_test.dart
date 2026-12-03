@@ -654,12 +654,22 @@ void main() {
         .having((c) => c.row, 'row', row(name))
         .having((c) => c.okaysCounted, 'okaysCounted', okays);
 
-    Matcher noRowFor(String author) => isA<NoRowCoversCrossing>()
+    Matcher noRowFor(String author) => isA<NoRowCouldLetItGo>()
         .having((c) => c.author, 'author', person(author))
         .having((c) => c.version, 'version', entry(9));
 
-    Matcher needing(Set<NeedsFirst> needs) =>
-        isA<CrossingNeedsFirst>().having((c) => c.needs, 'needs', needs);
+    // Each ask as `projection`, or `okay from` its people in name order.
+    String described(CrossingAsk ask) => switch (ask) {
+      AskForProjection() => 'projection',
+      AskOkayFromOneOf(:final people) =>
+        'okay from ${(people.map((p) => '$p').toList()..sort()).join(', ')}',
+    };
+
+    Matcher asking(Set<String> asks) => isA<CrossingNeedsFirst>().having(
+      (c) => {for (final ask in c.asks) described(ask)},
+      'asks',
+      asks,
+    );
 
     test('goes under a row that needs nothing, naming its author', () {
       final rules = version([send('legal-out', where: InMission(legal))]);
@@ -713,9 +723,12 @@ void main() {
 
     test('an okay counts only from an account whose person the row names', () {
       final rules = version([send('needs-hart', needsFirst: needsHart)]);
-      expect(judge(rules), needing({needsHart}));
-      expect(judge(rules, okayedBy: {mayaSlack}), needing({needsHart}));
-      expect(judge(rules, okayedBy: {strangerSlack}), needing({needsHart}));
+      expect(judge(rules), asking({'okay from hart'}));
+      expect(judge(rules, okayedBy: {mayaSlack}), asking({'okay from hart'}));
+      expect(
+        judge(rules, okayedBy: {strangerSlack}),
+        asking({'okay from hart'}),
+      );
       expect(
         judge(rules, okayedBy: {mayaSlack, hartSlack}),
         allowedUnder('needs-hart', okays: {person('hart')})
@@ -730,7 +743,7 @@ void main() {
       ]);
       expect(
         judge(rules, okayedBy: {strangerSlack}),
-        needing({const NeedsOkayFrom(Anyone())}),
+        asking({'okay from hart, maya'}),
       );
       expect(
         judge(rules, okayedBy: {mayaSlack}),
@@ -749,11 +762,11 @@ void main() {
       ]);
       expect(
         judge(rules, okayedBy: {leeSlack}),
-        needing({const NeedsOkayFrom(Anyone())}),
+        asking({'okay from hart, maya'}),
       );
       expect(
         judge(rules, author: hartTeams, okayedBy: {hartSlack, hartTeams}),
-        needing({const NeedsOkayFrom(Anyone())}),
+        asking({'okay from lee, maya'}),
       );
       expect(
         judge(rules, okayedBy: {leeSlack, mayaSlack}),
@@ -767,10 +780,7 @@ void main() {
       ]);
       expect(judge(rules), noRowFor('lee'));
       expect(judge(rules, okayedBy: {leeSlack}), noRowFor('lee'));
-      expect(
-        judge(rules, author: hartSlack),
-        needing({NeedsOkayFrom(Person(person('lee')))}),
-      );
+      expect(judge(rules, author: hartSlack), asking({'okay from lee'}));
       final leeAlone = RulesVersion(
         entry(9),
         table(
@@ -808,7 +818,7 @@ void main() {
       final rules = version([
         send('projected', needsFirst: const NeedsProjection()),
       ]);
-      expect(judge(rules), needing({const NeedsProjection()}));
+      expect(judge(rules), asking({'projection'}));
       expect(
         judge(rules, text: CrossingText.drawnByProjection),
         allowedUnder('projected'),
@@ -821,7 +831,7 @@ void main() {
         send('projected', needsFirst: const NeedsProjection()),
         send('ops-freely', to: ToMission(ops)),
       ]);
-      expect(judge(rules), needing({needsHart, const NeedsProjection()}));
+      expect(judge(rules), asking({'okay from hart', 'projection'}));
       expect(
         judge(rules, okayedBy: {hartSlack}),
         allowedUnder('needs-hart', okays: {person('hart')}),

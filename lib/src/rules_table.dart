@@ -1261,8 +1261,8 @@ final class RulesVersion {
   /// What this version says about words of [author]'s person, from a
   /// trajectory at [at], crossing to the mission at [mission]:
   /// [CrossingAllowed] under the first covering row whose need has
-  /// happened; or refused as [AuthorOnNoList], [NoRowCoversCrossing], or
-  /// [CrossingNeedsFirst], which names what the covering rows need. Rows
+  /// happened; or refused as [AuthorOnNoList], [NoRowCouldLetItGo], or
+  /// [CrossingNeedsFirst], which names what the airlock could ask for. Rows
   /// only add, so a crossing goes when any covering row's need is met.
   /// [mission] is the target's mission address, as [missionAddress] gives
   /// it, never one of its threads.
@@ -1288,7 +1288,7 @@ final class RulesVersion {
     final okayers = {
       for (final account in okayedBy) ?rules.people.personOf(account),
     }..remove(person);
-    final unmet = <NeedsFirst>{};
+    final asks = <CrossingAsk>{};
     for (final rule in rules.rules) {
       if (rule case MaySendToMission(:final needsFirst)
           when rule.coversCrossing(person: person, at: at, mission: mission)) {
@@ -1298,19 +1298,19 @@ final class RulesVersion {
             counted = const {};
           case NeedsProjection():
             if (text != CrossingText.drawnByProjection) {
-              unmet.add(needsFirst);
+              asks.add(const AskForProjection._());
               continue;
             }
             counted = const {};
           case NeedsOkayFrom(:final who):
             counted = Set.unmodifiable(okayers.where(who.covers));
             if (counted.isEmpty) {
-              // Only a need someone other than the author could meet is
-              // one the airlock may ask for.
-              if (rules.people.people.any(
-                (p) => p != person && who.covers(p),
-              )) {
-                unmet.add(needsFirst);
+              final askable = {
+                for (final p in rules.people.people)
+                  if (p != person && who.covers(p)) p,
+              };
+              if (askable.isNotEmpty) {
+                asks.add(AskOkayFromOneOf._(Set.unmodifiable(askable)));
               }
               continue;
             }
@@ -1324,9 +1324,9 @@ final class RulesVersion {
         );
       }
     }
-    return unmet.isEmpty
-        ? NoRowCoversCrossing._(person, entry)
-        : CrossingNeedsFirst._(person, Set.unmodifiable(unmet), entry);
+    return asks.isEmpty
+        ? NoRowCouldLetItGo._(person, entry)
+        : CrossingNeedsFirst._(person, Set.unmodifiable(asks), entry);
   }
 
   /// Each [GoesAs] a request under [signIn] may be granted by, the one
@@ -1383,7 +1383,7 @@ final class NoRowCoversChoice extends ChoiceUnderRules {
 
 /// What a rules [version] says about a person's words crossing to another
 /// mission: [CrossingAllowed], or refused as [AuthorOnNoList],
-/// [NoRowCoversCrossing] or [CrossingNeedsFirst]. The airlock can tell the
+/// [NoRowCouldLetItGo] or [CrossingNeedsFirst]. The airlock can tell the
 /// person which, and ask for what a [CrossingNeedsFirst] names.
 sealed class CrossingUnderRules {
   const CrossingUnderRules(this.version);
@@ -1416,24 +1416,59 @@ final class AuthorOnNoList extends CrossingUnderRules {
 }
 
 /// Refused: the author is [author], and no crossing row could let their
-/// words go from there to that mission, whatever happens first. A row
-/// needing an okay only from people who are the author, or no one on the
-/// list, could never let them go, so it counts as no row.
-final class NoRowCoversCrossing extends CrossingUnderRules {
-  const NoRowCoversCrossing._(this.author, super.version);
+/// words go from there to that mission, whatever happens first. Either no
+/// row covers them, or every row that does needs an okay that only the
+/// author, whose okay never counts, could give.
+final class NoRowCouldLetItGo extends CrossingUnderRules {
+  const NoRowCouldLetItGo._(this.author, super.version);
 
   final PersonName author;
 }
 
 /// Not yet: rows cover the crossing, and none's need has happened. Any one
-/// of [needs] would let it go, so the airlock may ask for one and ask again.
+/// of [asks] would let it go, so the airlock may ask for one and ask again.
 final class CrossingNeedsFirst extends CrossingUnderRules {
-  const CrossingNeedsFirst._(this.author, this.needs, super.version);
+  const CrossingNeedsFirst._(this.author, this.asks, super.version);
 
   final PersonName author;
 
   /// Never empty.
-  final Set<NeedsFirst> needs;
+  final Set<CrossingAsk> asks;
+}
+
+/// Something the airlock can ask for that would let a crossing go:
+/// [AskOkayFromOneOf] some people, or [AskForProjection].
+sealed class CrossingAsk {
+  const CrossingAsk();
+}
+
+/// An okay of the exact text from any one of [people]: everyone on the list
+/// the row's `okayFrom` covers, except the author. Never empty, and never
+/// the author, so every person named is one whose okay would count.
+final class AskOkayFromOneOf extends CrossingAsk {
+  const AskOkayFromOneOf._(this.people);
+
+  final Set<PersonName> people;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AskOkayFromOneOf &&
+      other.people.length == people.length &&
+      other.people.containsAll(people);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(people);
+}
+
+/// The text drawn up by a Projection, in place of relaying it.
+final class AskForProjection extends CrossingAsk {
+  const AskForProjection._();
+
+  @override
+  bool operator ==(Object other) => other is AskForProjection;
+
+  @override
+  int get hashCode => (AskForProjection).hashCode;
 }
 
 /// What a model call goes as, and why: [FromStartingModel] when no one

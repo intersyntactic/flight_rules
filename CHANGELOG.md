@@ -3,8 +3,8 @@
 - `RulesVersion.crossingUnderRules`: what a version says about a person's words, from a trajectory at `at`, crossing to another mission, so `MaySendToMission` rows are enforced. The caller passes every account that okayed that exact text in the sending conversation, and a `CrossingText` saying whether a Projection drew it up. It answers a sealed `CrossingUnderRules`, each case naming its version:
   - `CrossingAllowed(row, author, met, okaysCounted)`: the first covering row whose need has happened. `okaysCounted` is every person whose okay that row counts, so the record doesn't depend on the order the okays came in.
   - `AuthorOnNoList`: the author's account is under no one on the people list.
-  - `NoRowCoversCrossing(author)`: no row covers these words going from there to that mission.
-  - `CrossingNeedsFirst(author, needs)`: rows cover it and none's need has happened; any one of `needs` would let it go.
+  - `NoRowCouldLetItGo(author)`: no row could let these words go from there to that mission: none covers them, or every one that does needs an okay only the author could give.
+  - `CrossingNeedsFirst(author, asks)`: rows cover it and none's need has happened; any one of `asks` would let it go. An ask is `AskOkayFromOneOf(people)`, the people on the list the row's `okayFrom` covers except the author (never empty), or `AskForProjection`. It names people, not the row's `okayFrom`, so the airlock never asks the author.
 - An okay counts only from someone other than the author, under any of their accounts, even where the row's `okayFrom` covers the author. An account on no one's list okays nothing.
 - `mission` is the target's mission address, never one of its threads.
 - `MaySendToMission.coversCrossing`: whether a row covers a crossing's person, conversation and mission, before what it needs first.
