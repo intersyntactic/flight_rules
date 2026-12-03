@@ -1,3 +1,15 @@
+## 0.16.1
+
+- `RulesVersion.crossingUnderRules`: what a version says about a person's words, from a trajectory at `at`, crossing to another mission, so `MaySendToMission` rows are enforced. The caller passes every account that okayed that exact text in the sending conversation, and a `CrossingText` saying whether a Projection drew it up. It answers a sealed `CrossingUnderRules`, each case naming its version:
+  - `CrossingAllowed(row, author, met, okaysCounted)`: the first covering row whose need has happened. `okaysCounted` is every person whose okay that row counts, so the record doesn't depend on the order the okays came in.
+  - `AuthorOnNoList`: the author's account is under no one on the people list.
+  - `NoRowCoversCrossing(author)`: no row covers these words going from there to that mission.
+  - `CrossingNeedsFirst(author, needs)`: rows cover it and none's need has happened; any one of `needs` would let it go.
+- An okay counts only from someone other than the author, under any of their accounts, even where the row's `okayFrom` covers the author. An account on no one's list okays nothing.
+- `mission` is the target's mission address, never one of its threads.
+- `MaySendToMission.coversCrossing`: whether a row covers a crossing's person, conversation and mission, before what it needs first.
+- The flight-rules.json format is unchanged.
+
 ## 0.16.0
 
 - **Breaking:** `choiceRowFor` is `choiceUnderRules`, and it answers a sealed `ChoiceUnderRules` in place of a nullable record: `ChoiceAllowed(row, person, version)`, or a refusal saying why, `ChooserOnNoList(version)` or `NoRowCoversChoice(person, version)`. The airlock records a refused choice as an entry of its own, so it needs to tell "this account is on no people list" from "no row covers this person's choice". Each case names the version it was decided under.
