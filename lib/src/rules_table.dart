@@ -934,17 +934,20 @@ final class RulesVersion {
 
   final RulesTable rules;
 
-  /// The first row that lets [chooser]'s person choose [settings] at
-  /// [effortChosen] in a trajectory at [at], with that person and this
-  /// version; null when none does, or [chooser] is no one's account.
-  ({RuleName row, PersonName person, EntryId version})? choiceRowFor({
+  /// What this version says about [chooser] choosing [settings] at
+  /// [effortChosen] in a trajectory at [at]: [ChoiceAllowed] under the
+  /// first row that covers it, [ChooserOnNoList] when [chooser] is no one's
+  /// account, or [NoRowCoversChoice] when their person is on the list but
+  /// no row covers the choice. Each names this version, so a refusal is
+  /// recorded with the rules it was refused under.
+  ChoiceUnderRules choiceUnderRules({
     required ActorId chooser,
     required TrajectoryAddress? at,
     required ModelAndSignIn settings,
     required Effort effortChosen,
   }) {
     final person = rules.people.personOf(chooser);
-    if (person == null) return null;
+    if (person == null) return ChooserOnNoList(entry);
     for (final rule in rules.rules) {
       if (rule is MayChooseCallSettings &&
           rule.coversChoice(
@@ -953,10 +956,10 @@ final class RulesVersion {
             settings: settings,
             effortChosen: effortChosen,
           )) {
-        return (row: rule.name, person: person, version: entry);
+        return ChoiceAllowed(row: rule.name, person: person, version: entry);
       }
     }
-    return null;
+    return NoRowCoversChoice(person, entry);
   }
 
   /// What the next model call of a trajectory at [at] goes as, given the
@@ -1251,6 +1254,42 @@ final class RulesVersion {
         if (leased == signIn) GoesAsBotLeasedFrom(pool),
     ],
   };
+}
+
+/// What a rules [version] says about a call-settings choice:
+/// [ChoiceAllowed], or refused as [ChooserOnNoList] or [NoRowCoversChoice].
+/// The airlock records a refusal as well as an allowed choice, so the person
+/// can be told why.
+sealed class ChoiceUnderRules {
+  const ChoiceUnderRules(this.version);
+
+  final EntryId version;
+}
+
+/// Allowed under [row], for [person], the chooser's person.
+final class ChoiceAllowed extends ChoiceUnderRules {
+  const ChoiceAllowed({
+    required this.row,
+    required this.person,
+    required EntryId version,
+  }) : super(version);
+
+  final RuleName row;
+  final PersonName person;
+}
+
+/// Refused: the chooser's account is under no one on the people list, so no
+/// row can cover it, not even one for `anyone`.
+final class ChooserOnNoList extends ChoiceUnderRules {
+  const ChooserOnNoList(super.version);
+}
+
+/// Refused: the chooser is [person], and no call-settings row covers their
+/// choice there.
+final class NoRowCoversChoice extends ChoiceUnderRules {
+  const NoRowCoversChoice(this.person, super.version);
+
+  final PersonName person;
 }
 
 /// What a model call goes as, and why: [FromStartingModel] when no one

@@ -272,14 +272,31 @@ relative to it, so the rules reader prefixes `people.`.
    write that kind, so the loop can't write one. An acceptance carries the
    exact settings it accepts, so a "yes" can't bind something the loop
    swapped in.
-2. The airlock reads choosers only from that kind. It finds the person for
-   the account, then a `MayChooseCallSettings` row that covers them
-   (`choiceRowFor`). If one does, it writes its decision: the sign-in and
-   model, the effort chosen (always a level: the dialog's own when the
-   person changed nothing), the chooser's `ActorId`, the `PersonName` it
-   resolved to, the row's name, the rules version, and the choice it
-   answers. If none does, nothing changes. The call then goes at exactly
-   the effort chosen, never one the airlock filled in.
+2. The airlock reads choosers only from that kind, and asks the newest
+   rules version what it says about the choice (`choiceUnderRules`). It
+   writes its decision either way:
+   - `ChoiceAllowed(row, person, version)`: the sign-in and model, the
+     effort chosen (always a level: the dialog's own when the person
+     changed nothing), the chooser's `ActorId`, the `PersonName` it
+     resolved to, the row's name, the rules version, and the choice it
+     answers. Calls then go at exactly the effort chosen, never one the
+     airlock filled in.
+   - A refusal, as a logbook entry of its own (Nick, 1 Dec): is_airlock_api's
+     `AirlockRefusedCallSettingsChoice` (kind
+     `airlock-refused-call-settings-choice`), naming the trajectory, the
+     choice entry it answers, the chooser, and a sealed `ChoiceRefusal`
+     reason. Two reasons come from this package's answer:
+     `ChooserOnNoList(version)` (the account is under no one on the people
+     list) becomes `ChooserIsOnNoList(rules:)`, and
+     `NoRowCoversChoice(person, version)` (the person is on the list, and no
+     row covers the choice there) becomes `NoRowLetsPersonChoose(person,
+     rules:)`. The airlock adds its own two, `NoRulesEntry` and
+     `UnreadableRules(entry:)`, from before there is a version to ask. A
+     refused choice changes no call: calls keep going as the newest allowed
+     choice, or `startingModel`.
+
+   The agent loop tells the person each choice's outcome as a reply:
+   allowed, refused, or later withdrawn (Nick, 1 Dec).
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
    longer sends them: `ModelCall` shrinks to its request (airlock-api's
