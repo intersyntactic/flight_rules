@@ -1305,7 +1305,13 @@ final class RulesVersion {
           case NeedsOkayFrom(:final who):
             counted = Set.unmodifiable(okayers.where(who.covers));
             if (counted.isEmpty) {
-              unmet.add(needsFirst);
+              // Only a need someone other than the author could meet is
+              // one the airlock may ask for.
+              if (rules.people.people.any(
+                (p) => p != person && who.covers(p),
+              )) {
+                unmet.add(needsFirst);
+              }
               continue;
             }
         }
@@ -1409,8 +1415,10 @@ final class AuthorOnNoList extends CrossingUnderRules {
   const AuthorOnNoList._(super.version);
 }
 
-/// Refused: the author is [author], and no crossing row covers their words
-/// going from there to that mission, whatever happens first.
+/// Refused: the author is [author], and no crossing row could let their
+/// words go from there to that mission, whatever happens first. A row
+/// needing an okay only from people who are the author, or no one on the
+/// list, could never let them go, so it counts as no row.
 final class NoRowCoversCrossing extends CrossingUnderRules {
   const NoRowCoversCrossing._(this.author, super.version);
 

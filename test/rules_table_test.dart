@@ -753,12 +753,34 @@ void main() {
       );
       expect(
         judge(rules, author: hartTeams, okayedBy: {hartSlack, hartTeams}),
-        needing({const NeedsOkayFrom(Anyone()), needsHart}),
+        needing({const NeedsOkayFrom(Anyone())}),
       );
       expect(
         judge(rules, okayedBy: {leeSlack, mayaSlack}),
         allowedUnder('needs-anyone', okays: {person('maya')}),
       );
+    });
+
+    test('never asks for an okay only the author could give', () {
+      final rules = version([
+        send('needs-lee', needsFirst: NeedsOkayFrom(Person(person('lee')))),
+      ]);
+      expect(judge(rules), noRowFor('lee'));
+      expect(judge(rules, okayedBy: {leeSlack}), noRowFor('lee'));
+      expect(
+        judge(rules, author: hartSlack),
+        needing({NeedsOkayFrom(Person(person('lee')))}),
+      );
+      final leeAlone = RulesVersion(
+        entry(9),
+        table(
+          [send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone()))],
+          on: PersonAccounts.of({
+            person('lee'): {leeSlack},
+          }),
+        ),
+      );
+      expect(judge(leeAlone, okayedBy: {leeSlack}), noRowFor('lee'));
     });
 
     test('every okay a row counts is named, whatever order they came in', () {
