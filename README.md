@@ -71,6 +71,12 @@ it and the version, so the logbook can say why something was allowed:
   first row that lets the chooser's person choose those settings there; a
   refusal says why: `ChooserOnNoList`, or `NoRowCoversChoice` naming the
   person. Each names the version, since a refusal is recorded too.
+- `crossingUnderRules(author:, at:, mission:, okayedBy:, text:)`: what the
+  version says about a person's words crossing to another mission.
+  `CrossingAllowed` names the row, the need met and every person whose
+  okay counted; a refusal is `AuthorOnNoList`, `NoRowCouldLetItGo`, or
+  `CrossingNeedsFirst` naming what to ask for: an okay from one of some
+  people (never the author, whose own okay never counts), or a Projection.
 - `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
   while the row the airlock's decision named, looked up again by name,

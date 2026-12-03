@@ -2,8 +2,9 @@
 
 Status: flight_rules' part is built (`lib/src/rules_table.dart`): the row
 types, the people list, `callSettingsGrantFor`, and the fetch and
-web-request lookups naming their row and version. The crossing lookup and
-the `commander` field are not built yet. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
+web-request lookups naming their row and version, and the crossing lookup
+`crossingUnderRules`. The `commander` field is not
+built yet: it changes the file format. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
 Nov). Fetch and web-request grants are live rows too, since threads stay
 open for days to weeks (Nick, 28 Nov).
 
@@ -234,8 +235,25 @@ Each kind of row is its own class, named for what it grants:
 - `NeedsNothingFirst`
 - `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
   okays that exact text going out. This is loop-launcher's "decided like a
-  declassification".
+  declassification", so it is always someone other than the author: the
+  author's own okay counts for nothing, under any of their accounts, even
+  where `who` covers them (Nick, 3 Dec).
 - `NeedsProjection`: the text is drawn up by a Projection, not relayed.
+
+`crossingUnderRules` answers a crossing as `CrossingAllowed` (the row, the
+author's person, the need met, and every person whose okay counted), or
+refuses it as one of:
+- `AuthorOnNoList`;
+- `NoRowCouldLetItGo`: no row covers it, or every row that does needs an
+  okay only the author could give;
+- `CrossingNeedsFirst`, naming what the airlock could ask for, any one of
+  which would let it go: `AskOkayFromOneOf(people)`, the people on the list
+  the row's `okayFrom` covers except the author, or `AskForProjection`. It
+  names people rather than the row's `okayFrom`, so the airlock never has to
+  work out that the author is excluded, and never asks them.
+
+Rows only add, so the first covering row whose need has happened allows
+it, and the airlock never chooses between rows.
 
 Call-settings rows need nothing first: the person choosing is the one
 acting.
