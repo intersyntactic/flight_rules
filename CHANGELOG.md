@@ -1,3 +1,13 @@
+## 0.18.0
+
+- **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` answer `redirects`, is_web_request_vocabulary 0.2.0's `RedirectRule`, in place of `grantedPathPrefix`. The airlock hands it to the driver in the `GrantedRequest`. It is the grant's own limit carried whole, never one cut from the request's path (https://github.com/intersyntactic/flight_rules/issues/23):
+  - a `FromAddressesUnder` or `ToAddressesUnder` grant gives `RedirectsStayUnder` its own prefix;
+  - a `ToOwnReplyEndpoint` grant gives `RedirectsStayUnder` the endpoint's own prefix;
+  - a `FromPathsMatching` grant gives `FollowsNoRedirect`. It used to grant the read under its own path less the last segment and query, a looser limit than the pattern it had checked. Graph `/content` reads, which redirect to a signed address on SharePoint, now fail until a rule names where that redirect may go (accepted by Nick; the rule's shape is his call).
+- **Breaking:** `prefixCovering` on `WhereFetchesReadFrom` and `WhereWebRequestsGo` is `redirectsFor`, answering a `RedirectRule`. `PathPattern.prefixMatching` is `matches`, answering a bool.
+- Depends on is_web_request_vocabulary ^0.2.0.
+- The flight-rules.json format is unchanged.
+
 ## 0.17.0
 
 - **Breaking:** depends on checked_json ^0.5.0 and is_shapes ^0.7.0, so a program using this package must be on those too. A build gets one checked_json and one is_shapes. With is_airlock_api 0.29.0 and is_docking_station_api, the airlock moves to both together.

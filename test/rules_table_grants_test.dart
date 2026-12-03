@@ -8,6 +8,8 @@ import 'package:is_shapes/is_shapes.dart'
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
@@ -474,7 +476,7 @@ void main() {
     });
   });
 
-  test('each grant says the prefix it was granted under', () {
+  test('each grant carries its own limit on redirects, whole', () {
     expect(
       rules
           .fetchGrantFor(
@@ -485,8 +487,8 @@ void main() {
             pooled: const {},
             at: null,
           )
-          ?.grantedPathPrefix,
-      driveAbc.pathPrefix,
+          ?.redirects,
+      RedirectsStayUnder(driveAbc),
     );
     final fixed = under(teams, '/v3/conversations/x/');
     final toFixed = version(
@@ -505,10 +507,26 @@ void main() {
             replyEndpoint: null,
             at: null,
           )
-          ?.grantedPathPrefix,
-      fixed.pathPrefix,
+          ?.redirects,
+      RedirectsStayUnder(fixed),
     );
-    // A reply grant names no prefix of its own: it is the endpoint's.
+    // A deeper path is under the same limit, never one cut from the path.
+    expect(
+      toFixed
+          .webRequestsGrantFor(
+            teams,
+            path('/v3/conversations/x/activities/7/replies'),
+            bot,
+            leasedNow: const {},
+            pooled: const {},
+            replyEndpoint: null,
+            at: null,
+          )
+          ?.redirects,
+      RedirectsStayUnder(fixed),
+    );
+    // A reply grant has no prefix of its own: redirects stay under the
+    // endpoint's.
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
     expect(
       rules
@@ -521,8 +539,8 @@ void main() {
             replyEndpoint: RepliesUnderWebAddress(endpoint),
             at: null,
           )
-          ?.grantedPathPrefix,
-      endpoint.pathPrefix,
+          ?.redirects,
+      RedirectsStayUnder(endpoint),
     );
   });
 
@@ -804,7 +822,7 @@ void main() {
         RuleName row,
         EntryId version,
         GrantToMakeWebRequests grant,
-        PathPrefix grantedPathPrefix,
+        RedirectRule redirects,
       })?
       requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
         teams,
@@ -923,7 +941,7 @@ void main() {
 
   group("a Graph folder's patterns", () {
     const folderAt = '/v1.0/drives/b!d_1/items/01F';
-    String? prefix(Origin site, String raw, [SignIn? signIn]) {
+    RedirectRule? redirects(Origin site, String raw, [SignIn? signIn]) {
       final granted = rules.fetchGrantFor(
         site,
         path(raw),
@@ -934,22 +952,22 @@ void main() {
       );
       if (granted == null) return null;
       expect(granted.grant, folderGrant);
-      return granted.grantedPathPrefix.value;
+      return granted.redirects;
     }
 
     test(
       "reads the folder's listing only with a \$select of chosen fields",
       () {
         expect(
-          prefix(
+          redirects(
             graph,
             '$folderAt/children?\$select=name,size,lastModifiedDateTime,folder',
           ),
-          '$folderAt/',
+          const FollowsNoRedirect(),
         );
         expect(
-          prefix(graph, '$folderAt/children?%24select=name'),
-          '$folderAt/',
+          redirects(graph, '$folderAt/children?%24select=name'),
+          const FollowsNoRedirect(),
         );
         // Each of these lists files with a downloadUrl, which downloads the
         // file signed in as nobody: measured against Graph, or a field the
@@ -961,17 +979,20 @@ void main() {
           '$folderAt/children?\$select=name,downloadUrl',
           '$folderAt/children?\$select=name,%40microsoft.graph.downloadUrl',
         ]) {
-          expect(prefix(graph, listing), isNull, reason: listing);
+          expect(redirects(graph, listing), isNull, reason: listing);
         }
       },
     );
 
-    test('reads a file in the folder by name, under its own prefix', () {
+    test('reads a file in the folder by name, following no redirect', () {
       const name = 'Incident%20report%20%232.docx';
-      expect(prefix(graph, '$folderAt:/$name:/content'), '$folderAt:/$name:/');
+      expect(
+        redirects(graph, '$folderAt:/$name:/content'),
+        const FollowsNoRedirect(),
+      );
       // `%3A` is `:`, as Graph and PathPrefix both read it.
       expect(
-        prefix(graph, '/v1.0/drives/b!d_1/items/01F%3A/a.docx%3A/content'),
+        redirects(graph, '/v1.0/drives/b!d_1/items/01F%3A/a.docx%3A/content'),
         isNotNull,
       );
     });
@@ -1010,7 +1031,7 @@ void main() {
         '$folderAt:/:/content',
         '$folderAt:/a.docx/content',
       ]) {
-        expect(prefix(graph, raw), isNull, reason: raw);
+        expect(redirects(graph, raw), isNull, reason: raw);
       }
       // These never become a path for a grant to see.
       for (final raw in [
@@ -1023,7 +1044,7 @@ void main() {
     });
 
     test('reads only on Graph, and only as its sign-in', () {
-      expect(prefix(docs, '$folderAt/children'), isNull);
+      expect(redirects(docs, '$folderAt/children'), isNull);
       expect(
         rules.fetchGrantFor(
           graph,
@@ -1036,7 +1057,7 @@ void main() {
         isNull,
       );
       expect(
-        prefix(graph, '$folderAt/children', SignIn.parse('other-bot')),
+        redirects(graph, '$folderAt/children', SignIn.parse('other-bot')),
         isNull,
       );
     });
@@ -1108,10 +1129,10 @@ void main() {
           )!,
         },
       )!;
-      String? prefix(String raw) => pattern.prefixMatching(path(raw))?.value;
-      expect(prefix('/a/b'), '/a/');
-      expect(prefix(r'/a/b?$select=name&fields=x,y'), '/a/');
-      expect(prefix(r'/a/b?$select=size,name'), '/a/');
+      bool matches(String raw) => pattern.matches(path(raw));
+      expect(matches('/a/b'), isTrue);
+      expect(matches(r'/a/b?$select=name&fields=x,y'), isTrue);
+      expect(matches(r'/a/b?$select=size,name'), isTrue);
       for (final raw in [
         '/a/b?',
         r'/a/b?$select',
@@ -1123,7 +1144,7 @@ void main() {
         r'/a/b?$select=Name',
         '/a/b?other=a',
       ]) {
-        expect(prefix(raw), isNull, reason: raw);
+        expect(matches(raw), isFalse, reason: raw);
       }
       for (final raw in ['', 'select\$', r'$$a', 'a-b', r'$']) {
         expect(QueryOptionName.parse(raw), isNull, reason: raw);
@@ -1144,11 +1165,11 @@ void main() {
           )!,
         },
       )!;
-      String? prefix(String raw) => pattern.prefixMatching(path(raw))?.value;
-      expect(prefix(r'/a/b?$select=name'), '/a/');
-      expect(prefix(r'/a/b?fields=x&$select=name'), '/a/');
-      expect(prefix('/a/b'), isNull);
-      expect(prefix('/a/b?fields=x'), isNull);
+      bool matches(String raw) => pattern.matches(path(raw));
+      expect(matches(r'/a/b?$select=name'), isTrue);
+      expect(matches(r'/a/b?fields=x&$select=name'), isTrue);
+      expect(matches('/a/b'), isFalse);
+      expect(matches('/a/b?fields=x'), isFalse);
     });
 
     test('an option names at least one word, each letters only', () {

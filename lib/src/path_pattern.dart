@@ -17,8 +17,7 @@ final class PathPattern {
   /// [path] as a pattern whose query carries each of [queryOptions] as its
   /// [QueryOptionRule] says, and nothing else; with none, it carries no
   /// query. Null when [path] isn't one: it must start with `/`, name at
-  /// least two segments, so the prefix a read is granted under is never
-  /// the whole site, and start with a literal.
+  /// least two segments, and start with a literal.
   static PathPattern? parse(
     String path, {
     Map<QueryOptionName, QueryOptionRule> queryOptions = const {},
@@ -43,25 +42,20 @@ final class PathPattern {
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
 
-  /// The prefix a read of [path] is granted under when this pattern
-  /// matches it, or null when it doesn't: [path] with its last segment
-  /// and query left off, so a redirect on the same site stays on this
-  /// read.
-  PathPrefix? prefixMatching(WebPath path) {
+  /// Whether this pattern matches [path], its query included.
+  bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
     final raw = queryAt < 0 ? path.value : path.value.substring(0, queryAt);
     if (!_allowsQuery(queryAt < 0 ? null : path.value.substring(queryAt + 1))) {
-      return null;
+      return false;
     }
     final rawSegments = raw.substring(1).split('/');
-    if (rawSegments.length != _segments.length) return null;
+    if (rawSegments.length != _segments.length) return false;
     for (var i = 0; i < _segments.length; i++) {
       final decoded = _decoded(rawSegments[i]);
-      if (decoded == null || !_segments[i].matches(decoded)) return null;
+      if (decoded == null || !_segments[i].matches(decoded)) return false;
     }
-    return PathPrefix.parse(
-      '/${rawSegments.take(rawSegments.length - 1).join('/')}/',
-    );
+    return true;
   }
 
   /// Whether [query], or no query when it is null, carries each option at
