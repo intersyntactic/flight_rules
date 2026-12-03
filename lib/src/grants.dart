@@ -121,6 +121,12 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
   final Origin origin;
   final Set<PathPattern> patterns;
 
+  /// Whether some read, query included, is one both this and [other]
+  /// grant.
+  bool overlaps(FromPathsMatching other) =>
+      other.origin == origin &&
+      patterns.any((pattern) => other.patterns.any(pattern.overlaps));
+
   /// No redirect is followed: a pattern bounds exactly the paths it
   /// spells, and no prefix of one bounds a redirect as tightly.
   @override

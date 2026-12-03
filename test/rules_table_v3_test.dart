@@ -182,6 +182,23 @@ void main() {
       }
     });
 
+    test('may share a fetch with another that sends it to the same site', () {
+      final again = MayFetch(
+        name: row('reads-team-drive-too'),
+        where: const Anywhere(),
+        grant: driveGrant('b!team'),
+      );
+      expect(
+        tableOf([
+          teamDrive,
+          again,
+          redirect('r1', 'reads-team-drive', teamSite),
+          redirect('r2', 'reads-team-drive-too', teamSite),
+        ]),
+        isNotNull,
+      );
+    });
+
     test('reads back as it was written', () {
       final back = readBack(rules.rules);
       expect(back.rules.whereType<MayFollowRedirect>().map((r) => r.to), [
@@ -225,6 +242,24 @@ void main() {
         "sends the fetch to the grant's own site": [
           teamDrive,
           redirect('r', 'reads-team-drive', graph),
+        ],
+        // Table order would otherwise pick which site a download may reach.
+        'sends a fetch another redirect row covers to another site': [
+          teamDrive,
+          MayFetch(
+            name: row('reads-team-drive-too'),
+            where: InMission(finance),
+            grant: GrantToFetch(
+              FromPathsMatching.of(graph, [
+                PathPattern.parse(
+                  '/v1.0/drives/b!team/items/{name}:/{name}:/content',
+                )!,
+              ])!,
+              const GoesAsNobody(),
+            ),
+          ),
+          redirect('r1', 'reads-team-drive', teamSite),
+          redirect('r2', 'reads-team-drive-too', oneDrive),
         ],
       };
       for (final MapEntry(key: why, value: rows) in bad.entries) {
@@ -453,5 +488,74 @@ void main() {
         );
       }
     });
+  });
+
+  group('two path patterns overlap', () {
+    PathPattern p(
+      String path, [
+      Map<String, (QueryOptionPresence, List<String>)> query = const {},
+    ]) => PathPattern.parse(
+      path,
+      queryOptions: {
+        for (final MapEntry(key: name, value: (presence, words))
+            in query.entries)
+          QueryOptionName.parse(name)!: QueryOptionRule.of(presence, words)!,
+      },
+    )!;
+    const must = QueryOptionPresence.mustCarry;
+    const may = QueryOptionPresence.mayCarry;
+    final cases = <(PathPattern, PathPattern, bool)>[
+      (p('/a/b'), p('/a/b'), true),
+      (p('/a/b'), p('/a/c'), false),
+      (p('/a/b'), p('/a/b/c'), false),
+      (p('/a/{name}'), p('/a/b'), true),
+      (p('/a/{name}:'), p('/a/b'), false),
+      (p('/a/{name}:'), p('/a/b:'), true),
+      (p('/a/{name}'), p('/a/{name}:'), false),
+      (p('/a/{name}.pdf'), p('/a/{name}'), true),
+      (p('/a/{name}x.pdf'), p('/a/{name}.pdf'), true),
+      (p('/a/{name}:x'), p('/a/{name}x'), false),
+      (p('/a/{name}.pdf'), p('/a/{name}.doc'), false),
+      (
+        p('/a/b', {
+          r'$select': (must, ['name']),
+        }),
+        p('/a/b'),
+        false,
+      ),
+      (
+        p('/a/b', {
+          r'$select': (must, ['name']),
+        }),
+        p('/a/b', {
+          r'$select': (may, ['size', 'name']),
+        }),
+        true,
+      ),
+      (
+        p('/a/b', {
+          r'$select': (must, ['name']),
+        }),
+        p('/a/b', {
+          r'$select': (must, ['size']),
+        }),
+        false,
+      ),
+      (
+        p('/a/b', {
+          r'$select': (may, ['name']),
+        }),
+        p('/a/b', {
+          r'$expand': (may, ['children']),
+        }),
+        true,
+      ),
+    ];
+    for (final (a, b, overlap) in cases) {
+      test('$a and $b: $overlap', () {
+        expect(a.overlaps(b), overlap);
+        expect(b.overlaps(a), overlap);
+      });
+    }
   });
 }

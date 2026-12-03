@@ -58,6 +58,28 @@ final class PathPattern {
     return true;
   }
 
+  /// Whether some path, its query included, matches both this pattern and
+  /// [other].
+  bool overlaps(PathPattern other) {
+    if (other._segments.length != _segments.length) return false;
+    for (var i = 0; i < _segments.length; i++) {
+      if (!_segments[i]._overlaps(other._segments[i])) return false;
+    }
+    return _queryOverlaps(queryOptions, other.queryOptions) &&
+        _queryOverlaps(other.queryOptions, queryOptions);
+  }
+
+  /// Whether every option [a] says a read must carry is one [b] lets it
+  /// carry, with a word both allow, so some query satisfies both.
+  static bool _queryOverlaps(
+    Map<QueryOptionName, QueryOptionRule> a,
+    Map<QueryOptionName, QueryOptionRule> b,
+  ) => a.entries.every(
+    (entry) =>
+        entry.value.presence != QueryOptionPresence.mustCarry ||
+        (b[entry.key]?.wordsFrom.any(entry.value.wordsFrom.contains) ?? false),
+  );
+
   /// Whether [query], or no query when it is null, carries each option at
   /// most once, only options [queryOptions] names, each with words its rule
   /// allows, and every option a rule says it must carry.
@@ -197,6 +219,19 @@ sealed class _Segment {
   }
 
   bool matches(String decoded);
+
+  /// Whether some decoded segment matches both this and [other].
+  bool _overlaps(_Segment other) => switch ((this, other)) {
+    (final _Literal a, final _Literal b) => a.decoded == b.decoded,
+    (final _Literal a, final _Name b) => b.matches(a.decoded),
+    (final _Name a, final _Literal b) => a.matches(b.decoded),
+    // `x` then the longer suffix matches both when the shorter suffix ends
+    // it, and what the shorter one's name then holds past `x` is allowed.
+    (final _Name a, final _Name b) => _Name._suffixesOverlap(
+      a.suffix,
+      b.suffix,
+    ),
+  };
 }
 
 /// A segment spelled exactly, held decoded.
@@ -231,6 +266,16 @@ final class _Name extends _Segment {
     return name.isNotEmpty &&
         !name.contains(RegExp(r'[/\\:]')) &&
         !RegExp(r'^\.+$').hasMatch(name);
+  }
+
+  /// Whether a segment `a` then the longer of [a] and [b] matches both: the
+  /// shorter must end the longer, and the rest of the longer becomes part
+  /// of the shorter one's name, so it may hold no `/`, `\` or `:`.
+  static bool _suffixesOverlap(String a, String b) {
+    final (longer, shorter) = a.length >= b.length ? (a, b) : (b, a);
+    if (!longer.endsWith(shorter)) return false;
+    final rest = longer.substring(0, longer.length - shorter.length);
+    return !rest.contains(RegExp(r'[/\\:]'));
   }
 
   @override

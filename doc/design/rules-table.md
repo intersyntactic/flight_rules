@@ -240,6 +240,13 @@ Each kind of row is its own class, named for what it grants:
   quietly widen as other grants are added under the same drive. One row
   per drive, since each drive is on one site. flight_rules folds it into
   `fetchGrantFor`'s answer, so the airlock copies the redirect rule whole.
+  When two grants overlap (some read matches both) and their
+  follow-redirect rows name different sites, the table is refused when
+  read (Nick, 3 Dec). The alternatives were letting the first row win,
+  which leaves table order deciding where a download goes, and allowing
+  either site, which needs a many-site rule in the vocabulary and silently
+  widens reach. A plain grant overlapping an extended one is allowed, and
+  the extended one answers, so the rows still only add.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
   3 Dec): any address, under no sign-in, following no redirect. The stack
   stays secure and multi-user by default, and also has to serve one person

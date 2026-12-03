@@ -162,11 +162,14 @@ as a bot leased to another.
   `{"kind": "followRedirect", "extends": <row>, "to": <https origin>}`. The
   table refuses one that names no row, a row that isn't a `MayFetch` with
   path patterns, a `to` that is that grant's own site (the hop would reach
-  any path there, unsigned), or a row another follow-redirect row already
-  extends, so each fetch has one place it may be sent on to. One row per
-  drive, since a team site and a OneDrive are different sites. Among rows
-  granting a fetch as the same sign-in, an extended one is chosen over an
-  earlier plain one, so adding a grant never takes a redirect away.
+  any path there, unsigned), a row another follow-redirect row already
+  extends, or a grant that overlaps another follow-redirect row's grant
+  (some read matches both, query included: `PathPattern.overlaps`) when
+  the two name different sites. So each fetch has one place it may be
+  sent on to, whatever the row order. One row per drive, since a team site
+  and a OneDrive are different sites. Among rows granting a fetch as the
+  same sign-in, an extended one is chosen over an earlier plain one, so
+  adding a grant never takes a redirect away.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
   address, under no sign-in, following no redirect, for one person's own
   box where they trust the agent with everything. They have no sign-in

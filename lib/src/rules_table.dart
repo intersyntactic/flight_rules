@@ -946,7 +946,9 @@ enum RulesTableFormat {
 ///
 /// No two rows share a name, every person a row names is on [people], and
 /// each [MayFollowRedirect] extends a [MayFetch] row with path patterns
-/// that no other follow-redirect row extends. None can be built otherwise.
+/// that no other follow-redirect row extends, to a site other than that
+/// grant's own, and no grant overlapping it is extended to another site.
+/// None can be built otherwise.
 final class RulesTable {
   RulesTable._(this.startingModel, this.people, this._rowsByName);
 
@@ -987,7 +989,9 @@ final class RulesTable {
       }
       byName[rule.name] = rule;
     }
-    final extended = <RuleName>{};
+    // Each follow-redirect row so far: the row it extends, that row's
+    // patterns, and the site it sends a fetch on to.
+    final redirects = <(RuleName, FromPathsMatching, RedirectsTo)>[];
     for (final (i, rule) in byName.values.indexed) {
       if (rule is! MayFollowRedirect) continue;
       FromPathsMatching? from;
@@ -1002,12 +1006,19 @@ final class RulesTable {
           // unsigned, which the patterns exist to stop.
           : rule.to.to == from.origin
           ? "redirects to the extended grant's own site"
-          : !extended.add(rule.extendsRow)
+          : redirects.any((earlier) => earlier.$1 == rule.extendsRow)
           ? 'an earlier follow-redirect row extends the same row'
+          // Two sites for one fetch would leave table order to pick one.
+          : redirects.any(
+              (earlier) => earlier.$3 != rule.to && earlier.$2.overlaps(from!),
+            )
+          ? 'an earlier follow-redirect row sends a fetch this one '
+                'covers to another site'
           : null;
       if (what != null) {
         return (const {}, (part: '[$i].allows.extends', what: what));
       }
+      redirects.add((rule.extendsRow, from!, rule.to));
     }
     return (Map.unmodifiable(byName), null);
   }
@@ -1203,7 +1214,9 @@ final class RulesVersion {
   /// [at] itself, replaces the grant's own rule with its one redirect. Rows
   /// only add, so among the rows granting the fetch as the same [GoesAs], one
   /// a follow-redirect row extends is chosen over an earlier one none does:
-  /// adding or reordering a grant never takes a redirect away. A
+  /// adding or reordering a grant never takes a redirect away. The table
+  /// holds no two overlapping grants extended to different sites, so which
+  /// site a fetch may be sent on to never depends on row order. A
   /// [MayFetchFromAnyAddress] row is looked at only after every [MayFetch]
   /// row, so a fetch a named site's row grants carries that row's
   /// redirects, and only for a fetch under no sign-in.
