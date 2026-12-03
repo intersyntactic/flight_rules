@@ -158,6 +158,30 @@ void main() {
       );
     });
 
+    test('is not taken away by another row granting the same fetch', () {
+      final plainTeam = MayFetch(
+        name: row('also-reads-team-drive'),
+        where: const Anywhere(),
+        grant: driveGrant('b!team'),
+      );
+      final link = redirect('team-drive-to-site', 'reads-team-drive', teamSite);
+      for (final order in [
+        [plainTeam, teamDrive, link],
+        [teamDrive, plainTeam, link],
+      ]) {
+        final granted = versionOf(order).fetchGrantFor(
+          graph,
+          path('/v1.0/drives/b!team/items/01F:/a.pdf:/content'),
+          bot,
+          leasedNow: const {},
+          pooled: const {},
+          at: null,
+        );
+        expect(granted?.redirects, RedirectsTo.of(teamSite));
+        expect(granted?.row, row('reads-team-drive'));
+      }
+    });
+
     test('reads back as it was written', () {
       final back = readBack(rules.rules);
       expect(back.rules.whereType<MayFollowRedirect>().map((r) => r.to), [
@@ -196,6 +220,12 @@ void main() {
           redirect('r2', 'reads-team-drive', oneDrive),
         ],
         'names itself': [redirect('r', 'r', teamSite)],
+        // RedirectsTo binds only the origin, so a hop back to Graph would
+        // reach any path there, unsigned; GrantedRequest.under refuses it.
+        "sends the fetch to the grant's own site": [
+          teamDrive,
+          redirect('r', 'reads-team-drive', graph),
+        ],
       };
       for (final MapEntry(key: why, value: rows) in bad.entries) {
         test(why, () {

@@ -990,10 +990,18 @@ final class RulesTable {
     final extended = <RuleName>{};
     for (final (i, rule) in byName.values.indexed) {
       if (rule is! MayFollowRedirect) continue;
-      final target = byName[rule.extendsRow];
-      final what =
-          !(target is MayFetch && target.grant.from is FromPathsMatching)
+      FromPathsMatching? from;
+      if (byName[rule.extendsRow] case MayFetch(
+        grant: GrantToFetch(from: final FromPathsMatching f),
+      )) {
+        from = f;
+      }
+      final what = from == null
           ? 'extends no fetch row with path patterns'
+          // A hop to the grant's own site would reach any path there,
+          // unsigned, which the patterns exist to stop.
+          : rule.to.to == from.origin
+          ? "redirects to the extended grant's own site"
           : !extended.add(rule.extendsRow)
           ? 'an earlier follow-redirect row extends the same row'
           : null;
@@ -1192,7 +1200,10 @@ final class RulesVersion {
   /// [webRequestsGrantFor] takes them.
   ///
   /// A [MayFollowRedirect] row extending the granting row, and covering
-  /// [at] itself, replaces the grant's own rule with its one redirect. A
+  /// [at] itself, replaces the grant's own rule with its one redirect. Rows
+  /// only add, so among the rows granting the fetch as the same [GoesAs], one
+  /// a follow-redirect row extends is chosen over an earlier one none does:
+  /// adding or reordering a grant never takes a redirect away. A
   /// [MayFetchFromAnyAddress] row is looked at only after every [MayFetch]
   /// row, so a fetch a named site's row grants carries that row's
   /// redirects, and only for a fetch under no sign-in.
@@ -1205,18 +1216,19 @@ final class RulesVersion {
     required TrajectoryAddress? at,
   }) {
     for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
+      ({RuleName row, EntryId version, RedirectRule redirects})? first;
       for (final rule in rules.rules) {
         if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
           if (grant.from.redirectsFor(site, path) case final redirects?) {
-            return (
-              row: rule.name,
-              version: entry,
-              redirects: _redirectExtending(rule.name, at) ?? redirects,
-            );
+            if (_redirectExtending(rule.name, at) case final extended?) {
+              return (row: rule.name, version: entry, redirects: extended);
+            }
+            first ??= (row: rule.name, version: entry, redirects: redirects);
           }
         }
       }
+      if (first != null) return first;
     }
     if (signIn == null) {
       for (final rule in rules.rules) {

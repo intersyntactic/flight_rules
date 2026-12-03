@@ -110,10 +110,13 @@ final class TrajectoryMakeup {
         decodeProgramName(name, '$field.$key[$i]'),
     ];
     final ProgramsItMayRun mayRun = switch (json.raw('programsItMayRun')) {
-      final String word
-          when oneOf(_ProgramsWord.values, word, '$field.programsItMayRun') ==
-              _ProgramsWord.anyProgram =>
-        const AnyProgram(),
+      final String word => switch (oneOf(
+        _ProgramsWord.values,
+        word,
+        '$field.programsItMayRun',
+      )) {
+        _ProgramsWord.anyProgram => const AnyProgram(),
+      },
       _ => ListedPrograms._(Set.unmodifiable(programs('programsItMayRun'))),
     };
     final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
