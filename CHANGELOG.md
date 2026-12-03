@@ -1,3 +1,11 @@
+## 0.17.0
+
+- **Breaking:** depends on checked_json ^0.5.0 and is_shapes ^0.7.0, so a program using this package must be on those too. A build gets one checked_json and one is_shapes. With is_airlock_api 0.29.0 and is_docking_station_api, the airlock moves to both together.
+- Raises the other floors to the first version on checked_json 0.5 or is_shapes 0.7: is_conversation_vocabulary ^0.3.3, is_model_vocabulary ^0.5.1, is_tool_definition_vocabulary ^0.8.1.
+- is_web_address_vocabulary ^0.1.4: `Origin.parse` refuses ports 0 and above 65535, and returns null for a port too big for an int, where it threw a `dart:core` FormatException that repeated the input. A grant or reply endpoint naming such a port no longer reads.
+- is_program_request_vocabulary stays ^0.1.0, which has no checked_json dependency.
+- No code change. The flight-rules.json format is unchanged.
+
 ## 0.16.2
 
 - No refusal repeats what it refused. Every reader's FormatException is built by one function, `refused(field, what)`, which is never given the value or key it refused, since a message reaches logs and either could be a token. `field` is built only from this package's own key names and list positions. So an unknown key, a word that is none of its cases, an effort limit, a duplicated row, tool or query-option name, a person not on the list, a program not allowed, and an unreadable starting model are refused by where they are and what is wrong, not by what they said. A test plants a secret in each and fails if any file but `read_strictly.dart` builds a FormatException. Eight of its nine cases fail on 0.16.1.
