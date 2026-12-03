@@ -28,7 +28,7 @@ takes away what another gave. So an action is allowed exactly when some row
 covers it, and nothing has to decide which row wins. When the airlock allows
 something, it records the row that allowed it, so the logbook can always
 answer "why was this allowed, and for whom?". This is how web requests already
-work: `webRequestsGrantFor` returns the grant, not a yes.
+work: `webRequestsGrantFor` returns the row that allowed it, not a yes.
 
 ## The columns
 
@@ -193,7 +193,8 @@ match over the rows, not a logbook read.
   defaulting to the oldest format every live reader knows, as decisions do
   with `decisionFormat`. Readers learn a format first; writers move to it
   after. Each format holds a fixed set of row kinds (`v1` the first four,
-  `v2` also `replyThroughDriver`), so the command writes with
+  `v2` also `replyThroughDriver`, `v3` also `followRedirect`,
+  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`), so the command writes with
   `toJsonAs(format)`, which refuses a table holding a kind that format
   can't, and a reader refuses such a table too. A new kind always comes
   with a new format, so the format a table names is enough to know who can
@@ -229,6 +230,23 @@ Each kind of row is its own class, named for what it grants:
   cover a reply, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;
   that waits for a second driver.
+- `MayFollowRedirect(extendsRow, to)` (Nick, 3 Dec): a fetch the pattern
+  row `extendsRow` grants may follow one redirect to the site `to`, under
+  no sign-in. A Graph `/content` read answers with a signed download on the
+  drive's SharePoint site, and a pattern grant follows no redirect of its
+  own. It is a row of its own in the operator's file, not part of the
+  sign-in's grant, and names the row it extends so the reference is
+  checked when the file is read: it can't point at nothing, and can't
+  quietly widen as other grants are added under the same drive. One row
+  per drive, since each drive is on one site. flight_rules folds it into
+  `fetchGrantFor`'s answer, so the airlock copies the redirect rule whole.
+- `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
+  3 Dec): any address, under no sign-in, following no redirect. The stack
+  stays secure and multi-user by default, and also has to serve one person
+  on their own box who trusts the agent with everything. Every other
+  column already had a wildcard. These rows have no sign-in column, so
+  "trust the agent" never becomes "trust every site the agent visits": a
+  request as someone still needs a row naming its site.
 
 ### needs first
 
@@ -332,7 +350,8 @@ relative to it, so the rules reader prefixes `people.`.
    - `WithdrawnToStartingModel(decision, version)`: the decision's row no
      longer covers the choice in the newest rules version, so the call goes
      as that version's `startingModel`, and the record says which choice
-     was withdrawn so the person can be told.
+     was withdrawn so the person can be told. The airlock records it as
+     is_airlock_api's `AirlockWithdrewCallSettingsChoice` (0.29.1).
 
    It never returns null for a model call: a withdrawn choice falls back.
    So every call's record says which applied, and "why" has one answer.
@@ -439,8 +458,8 @@ second function to match it.
   person's, so no person is there to cover or to okay it. These row kinds
   don't carry the columns, so a fetch row naming a person can't be written.
 - **The decision names the row and the version.** `fetchGrantFor` and
-  `webRequestsGrantFor` already return the grant rather than a yes; they
-  return the row's `RuleName` and the rules version beside it, so the
+  `webRequestsGrantFor` return the row's `RuleName` and the rules version
+  rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
 - **`ToOwnReplyEndpoint` stays relative to the thread.** It names wherever
   replies to the event that started the trajectory go, so one row covers

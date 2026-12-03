@@ -1,3 +1,15 @@
+## 0.19.0
+
+Rules-file format `v3`, and a makeup word. A reader on 0.18.0 or older refuses a `v3` table and a makeup naming `anyProgram`, rather than misreading either.
+
+- **`MayFollowRedirect`** (`{"kind": "followRedirect", "extends": <row>, "to": <https origin>}`, Nick, 3 Dec): a fetch the named `MayFetch` row grants may follow one redirect to the site `to`, fetched under no sign-in (is_web_request_vocabulary's `RedirectsTo`). This brings back Graph `/content` reads, which 0.18.0 stopped: each drive's download redirects to its own SharePoint site. The table refuses a follow-redirect row that names no row, names a row that isn't a `MayFetch` with path patterns, or extends a row another follow-redirect row already extends. `fetchGrantFor` folds it in, answering `redirects: RedirectsTo(site)` whole, and only where the follow-redirect row's own `where` covers the trajectory.
+- **`MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`** (Nick, 3 Dec), for one person's own box where they trust the agent with everything: any address, under no sign-in, following no redirect. Neither has a sign-in column, so neither can hand a sign-in to a site the agent names. They answer only after every row naming a site, so a named site's row keeps its own redirects. `couldEverFetch` counts the fetch one, for no sign-in.
+- **`TrajectoryMakeup.runningAnyProgram`**: a makeup whose `programsItMayRun` is `AnyProgram`, written as the word `"anyProgram"`.
+- **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` answer `(row, version, redirects)`, no longer the grant. An any-address row has no grant to give, and the row's name finds it (`rules.rowNamed(row)`).
+- **Breaking:** `TrajectoryMakeup.programsItMayRun` is a sealed `ProgramsItMayRun`: `ListedPrograms(names)` or `AnyProgram`. `allowsProgram` is unchanged, and `TrajectoryMakeup.of` still takes a list.
+- `RulesTableFormat.v3`. A table holding any of the three new kinds is written as `v3`, and `toJsonAs(v2)` answers null for it.
+- The design doc names is_airlock_api's `AirlockWithdrewCallSettingsChoice` as the airlock's record of a `WithdrawnToStartingModel`.
+
 ## 0.18.0
 
 - **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` answer `redirects`, is_web_request_vocabulary 0.2.0's `RedirectRule`, in place of `grantedPathPrefix`. The airlock hands it to the driver in the `GrantedRequest`. It is the grant's own limit carried whole, never one cut from the request's path (https://github.com/intersyntactic/flight_rules/issues/23):

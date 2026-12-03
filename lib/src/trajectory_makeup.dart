@@ -31,8 +31,28 @@ final class TrajectoryMakeup {
     required Iterable<ProgramName> programsItMayRun,
     required Iterable<ProgramName> programsItNeeds,
     required Iterable<OneActionTool> givenTools,
-  }) {
-    final mayRun = Set<ProgramName>.unmodifiable(programsItMayRun);
+  }) => _of(
+    programsNetwork,
+    ListedPrograms._(Set.unmodifiable(programsItMayRun)),
+    programsItNeeds,
+    givenTools,
+  );
+
+  /// A makeup that may run any program, for one person's own box where they
+  /// trust the agent with everything; null when two of [givenTools] share a
+  /// name.
+  static TrajectoryMakeup? runningAnyProgram({
+    required ProgramsNetwork programsNetwork,
+    required Iterable<ProgramName> programsItNeeds,
+    required Iterable<OneActionTool> givenTools,
+  }) => _of(programsNetwork, const AnyProgram(), programsItNeeds, givenTools);
+
+  static TrajectoryMakeup? _of(
+    ProgramsNetwork programsNetwork,
+    ProgramsItMayRun mayRun,
+    Iterable<ProgramName> programsItNeeds,
+    Iterable<OneActionTool> givenTools,
+  ) {
     final needs = Set<ProgramName>.unmodifiable(programsItNeeds);
     final (tools, toolsBreak) = _toolsByName(givenTools);
     return toolsBreak == null && _whyNot(mayRun, needs) == null
@@ -44,9 +64,9 @@ final class TrajectoryMakeup {
   /// relative to the makeup, and how; null when none does. It names no
   /// program, since a refusal never repeats what it read.
   static ({String part, String what})? _whyNot(
-    Set<ProgramName> mayRun,
+    ProgramsItMayRun mayRun,
     Set<ProgramName> needs,
-  ) => needs.difference(mayRun).isEmpty
+  ) => needs.every(mayRun.allows)
       ? null
       : (
           part: 'programsItNeeds',
@@ -89,7 +109,13 @@ final class TrajectoryMakeup {
       for (final (i, name) in json.list(key).indexed)
         decodeProgramName(name, '$field.$key[$i]'),
     ];
-    final mayRun = Set<ProgramName>.unmodifiable(programs('programsItMayRun'));
+    final ProgramsItMayRun mayRun = switch (json.raw('programsItMayRun')) {
+      final String word
+          when oneOf(_ProgramsWord.values, word, '$field.programsItMayRun') ==
+              _ProgramsWord.anyProgram =>
+        const AnyProgram(),
+      _ => ListedPrograms._(Set.unmodifiable(programs('programsItMayRun'))),
+    };
     final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
     if (_whyNot(mayRun, needs) case (:final part, :final what)?) {
       throw refused('$field.$part', what);
@@ -110,9 +136,9 @@ final class TrajectoryMakeup {
 
   final ProgramsNetwork programsNetwork;
 
-  /// The programs the trajectory may run, by name. A program the machine
-  /// lacks may still be here.
-  final Set<ProgramName> programsItMayRun;
+  /// The programs the trajectory may run: [ListedPrograms] by name, or
+  /// [AnyProgram].
+  final ProgramsItMayRun programsItMayRun;
 
   /// The programs the trajectory needs: a machine lacking one of them can't
   /// start it.
@@ -125,19 +151,69 @@ final class TrajectoryMakeup {
   final Map<ToolName, OneActionTool> givenTools;
 
   /// Whether the trajectory may run [program].
-  bool allowsProgram(ProgramName program) => programsItMayRun.contains(program);
+  bool allowsProgram(ProgramName program) => programsItMayRun.allows(program);
 
   JsonObject toJson() => JsonObject.of({
     'programsNetwork': programsNetwork.name,
-    'programsItMayRun': [
-      for (final program in programsItMayRun) encodeProgramName(program),
-    ],
+    'programsItMayRun': switch (programsItMayRun) {
+      ListedPrograms(:final names) => [
+        for (final program in names) encodeProgramName(program),
+      ],
+      AnyProgram() => _ProgramsWord.anyProgram.name,
+    },
     'programsItNeeds': [
       for (final program in programsItNeeds) encodeProgramName(program),
     ],
     'givenTools': [for (final tool in givenTools.values) tool.toJson()],
   });
 }
+
+/// The programs a trajectory may run: [ListedPrograms] or [AnyProgram].
+sealed class ProgramsItMayRun {
+  const ProgramsItMayRun();
+
+  /// Whether [program] is one of them.
+  bool allows(ProgramName program);
+}
+
+/// The programs [names] lists. A program the machine lacks may still be
+/// listed.
+final class ListedPrograms extends ProgramsItMayRun {
+  const ListedPrograms._(this.names);
+
+  final Set<ProgramName> names;
+
+  @override
+  bool allows(ProgramName program) => names.contains(program);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ListedPrograms &&
+      other.names.length == names.length &&
+      other.names.containsAll(names);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(names);
+}
+
+/// Any program at all: for one person's own box, where they trust the
+/// agent with everything. Written as the word `anyProgram`, which a reader
+/// that knows only lists refuses rather than reading as none.
+final class AnyProgram extends ProgramsItMayRun {
+  const AnyProgram();
+
+  @override
+  bool allows(ProgramName program) => true;
+
+  @override
+  bool operator ==(Object other) => other is AnyProgram;
+
+  @override
+  int get hashCode => (AnyProgram).hashCode;
+}
+
+/// The words `programsItMayRun` may be written as instead of a list.
+enum _ProgramsWord { anyProgram }
 
 /// Whether a trajectory's programs can reach a network themselves. Reading,
 /// writing and running a program carry nothing off the machine by

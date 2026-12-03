@@ -47,7 +47,9 @@ void main() {
       JsonObject.decode(jsonEncode(rules.toJson())),
     );
     expect(back.programsNetwork, ProgramsNetwork.noNetworkOfTheirOwn);
-    expect(back.programsItMayRun, {git, pandoc});
+    expect(back.programsItMayRun, rules.programsItMayRun);
+    expect(back.programsItMayRun, isA<ListedPrograms>());
+    expect([git, pandoc].every(back.allowsProgram), isTrue);
     expect(back.programsItNeeds, {git});
     expect(back.givenTools.keys, [
       ToolName.of('read_report'),
@@ -104,6 +106,59 @@ void main() {
     expect(makeup(mayRun: [git], needs: [git, pandoc]), isNull);
     // Allowing a program it doesn't need is fine.
     expect(makeup(mayRun: [git, pandoc]), isNotNull);
+  });
+
+  group('a makeup running any program', () {
+    final anything = TrajectoryMakeup.runningAnyProgram(
+      programsNetwork: ProgramsNetwork.sharesThisMachinesNetwork,
+      programsItNeeds: [git],
+      givenTools: [listFolder],
+    )!;
+
+    test('runs a program no list names, and may need any', () {
+      expect(anything.allowsProgram(ProgramName.parse('curl')!), isTrue);
+      expect(anything.programsItNeeds, {git});
+    });
+
+    test('is written as the word anyProgram, and reads back', () {
+      final json = anything.toJson();
+      expect(json.string('programsItMayRun'), 'anyProgram');
+      final back = TrajectoryMakeup.fromJson(
+        JsonObject.decode(jsonEncode(json)),
+      );
+      expect(back.programsItMayRun, const AnyProgram());
+      expect(jsonEncode(back.toJson()), jsonEncode(json));
+    });
+
+    test('is never read from another word', () {
+      final good = anything.toJson().asUncheckedMap();
+      for (final word in ['any', 'all', 'AnyProgram', '']) {
+        expect(
+          () => TrajectoryMakeup.fromJson(
+            JsonObject.decode(jsonEncode({...good, 'programsItMayRun': word})),
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('trajectoryMakeup.programsItMayRun'),
+            ),
+          ),
+          reason: word,
+        );
+      }
+    });
+
+    test('still has no two given tools of one name', () {
+      expect(
+        TrajectoryMakeup.runningAnyProgram(
+          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+          programsItNeeds: const [],
+          givenTools: [listFolder, listFolder],
+        ),
+        isNull,
+      );
+    });
   });
 
   test('a makeup is read strictly', () {

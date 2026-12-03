@@ -59,6 +59,32 @@ void main() {
     )!,
   );
 
+  /// The grant of the fetch row [granted] names in [rules], or null.
+  GrantToFetch? fetchGrantOf(
+    RulesVersion rules,
+    ({RuleName row, EntryId version, RedirectRule redirects})? granted,
+  ) {
+    if (granted == null) return null;
+    if (rules.rules.rowNamed(granted.row) case MayFetch(:final grant)) {
+      return grant;
+    }
+    return null;
+  }
+
+  /// The grant of the web-request row [granted] names in [rules], or null.
+  GrantToMakeWebRequests? webRequestGrantOf(
+    RulesVersion rules,
+    ({RuleName row, EntryId version, RedirectRule redirects})? granted,
+  ) {
+    if (granted == null) return null;
+    if (rules.rules.rowNamed(granted.row) case MayMakeWebRequests(
+      :final grant,
+    )) {
+      return grant;
+    }
+    return null;
+  }
+
   /// [version] read back from its JSON.
   RulesTable readBack(RulesVersion version) => RulesTable.fromJson(
     JsonObject.decode(jsonEncode(version.rules.toJson())),
@@ -111,16 +137,17 @@ void main() {
     webRequests: [toOwnReplies],
   );
 
-  GrantToFetch? fetch(Origin site, String raw, SignIn? signIn) => rules
-      .fetchGrantFor(
-        site,
-        path(raw),
-        signIn,
-        leasedNow: const {},
-        pooled: const {},
-        at: null,
-      )
-      ?.grant;
+  GrantToFetch? fetch(Origin site, String raw, SignIn? signIn) => fetchGrantOf(
+    rules,
+    rules.fetchGrantFor(
+      site,
+      path(raw),
+      signIn,
+      leasedNow: const {},
+      pooled: const {},
+      at: null,
+    ),
+  );
 
   test('the grant rows read back as they were written', () {
     final back = readBack(rules);
@@ -233,20 +260,21 @@ void main() {
       String raw, {
       required AddressPrefix? replyEndpoint,
       SignIn? signIn,
-    }) => rules
-        .webRequestsGrantFor(
-          site,
-          path(raw),
-          signIn ?? bot,
-          leasedNow: const {},
-          pooled: const {},
-          replyEndpoint: switch (replyEndpoint) {
-            final prefix? => RepliesUnderWebAddress(prefix),
-            null => null,
-          },
-          at: null,
-        )
-        ?.grant;
+    }) => webRequestGrantOf(
+      rules,
+      rules.webRequestsGrantFor(
+        site,
+        path(raw),
+        signIn ?? bot,
+        leasedNow: const {},
+        pooled: const {},
+        replyEndpoint: switch (replyEndpoint) {
+          final prefix? => RepliesUnderWebAddress(prefix),
+          null => null,
+        },
+        at: null,
+      ),
+    );
 
     test('reaches under that endpoint, in either spelling', () {
       expect(
@@ -564,17 +592,18 @@ void main() {
       SignIn? signIn, {
       required Map<BotPool, SignIn> leasedNow,
       required Set<SignIn> pooled,
-    }) => rules
-        .webRequestsGrantFor(
-          site,
-          path('/v3/conversations/x/activities'),
-          signIn,
-          leasedNow: leasedNow,
-          pooled: pooled,
-          replyEndpoint: null,
-          at: null,
-        )
-        ?.grant;
+    }) => webRequestGrantOf(
+      rules,
+      rules.webRequestsGrantFor(
+        site,
+        path('/v3/conversations/x/activities'),
+        signIn,
+        leasedNow: leasedNow,
+        pooled: pooled,
+        replyEndpoint: null,
+        at: null,
+      ),
+    );
 
     test('matches the bot leased from that pool, and only it', () {
       expect(
@@ -818,13 +847,9 @@ void main() {
           ),
         ],
       );
-      ({
-        RuleName row,
-        EntryId version,
-        GrantToMakeWebRequests grant,
-        RedirectRule redirects,
-      })?
-      requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
+      ({RuleName row, EntryId version, RedirectRule redirects})? requestUnder(
+        ReplyEndpoint endpoint,
+      ) => ownReply.webRequestsGrantFor(
         teams,
         path('/amer/v3/conversations/19%3Aabc/activities'),
         bot,
@@ -951,7 +976,7 @@ void main() {
         at: null,
       );
       if (granted == null) return null;
-      expect(granted.grant, folderGrant);
+      expect(fetchGrantOf(rules, granted), folderGrant);
       return granted.redirects;
     }
 
