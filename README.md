@@ -5,7 +5,7 @@ A trajectory's flight rules, in two parts:
 - the **rules table**, which is live: what may leave this machine, to where,
   as whom, and which call settings each person may choose. The airlock
   decides every action against the newest version, so a grant taken away
-  reaches threads already open.
+  reaches trajectories already open.
 - the **makeup** a trajectory is fixed with when it is admitted: whether its
   programs have a network, the programs it may run and needs, and the tools
   it is given.
@@ -50,12 +50,13 @@ be written:
   one's list is covered by no row, not even `Anyone`. In the file a person
   is always an object, `{"person": "hart"}`, so a person named `anyone`
   can't collide with the keyword.
-- **where**: `Anywhere`, `InMission(address)` for every thread of a channel,
-  or `InThread(address)` for one thread. A trajectory's place is a
+- **where**: `Anywhere`, `InMission(address)` for every trajectory in a
+  mission, or `AtTrajectoryAddress(address)` for one trajectory, written
+  `{"atTrajectoryAddress": address}`. A trajectory's place is a
   `TrajectoryAddress`, its address and the one it sits inside, and
   `InMission` groups them with is_conversation_vocabulary's
   `missionAddress`, so the docking station and the rules agree which
-  mission a thread is in.
+  mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
   `MayReplyThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
@@ -91,7 +92,7 @@ it and the version, so the logbook can say why something was allowed:
   `couldEverFetch`, as below, each taking the trajectory's `at`.
 
 Whether a refusal is a withdrawal is the same lookup against an older
-version: if the version the thread's last allowed request relied on would
+version: if the version the trajectory's last allowed request relied on would
 have let this one through, the grant was withdrawn.
 
 `RulesTable.fromJson` is strict, and reads the wire form shown in the
@@ -105,11 +106,11 @@ under `people.`.
 newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
     researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
-    at: thread);
+    at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
 newest.webRequestsGrantFor(teams, replyPath, researcher1,
     leasedNow: {teamsAgents: researcher1}, pooled: pooled,
-    replyEndpoint: startEntry.replyEndpoint, at: thread);
+    replyEndpoint: startEntry.replyEndpoint, at: trajectoryAddress);
     // the reply grant's row, while replyPath is under that endpoint
 ```
 
@@ -183,8 +184,8 @@ as a bot leased to another.
   `replyThroughDriver`, and `v3` adds `followRedirect`,
   `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`. A reader refuses
   a kind its table's format doesn't hold.
-- `ToOwnReplyEndpoint`: one row covers every thread its `where` covers,
-  while each thread's conversation is its own, so a grant to reply names
+- `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
+  while each trajectory's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's
   start entry. The endpoint comes from an inbound event, so the grant names
   the origins it may be on, and never none. The endpoint is

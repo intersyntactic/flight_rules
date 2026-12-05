@@ -104,12 +104,12 @@ enum _WhoWord { anyone }
 enum _WhoCase { person }
 
 /// Which conversations a row covers: [Anywhere], [InMission] for every
-/// thread of a channel, or [InThread] for one thread.
+/// trajectory in a mission, or [AtTrajectoryAddress] for one trajectory.
 sealed class Where {
   const Where();
 
   /// [raw] as a rules file writes it: the bare word `anywhere`,
-  /// `{inMission: address}` or `{inThread: address}`.
+  /// `{inMission: address}` or `{atTrajectoryAddress: address}`.
   static Where fromJson(Object? raw, String field) => switch (raw) {
     final String word => switch (oneOf(_WhereWord.values, word, field)) {
       _WhereWord.anywhere => const Anywhere(),
@@ -118,8 +118,8 @@ sealed class Where {
       (_WhereCase.inMission, final value) => InMission(
         _address(value, '$field.${_WhereCase.inMission.name}'),
       ),
-      (_WhereCase.inThread, final value) => InThread(
-        _address(value, '$field.${_WhereCase.inThread.name}'),
+      (_WhereCase.atTrajectoryAddress, final value) => AtTrajectoryAddress(
+        _address(value, '$field.${_WhereCase.atTrajectoryAddress.name}'),
       ),
     },
   };
@@ -148,9 +148,9 @@ final class Anywhere extends Where {
   Object toJson() => _WhereWord.anywhere.name;
 }
 
-/// Every thread of the mission at [mission], as [missionAddress] groups
+/// Every trajectory in the mission at [mission], as [missionAddress] groups
 /// them, so the docking station and the rules can't disagree about which
-/// mission a thread is in.
+/// mission a trajectory is in.
 final class InMission extends Where {
   const InMission(this.mission);
 
@@ -176,29 +176,31 @@ final class InMission extends Where {
   Object toJson() => {_WhereCase.inMission.name: mission.value};
 }
 
-/// The one thread at [thread]. A thread's address exists only once someone
-/// has posted in it, so this row is written after its trajectory starts.
-final class InThread extends Where {
-  const InThread(this.thread);
+/// The one trajectory whose own address is [address], such as a Slack or
+/// Teams thread, or a WhatsApp chat. Some addresses exist only once someone
+/// has posted, so this row may be written after its trajectory starts.
+final class AtTrajectoryAddress extends Where {
+  const AtTrajectoryAddress(this.address);
 
-  final AddressInExternalSystem thread;
-
-  @override
-  bool covers(TrajectoryAddress? at) => at?.address == thread;
+  final AddressInExternalSystem address;
 
   @override
-  bool operator ==(Object other) => other is InThread && other.thread == thread;
+  bool covers(TrajectoryAddress? at) => at?.address == address;
 
   @override
-  int get hashCode => thread.hashCode;
+  bool operator ==(Object other) =>
+      other is AtTrajectoryAddress && other.address == address;
 
   @override
-  Object toJson() => {_WhereCase.inThread.name: thread.value};
+  int get hashCode => address.hashCode;
+
+  @override
+  Object toJson() => {_WhereCase.atTrajectoryAddress.name: address.value};
 }
 
 enum _WhereWord { anywhere }
 
-enum _WhereCase { inMission, inThread }
+enum _WhereCase { inMission, atTrajectoryAddress }
 
 /// Which models a call-settings row lets a person choose: [AnyModel], or
 /// [OneOfModels].
@@ -1460,7 +1462,7 @@ final class RulesVersion {
   /// [CrossingNeedsFirst], which names what the airlock could ask for. Rows
   /// only add, so a crossing goes when any covering row's need is met.
   /// [mission] is the target's mission address, as [missionAddress] gives
-  /// it, never one of its threads.
+  /// it, never the address of one trajectory in it.
   ///
   /// [okayedBy] is every account that okayed this exact text in the sending
   /// conversation, and [text] says whether a Projection drew it up. A row

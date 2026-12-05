@@ -293,7 +293,7 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
 
 /// Requests go under the reply endpoint of the event that started the
 /// trajectory, when that endpoint is on one of [onOneOf]. One row covers
-/// every thread its `where` covers, while each thread's conversation is its
+/// every trajectory its `where` covers, while each trajectory's conversation is its
 /// own, so a grant can't name the conversation. The
 /// endpoint comes from the inbound event, so the rules name the origins it
 /// may be on, never leaving them open.
@@ -404,7 +404,7 @@ final class GoesAsSignIn extends GoesAs {
 
 /// Requests go as the sign-in of the bot this trajectory leases from [pool],
 /// whichever bot that is when the request is decided. A row is written
-/// before any bot is leased, and covers every thread its `where` covers,
+/// before any bot is leased, and covers every trajectory its `where` covers,
 /// so a grant can't name the bot; granting every bot in the pool would let one trajectory
 /// post as another's. With no lease from [pool], the grant matches nothing.
 final class GoesAsBotLeasedFrom extends GoesAs {

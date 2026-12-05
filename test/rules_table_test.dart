@@ -37,7 +37,7 @@ void main() {
     person('lee'): {leeSlack},
   });
 
-  TrajectoryAddress inThread(
+  TrajectoryAddress trajectoryAt(
     AddressInExternalSystem thread,
     AddressInExternalSystem? channel,
   ) => (address: thread, containingAddress: channel);
@@ -122,19 +122,25 @@ void main() {
   group('where', () {
     test('a mission covers each of its threads, through missionAddress', () {
       final row = InMission(finance);
-      expect(row.covers(inThread(financeThread, finance)), isTrue);
-      expect(row.covers(inThread(financeThread, legal)), isFalse);
+      expect(row.covers(trajectoryAt(financeThread, finance)), isTrue);
+      expect(row.covers(trajectoryAt(financeThread, legal)), isFalse);
       expect(row.covers(null), isFalse);
     });
 
     test('a mission is its own address for a chat with no threads', () {
-      expect(InMission(finance).covers(inThread(finance, null)), isTrue);
+      expect(InMission(finance).covers(trajectoryAt(finance, null)), isTrue);
     });
 
-    test('a thread row covers that thread only', () {
-      final row = InThread(financeThread);
-      expect(row.covers(inThread(financeThread, finance)), isTrue);
-      expect(row.covers(inThread(finance, null)), isFalse);
+    test('a trajectory-address row covers that trajectory only', () {
+      final row = AtTrajectoryAddress(financeThread);
+      expect(row.covers(trajectoryAt(financeThread, finance)), isTrue);
+      expect(row.covers(trajectoryAt(finance, null)), isFalse);
+    });
+
+    test('a trajectory-address row is written atTrajectoryAddress', () {
+      final row = AtTrajectoryAddress(financeThread);
+      expect(row.toJson(), {'atTrajectoryAddress': financeThread.value});
+      expect(Where.fromJson(row.toJson(), 'where'), row);
     });
 
     test('anywhere covers a trajectory with no conversation too', () {
@@ -398,7 +404,7 @@ void main() {
     );
     final opusUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: opus);
     final sonnetUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: sonnet);
-    final inFinance = inThread(financeThread, finance);
+    final inFinance = trajectoryAt(financeThread, finance);
 
     test('finds the first row covering the person, under any account', () {
       for (final account in [hartSlack, hartTeams]) {
@@ -434,7 +440,7 @@ void main() {
         ),
       );
       expect(
-        leeOpus(inThread(legal, null)),
+        leeOpus(trajectoryAt(legal, null)),
         isA<NoRowCoversChoice>()
             .having((c) => c.person, 'person', person('lee'))
             .having((c) => c.version, 'version', entry(1)),
@@ -557,7 +563,7 @@ void main() {
   group('sign-ins calls could go as', () {
     final research = signIn('research-team');
     final legalTeam = signIn('legal-team');
-    final inFinance = inThread(financeThread, finance);
+    final inFinance = trajectoryAt(financeThread, finance);
     final rules = RulesVersion(
       entry(1),
       table([
@@ -568,7 +574,7 @@ void main() {
 
     test("are the starting model's and each covering row's", () {
       expect(rules.signInsCallsCouldGoAs(inFinance), {claudeTeam, research});
-      expect(rules.signInsCallsCouldGoAs(inThread(legal, null)), {
+      expect(rules.signInsCallsCouldGoAs(trajectoryAt(legal, null)), {
         claudeTeam,
         research,
         legalTeam,
@@ -604,7 +610,7 @@ void main() {
   group('a crossing to another mission', () {
     final ops = address('teams:19:ops@thread.v2');
     final legalThread = address('teams:19:legal@thread.v2;messageid=3');
-    final fromLegal = inThread(legalThread, legal);
+    final fromLegal = trajectoryAt(legalThread, legal);
     final mayaSlack = actor('slack:T01/U7');
     final strangerSlack = actor('slack:T01/U0');
     final threePeople = PersonAccounts.of({
@@ -705,7 +711,11 @@ void main() {
       expect(judge(rules, author: leeSlack), noRowFor('lee'));
       expect(judge(rules, author: hartTeams, mission: ops), noRowFor('hart'));
       expect(
-        judge(rules, author: hartTeams, at: inThread(financeThread, finance)),
+        judge(
+          rules,
+          author: hartTeams,
+          at: trajectoryAt(financeThread, finance),
+        ),
         noRowFor('hart'),
       );
       expect(
@@ -873,7 +883,7 @@ void main() {
         null,
         leasedNow: const {},
         pooled: const {},
-        at: inThread(financeThread, finance),
+        at: trajectoryAt(financeThread, finance),
       );
       expect(grant?.row, row('finance-reads-ledger'));
       expect(grant?.version, entry(3));
@@ -887,7 +897,7 @@ void main() {
           null,
           leasedNow: const {},
           pooled: const {},
-          at: inThread(legal, null),
+          at: trajectoryAt(legal, null),
         ),
         isNull,
       );
@@ -897,7 +907,7 @@ void main() {
           path,
           null,
           pooled: const {},
-          at: inThread(legal, null),
+          at: trajectoryAt(legal, null),
         ),
         isFalse,
       );
