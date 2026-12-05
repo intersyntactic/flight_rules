@@ -10,7 +10,7 @@ import 'read_strictly.dart';
 /// programs have a network, the programs it may run and needs, and the
 /// tools it is given. What may leave the machine is not here: that is the
 /// live rules table's, decided at every action, so a grant taken away
-/// reaches threads already open.
+/// reaches trajectories already open.
 ///
 /// Every program in [programsItNeeds] is one in [programsItMayRun], so a
 /// trajectory never needs a program it could not run; and no two of

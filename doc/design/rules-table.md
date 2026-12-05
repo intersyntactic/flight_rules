@@ -5,7 +5,7 @@ types, the people list, `callSettingsGrantFor`, and the fetch and
 web-request lookups naming their row and version, and the crossing lookup
 `crossingUnderRules`. The `commander` field is not
 built yet: it changes the file format. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
-Nov). Fetch and web-request grants are live rows too, since threads stay
+Nov). Fetch and web-request grants are live rows too, since trajectories stay
 open for days to weeks (Nick, 28 Nov).
 
 ## What Nick asked for (27 Nov 2026)
@@ -77,7 +77,7 @@ The commander is an agent, not a person, so it never appears in `who`. A
 crossing row's `who` names the people whose words may be sent, and its
 `OkayFrom` names the people who must okay them. Who may change the
 commander is whoever edits the rules file, and since rules are live, the
-change reaches open threads at their next crossing.
+change reaches open trajectories at their next crossing.
 
 The airlock's decision on a crossing records the commander that sent it,
 as its `ActorId` (an `agent:` id), beside the row's name and the
@@ -87,15 +87,17 @@ change between rules versions, so the record names the agent itself, not
 
 ### where
 
-A mission is a channel (or a chat with no threads), and each thread in it is
-one trajectory, as the docking station's README puts it.
+A mission is a channel, or a chat with no threads, and each conversation in
+it with its own address (a Slack or Teams thread, or the chat itself) is one
+trajectory, as the docking station's README puts it.
 
 - `Anywhere`
-- `InMission(AddressInExternalSystem)`: any thread of that channel.
-- `InThread(AddressInExternalSystem)`: one thread. A thread's address
-  exists only once someone has posted in it, so this row is always written
-  after its trajectory is admitted. Live rules are what make it reach the
-  thread: the airlock reads the newest rules at every action.
+- `InMission(AddressInExternalSystem)`: every trajectory in that mission.
+- `AtTrajectoryAddress(AddressInExternalSystem)`, written
+  `{"atTrajectoryAddress": address}`: the one trajectory at that address.
+  Some addresses exist only once someone has posted, so this row may be
+  written after its trajectory is admitted. Live rules are what make it
+  reach the trajectory: the airlock reads the newest rules at every action.
 
 The docking station's rules file is already a table with only this column:
 `default` is an `Anywhere` row, and `byMissionAddress` holds `InMission`
@@ -116,18 +118,18 @@ the row was copied to.
 
 Today the docking station reads the rules file once, at service start, and
 copies the rules into each trajectory's admission, so a change, including a
-grant taken away, reaches only threads started after a restart. That was
+grant taken away, reaches only trajectories started after a restart. That was
 the alternative, called frozen. It was turned down because a permission
-taken away has to reach the threads already open.
+taken away has to reach the trajectories already open.
 
 Instead, the rules file is written to the logbook as a versioned entry, and
 the airlock decides each action against the newest version. It matches
 `where` itself, with `missionAddress` from is_conversation_vocabulary
-0.2.1, which the docking station calls too: a thread's mission is its
+0.2.1, which the docking station calls too: a trajectory's mission is its
 `containingAddress`, or its own address for a chat with no threads, the
 rule the docking station's `AddressesLetIn` keeps today. One function, so
-the two can't disagree about which mission a thread is in. A change
-reaches every open thread at its next action. The record names the version
+the two can't disagree about which mission a trajectory is in. A change
+reaches every open trajectory at its next action. The record names the version
 and the row.
 
 "Newest" means the newest rules entry **before the action's proposal in
@@ -169,7 +171,7 @@ match over the rows, not a logbook read.
   on the default and says why.
 - **Readers accept the previous rules format too** (airlock-api's task 126,
   in this batch on Nick's ruling of 28 Nov), since under live rules the
-  file changes while threads run.
+  file changes while trajectories run.
 - **A new version is written by an operator command**, not by watching the
   file: a one-shot command (beside `close_trajectory`) reads the file,
   reads it back strictly, and writes it as the next version. It refuses to
@@ -261,8 +263,8 @@ Each kind of row is its own class, named for what it grants:
 
 - `NeedsNothingFirst`
 - `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
-  okays that exact text going out. This is loop-launcher's "decided like a
-  declassification", so it is always someone other than the author: the
+  okays that exact text going out. This is trajectory_runner's "decided like
+  a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
 - `NeedsProjection`: the text is drawn up by a Projection, not relayed.
@@ -423,7 +425,7 @@ What stays fixed at admission is `TrajectoryMakeup`: `programsNetwork`,
 `FlightRules`, whose name meant "what may leave this machine", which is now
 the table's. It no longer checks that each given tool's fetch is one some
 grant could let out, since the grants change under it. Admission doesn't
-check it either: refusing a new thread a tool that open threads keep would
+check it either: refusing a new trajectory a tool that open trajectories keep would
 treat one withdrawn grant two ways, against "a tool stays given, and its
 requests are refused", and would make admission depend on a rules version.
 Instead the operator command refuses to write a version under which a
@@ -450,7 +452,7 @@ All of these are breaking, so they should ship as one batch, in one window.
 
 ## Fetch and web-request rows
 
-Nick, 28 Nov: threads stay open for days to weeks. A grant fixed at
+Nick, 28 Nov: trajectories stay open for days to weeks. A grant fixed at
 admission would then outlive its being taken away by that long, and web
 requests are the channel words most easily leave by. So these grants are
 live, and they are rows.
@@ -470,9 +472,9 @@ second function to match it.
   `webRequestsGrantFor` return the row's `RuleName` and the rules version
   rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
-- **`ToOwnReplyEndpoint` stays relative to the thread.** It names wherever
+- **`ToOwnReplyEndpoint` stays relative to the trajectory.** It names wherever
   replies to the event that started the trajectory go, so one row covers
-  every thread its `where` covers, each reaching its own endpoint.
+  every trajectory its `where` covers, each reaching its own endpoint.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and
   will keep calling it), and the person learns why a tool that worked
@@ -482,7 +484,7 @@ second function to match it.
   If a row there covers it, the refusal is `GrantWithdrawn`, naming that
   row and that Allow's entry, so the logbook itself proves it used to work.
   No row to key on survives the withdrawal, which is why the check goes by
-  kind, and why the last Allow is enough: it's the rules the thread last
+  kind, and why the last Allow is enough: it's the rules the trajectory last
   worked under. Every trajectory shares the rules versions, so the airlock
   holds each parsed version once, by its `EntryId`. Per trajectory and kind
   it remembers only two ids: the last Allow's entry, and the rules entry
@@ -495,8 +497,8 @@ second function to match it.
 
 What this costs:
 
-- **A thread can gain reach while it runs.** A row added today reaches
-  every open thread its `where` covers. Rows only add, so this follows from
+- **A trajectory can gain reach while it runs.** A row added today reaches
+  every open trajectory its `where` covers. Rows only add, so this follows from
   live rules, as it does for call settings, but it's new for fetches.
 - **A mission can no longer reach less than the default.** Today
   `byMissionAddress` replaces a mission's rules whole, so a mission can
@@ -506,7 +508,7 @@ What this costs:
   someone writes its row. That fails closed, which suits fetches, but it's
   more to write. The live file has no per-mission overrides at all (infra,
   28 Nov), so converting it needs only the default's rows.
-- **Admission no longer lists everything a thread could reach.** "What could
-  this thread reach at time T?" is answered instead by the rows whose
+- **Admission no longer lists everything a trajectory could reach.** "What could
+  this trajectory reach at time T?" is answered instead by the rows whose
   `where` covers it in the rules version that was newest at T. That's one
   logbook read, not a field on the admission.

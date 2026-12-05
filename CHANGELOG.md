@@ -1,3 +1,9 @@
+## 0.21.0
+
+- **Breaking:** `InThread` is now `AtTrajectoryAddress`, and its field `thread` is now `address`. "Thread" is a Slack and Teams word, and a WhatsApp chat has no threads. The row covers the one trajectory whose own address it names.
+- **Breaking:** in every rules-file format it is written `{"atTrajectoryAddress": address}`. A reader on 0.20.0 or older refuses that key, and this version refuses `inThread`.
+- The README and the design doc say "trajectory" where they said "thread".
+
 ## 0.20.0
 
 Rules-file format `v3`, and a makeup word. A reader on 0.19.0 or older refuses a `v3` table and a makeup naming `anyProgram`, rather than misreading either.
