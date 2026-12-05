@@ -855,7 +855,8 @@ final class MayFollowRedirect extends Rule {
 }
 
 /// A trajectory may fetch from any address, under no sign-in, following no
-/// redirect: for one person's own box, where they trust the agent with
+/// redirect of its own (only those of [MayFollowRedirect] rows covering the
+/// trajectory): for one person's own box, where they trust the agent with
 /// everything. The row has no sign-in column, so it can never hand a
 /// sign-in to a site the agent names; a fetch as someone still needs a
 /// [MayFetch] row for its site.
@@ -878,7 +879,8 @@ final class MayFetchFromAnyAddress extends Rule {
 }
 
 /// A trajectory's tools may make web requests to any address, under no
-/// sign-in, following no redirect, as [MayFetchFromAnyAddress] fetches.
+/// sign-in, following no redirect at all: [MayFollowRedirect] rows reach
+/// fetches only.
 final class MayMakeWebRequestsToAnyAddress extends Rule {
   const MayMakeWebRequestsToAnyAddress({
     required RuleName name,
@@ -1199,7 +1201,7 @@ final class RulesVersion {
         if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
           if (grant.from.redirectsFor(site, path) case final redirects?) {
-            return _withMissionRedirects(rule.name, redirects, at);
+            return _withMissionRedirects(rule.name, redirects, site, at);
           }
         }
       }
@@ -1210,6 +1212,7 @@ final class RulesVersion {
           return _withMissionRedirects(
             rule.name,
             const FollowsNoRedirect(),
+            site,
             at,
           );
         }
@@ -1218,24 +1221,33 @@ final class RulesVersion {
     return null;
   }
 
-  /// [row]'s grant answer, its [own] redirects replaced, when they follow
-  /// none, by one redirect to the sites of every [MayFollowRedirect] row
-  /// covering [at].
+  /// [row]'s grant answer for a fetch from [site], its [own] redirects
+  /// replaced, when they follow none, by one redirect to the sites of every
+  /// [MayFollowRedirect] row covering [at] other than [site] itself. A
+  /// redirect may never be sent on to the fetch's own site unsigned, so a
+  /// row listing only that site gives the fetch nothing and isn't named.
   ({
     RuleName row,
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
   })
-  _withMissionRedirects(RuleName row, RedirectRule own, TrajectoryAddress? at) {
+  _withMissionRedirects(
+    RuleName row,
+    RedirectRule own,
+    Origin site,
+    TrajectoryAddress? at,
+  ) {
     final redirectRows = <RuleName>{};
     final sites = <Origin>{};
     if (own is FollowsNoRedirect) {
       for (final rule in rules.rules) {
         if (rule case MayFollowRedirect(:final where, :final to)
             when where.covers(at)) {
+          final others = to.sites.where((other) => other != site);
+          if (others.isEmpty) continue;
           redirectRows.add(rule.name);
-          sites.addAll(to.sites);
+          sites.addAll(others);
         }
       }
     }

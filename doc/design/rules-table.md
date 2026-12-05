@@ -246,7 +246,9 @@ Each kind of row is its own class, named for what it grants:
   the rows that gave them, so the airlock copies the redirect rule whole
   and records why.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
-  3 Dec): any address, under no sign-in, following no redirect. The stack
+  3 Dec): any address, under no sign-in, following no redirect of their
+  own (a fetch still follows the mission's `MayFollowRedirect` sites; a web
+  request follows none). The stack
   stays secure and multi-user by default, and also has to serve one person
   on their own box who trusts the agent with everything. Every other
   column already had a wildcard. These rows have no sign-in column, so

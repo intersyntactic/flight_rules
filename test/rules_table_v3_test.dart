@@ -165,6 +165,51 @@ void main() {
       expect(granted?.redirectRows, {row('to-team-site')});
     });
 
+    group("never sends a fetch on to the fetch's own site", () {
+      final anything = MayFetchFromAnyAddress(
+        name: row('fetch-anything'),
+        where: const Anywhere(),
+      );
+      final teamSitePages = MayFetch(
+        name: row('reads-team-site'),
+        where: const Anywhere(),
+        grant: GrantToFetch(
+          FromPathsMatching.of(teamSite, [
+            PathPattern.parse('/sites/finance/{name}')!,
+          ])!,
+          GoesAsSignIn(bot),
+        ),
+      );
+
+      test('so a row listing only that site gives it nothing', () {
+        final granted = fetch(
+          versionOf([
+            teamSitePages,
+            redirect('to-team-site', [teamSite]),
+          ]),
+          site: teamSite,
+          at: path('/sites/finance/budget'),
+          signIn: bot,
+        );
+        expect(granted?.row, row('reads-team-site'));
+        expect(granted?.redirects, const FollowsNoRedirect());
+        expect(granted?.redirectRows, isEmpty);
+      });
+
+      test("so a row's other sites still apply", () {
+        final granted = fetch(
+          versionOf([
+            anything,
+            redirect('to-sites', [teamSite, oneDrive]),
+          ]),
+          site: teamSite,
+          at: path('/today'),
+        );
+        expect(granted?.redirects, RedirectsTo.of([oneDrive]));
+        expect(granted?.redirectRows, {row('to-sites')});
+      });
+    });
+
     test(
       'adds its sites to those of every other row covering the trajectory',
       () {

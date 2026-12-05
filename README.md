@@ -155,8 +155,9 @@ as a bot leased to another.
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
   it refused, so a bare `/children` never matches. A read it grants follows
-  no redirect: a pattern bounds exactly the paths it spells, and no prefix
-  cut from one bounds a redirect as tightly.
+  no redirect of its own: a pattern bounds exactly the paths it spells, and
+  no prefix cut from one bounds a redirect as tightly. Only the sites of a
+  `MayFollowRedirect` row can send it on.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no sign-in:
@@ -166,9 +167,14 @@ as a bot leased to another.
   one site, each on https. Every such row covering a trajectory adds its
   sites, so no row is chosen over another, and with none a trajectory's
   pattern grants follow no redirect. A grant that follows redirects of its
-  own, such as a prefix grant, keeps them.
+  own, such as a prefix grant, keeps them; which grant a fetch is under is
+  the first fetch row that covers it, as before. A fetch is never sent on
+  to its own site, so a row listing only that site gives it nothing. The
+  sites apply to fetches only, never to web requests.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
-  address, under no sign-in, following no redirect, for one person's own
+  address, under no sign-in, following no redirect of their own (a fetch
+  may still follow a `MayFollowRedirect` row's sites; a web request never
+  does), for one person's own
   box where they trust the agent with everything. They have no sign-in
   column, so a request as someone still needs a row for its site, and a
   row for that site answers before the any-address row does. A rules
@@ -235,5 +241,5 @@ person's own box where they trust the agent with everything. Otherwise
 "programsItMayRun": […] or "anyProgram", "programsItNeeds": […],
 "givenTools": […]}`; every key is required, an unknown one is refused, a
 word other than `anyProgram` is refused, and a tool `OneActionTool.parse`
-refuses makes the makeup unreadable. A reader before 0.19.0 refuses
+refuses makes the makeup unreadable. A reader on 0.19.0 or older refuses
 `anyProgram` rather than reading it as no programs.
