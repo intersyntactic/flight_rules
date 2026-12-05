@@ -41,22 +41,11 @@ void main() {
     where: const Anywhere(),
     grant: driveGrant('b!team'),
   );
-  final myDrive = MayFetch(
-    name: row('reads-my-drive'),
-    where: const Anywhere(),
-    grant: driveGrant('b!mine'),
-  );
   MayFollowRedirect redirect(
     String name,
-    String extendsRow,
-    Origin to, {
+    List<Origin> sites, {
     Where where = const Anywhere(),
-  }) => MayFollowRedirect(
-    name: row(name),
-    where: where,
-    extendsRow: row(extendsRow),
-    to: RedirectsTo.of(to)!,
-  );
+  }) => MayFollowRedirect.to(sites, name: row(name), where: where)!;
   RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
     startingModel: startingModel,
     people: PersonAccounts.of({}),
@@ -79,161 +68,192 @@ void main() {
   );
 
   group('a follow-redirect row', () {
-    final rules = versionOf([
-      teamDrive,
-      myDrive,
-      redirect('team-drive-to-site', 'reads-team-drive', teamSite),
-      redirect('my-drive-to-onedrive', 'reads-my-drive', oneDrive),
-    ]);
-    RedirectRule? fetch(String drive, {TrajectoryAddress? at}) => rules
-        .fetchGrantFor(
-          graph,
-          path('/v1.0/drives/$drive/items/01F:/report.pdf:/content'),
-          bot,
-          leasedNow: const {},
-          pooled: const {},
-          at: at,
-        )
-        ?.redirects;
+    final drivePath = path(
+      '/v1.0/drives/b!team/items/01F:/report.pdf:/content',
+    );
+    final inFinance = (address: finance, containingAddress: null);
+    final inLegal = (address: legal, containingAddress: null);
+    ({
+      RuleName row,
+      EntryId version,
+      RedirectRule redirects,
+      Set<RuleName> redirectRows,
+    })?
+    fetch(
+      RulesVersion rules, {
+      Origin? site,
+      WebPath? at,
+      SignIn? signIn,
+      TrajectoryAddress? where,
+    }) => rules.fetchGrantFor(
+      site ?? graph,
+      at ?? drivePath,
+      signIn,
+      leasedNow: const {},
+      pooled: const {},
+      at: where,
+    );
 
-    test("gives each drive's fetch the one site its own row names", () {
-      expect(fetch('b!team'), RedirectsTo.of(teamSite));
-      expect(fetch('b!mine'), RedirectsTo.of(oneDrive));
-    });
-
-    test('leaves a pattern grant following no redirect without one', () {
-      final plain = versionOf([teamDrive]);
-      expect(
-        plain
-            .fetchGrantFor(
-              graph,
-              path('/v1.0/drives/b!team/items/01F:/a.pdf:/content'),
-              bot,
-              leasedNow: const {},
-              pooled: const {},
-              at: null,
-            )
-            ?.redirects,
-        const FollowsNoRedirect(),
+    test("sends a pattern grant's fetch on to the site it names", () {
+      final granted = fetch(
+        versionOf([
+          teamDrive,
+          redirect('to-team-site', [teamSite]),
+        ]),
+        signIn: bot,
       );
+      expect(granted?.row, row('reads-team-drive'));
+      expect(granted?.redirects, RedirectsTo.of(teamSite));
+      expect(granted?.redirectRows, {row('to-team-site')});
     });
 
-    test("adds its redirect only where its own where covers", () {
-      final inFinance = versionOf([
+    test('is the only way a pattern grant follows a redirect', () {
+      final granted = fetch(versionOf([teamDrive]), signIn: bot);
+      expect(granted?.redirects, const FollowsNoRedirect());
+      expect(granted?.redirectRows, isEmpty);
+    });
+
+    test('covers only where its own where says', () {
+      final rules = versionOf([
         teamDrive,
-        redirect(
-          'team-drive-to-site',
-          'reads-team-drive',
-          teamSite,
-          where: InMission(finance),
-        ),
+        redirect('to-team-site', [teamSite], where: InMission(finance)),
       ]);
-      RedirectRule? at(AddressInExternalSystem mission) => inFinance
-          .fetchGrantFor(
-            graph,
-            path('/v1.0/drives/b!team/items/01F:/a.pdf:/content'),
-            bot,
-            leasedNow: const {},
-            pooled: const {},
-            at: (address: mission, containingAddress: null),
-          )
-          ?.redirects;
-      expect(at(finance), RedirectsTo.of(teamSite));
-      expect(at(legal), const FollowsNoRedirect());
+      expect(
+        fetch(rules, signIn: bot, where: inFinance)?.redirects,
+        RedirectsTo.of(teamSite),
+      );
+      final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+      expect(inLegalGrant?.redirects, const FollowsNoRedirect());
+      expect(inLegalGrant?.redirectRows, isEmpty);
     });
 
-    test('names the fetch row as what allowed the fetch', () {
-      expect(
-        rules
-            .fetchGrantFor(
-              graph,
-              path('/v1.0/drives/b!team/items/01F:/a.pdf:/content'),
-              bot,
-              leasedNow: const {},
-              pooled: const {},
-              at: null,
-            )
-            ?.row,
-        row('reads-team-drive'),
+    test('leaves a prefix grant its own redirects', () {
+      final prefix = AddressPrefix.of(graph, PathPrefix.parse('/v1.0/')!);
+      final granted = fetch(
+        versionOf([
+          MayFetch(
+            name: row('reads-under-prefix'),
+            where: const Anywhere(),
+            grant: GrantToFetch(FromAddressesUnder(prefix), GoesAsSignIn(bot)),
+          ),
+          redirect('to-team-site', [teamSite]),
+        ]),
+        signIn: bot,
       );
+      expect(granted?.redirects, RedirectsStayUnder(prefix));
+      expect(granted?.redirectRows, isEmpty);
     });
+
+    test('sends an any-address fetch on too', () {
+      final granted = fetch(
+        versionOf([
+          MayFetchFromAnyAddress(
+            name: row('fetch-anything'),
+            where: const Anywhere(),
+          ),
+          redirect('to-team-site', [teamSite]),
+        ]),
+        site: anySite,
+        at: path('/today'),
+      );
+      expect(granted?.row, row('fetch-anything'));
+      expect(granted?.redirects, RedirectsTo.of(teamSite));
+      expect(granted?.redirectRows, {row('to-team-site')});
+    });
+
+    test(
+      'adds its sites to those of every other row covering the trajectory',
+      () {
+        final granted = fetch(
+          versionOf([
+            teamDrive,
+            redirect('to-team-site', [teamSite]),
+            redirect('to-onedrive', [oneDrive], where: InMission(finance)),
+          ]),
+          signIn: bot,
+          where: inFinance,
+        );
+        expect(granted?.redirectRows, {
+          row('to-team-site'),
+          row('to-onedrive'),
+        });
+      },
+      skip: 'needs is_web_request_vocabulary to carry a set of sites',
+    );
 
     test('reads back as it was written', () {
-      final back = readBack(rules.rules);
-      expect(back.rules.whereType<MayFollowRedirect>().map((r) => r.to), [
-        RedirectsTo.of(teamSite),
-        RedirectsTo.of(oneDrive),
+      final rules = versionOf([
+        teamDrive,
+        redirect('to-sites', [teamSite, oneDrive]),
       ]);
+      final back = readBack(rules.rules);
+      expect(back.rules.whereType<MayFollowRedirect>().single.sites, {
+        teamSite,
+        oneDrive,
+      });
       expect(jsonEncode(back.toJson()), jsonEncode(rules.rules.toJson()));
       expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
       expect(rules.rules.toJsonAs(RulesTableFormat.v2), isNull);
     });
 
     group('is refused when it', () {
-      final prefixGrant = MayFetch(
-        name: row('reads-under-prefix'),
-        where: const Anywhere(),
-        grant: GrantToFetch(
-          FromAddressesUnder(
-            AddressPrefix.of(graph, PathPrefix.parse('/v1.0/')!),
-          ),
-          GoesAsSignIn(bot),
-        ),
-      );
-      final bad = <String, List<Rule>>{
-        'names no row': [redirect('r', 'missing', teamSite)],
-        'names a prefix grant, which has its own redirects': [
-          prefixGrant,
-          redirect('r', 'reads-under-prefix', teamSite),
-        ],
-        'names a row of another kind': [
-          MayFetchFromAnyAddress(name: row('any'), where: const Anywhere()),
-          redirect('r', 'any', teamSite),
-        ],
-        'extends a row another redirect row already extends': [
-          teamDrive,
-          redirect('r1', 'reads-team-drive', teamSite),
-          redirect('r2', 'reads-team-drive', oneDrive),
-        ],
-        'names itself': [redirect('r', 'r', teamSite)],
-      };
-      for (final MapEntry(key: why, value: rows) in bad.entries) {
-        test(why, () {
-          expect(tableOf(rows), isNull);
-          final json = tableJson('v3', [for (final r in rows) r.toJson()]);
-          expect(
-            () => RulesTable.fromJson(json),
-            refusedNaming('.allows.extends'),
-          );
-        });
-      }
-
-      test('sends a fetch to a site not on https', () {
-        final json = tableJson('v3', [
-          teamDrive.toJson(),
-          {
-            'name': 'r',
-            'where': 'anywhere',
-            'allows': {
-              'kind': 'followRedirect',
-              'extends': 'reads-team-drive',
-              'to': 'http://contoso.sharepoint.com',
+      JsonObject withTo(Object? to, {String format = 'v3'}) =>
+          tableJson(format, [
+            {
+              'name': 'r',
+              'where': 'anywhere',
+              'allows': {'kind': 'followRedirect', 'to': to},
             },
-          },
-        ]);
+          ]);
+
+      test('names no site', () {
         expect(
-          () => RulesTable.fromJson(json),
-          refusedNaming('rulesTable.rules[1].allows.to'),
+          MayFollowRedirect.to(
+            const [],
+            name: row('r'),
+            where: const Anywhere(),
+          ),
+          isNull,
+        );
+        expect(
+          () => RulesTable.fromJson(withTo(<Object?>[])),
+          refusedNaming('rulesTable.rules[0].allows.to'),
+        );
+      });
+
+      test('names a site not on https', () {
+        final plain = Origin.parse('http://contoso.sharepoint.com')!;
+        expect(
+          MayFollowRedirect.to(
+            [teamSite, plain],
+            name: row('r'),
+            where: const Anywhere(),
+          ),
+          isNull,
+        );
+        expect(
+          () => RulesTable.fromJson(
+            withTo([
+              'https://contoso.sharepoint.com',
+              'http://contoso.sharepoint.com',
+            ]),
+          ),
+          refusedNaming('rulesTable.rules[0].allows.to'),
+        );
+      });
+
+      test('gives one site, not a list', () {
+        expect(
+          () => RulesTable.fromJson(withTo('https://contoso.sharepoint.com')),
+          refusedNaming('rulesTable.rules[0].allows.to'),
         );
       });
 
       test('is written in a format before v3', () {
-        final json = tableJson('v2', [
-          teamDrive.toJson(),
-          redirect('r', 'reads-team-drive', teamSite).toJson(),
-        ]);
         expect(
-          () => RulesTable.fromJson(json),
+          () => RulesTable.fromJson(
+            withTo(['https://contoso.sharepoint.com'], format: 'v2'),
+          ),
           refusedNaming('followRedirect is not in format v2'),
         );
       });

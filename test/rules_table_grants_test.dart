@@ -63,7 +63,13 @@ void main() {
   /// The grant of the fetch row [granted] names in [rules], or null.
   GrantToFetch? fetchGrantOf(
     RulesVersion rules,
-    ({RuleName row, EntryId version, RedirectRule redirects})? granted,
+    ({
+      RuleName row,
+      EntryId version,
+      RedirectRule redirects,
+      Set<RuleName> redirectRows,
+    })?
+    granted,
   ) {
     if (granted == null) return null;
     if (rules.rules.rowNamed(granted.row) case MayFetch(:final grant)) {

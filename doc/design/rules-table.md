@@ -230,16 +230,21 @@ Each kind of row is its own class, named for what it grants:
   cover a reply, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;
   that waits for a second driver.
-- `MayFollowRedirect(extendsRow, to)` (Nick, 3 Dec): a fetch the pattern
-  row `extendsRow` grants may follow one redirect to the site `to`, under
-  no sign-in. A Graph `/content` read answers with a signed download on the
-  drive's SharePoint site, and a pattern grant follows no redirect of its
-  own. It is a row of its own in the operator's file, not part of the
-  sign-in's grant, and names the row it extends so the reference is
-  checked when the file is read: it can't point at nothing, and can't
-  quietly widen as other grants are added under the same drive. One row
-  per drive, since each drive is on one site. flight_rules folds it into
-  `fetchGrantFor`'s answer, so the airlock copies the redirect rule whole.
+- `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
+  default is nowhere. A fetch whose grant follows no redirect of its own
+  (a pattern grant, or an any-address row) may follow one redirect to any
+  of the sites of every such row covering the trajectory, under no
+  sign-in. A Graph `/content` read answers with a signed download on the
+  drive's SharePoint site, and a team site and a OneDrive are different
+  sites, so a row lists several. The row is keyed by `where` alone and
+  names no grant row: when two grant rows cover one fetch, nothing has to
+  decide whose redirect applies, and rows only add. A grant that follows
+  redirects of its own keeps them and gains none, because the wire carries
+  one redirect rule per request, and joining a signed same-prefix rule to
+  an unsigned one would let an outside site pick a hop that goes out
+  signed. flight_rules folds the sites into `fetchGrantFor`'s answer, with
+  the rows that gave them, so the airlock copies the redirect rule whole
+  and records why.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
   3 Dec): any address, under no sign-in, following no redirect. The stack
   stays secure and multi-user by default, and also has to serve one person

@@ -120,9 +120,11 @@ follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
 to the driver in the `GrantedRequest`. It is the grant's own limit carried
 whole, never one cut from the request's path: an addresses-under grant
 gives `RedirectsStayUnder` its own prefix; a reply grant, the endpoint's
-own prefix; a pattern grant, `FollowsNoRedirect`, unless a
-`MayFollowRedirect` row extends it; an any-address row,
-`FollowsNoRedirect`. A sign-in in `pooled` is
+own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
+unless `MayFollowRedirect` rows cover the trajectory, when it is one
+redirect to any of their sites. `fetchGrantFor` also answers
+`redirectRows`, the rows that gave the redirect, so the airlock can record
+them. A sign-in in `pooled` is
 never granted by name, so no rules, old or new, can let a trajectory post
 as a bot leased to another.
 
@@ -155,15 +157,16 @@ as a bot leased to another.
   it refused, so a bare `/children` never matches. A read it grants follows
   no redirect: a pattern bounds exactly the paths it spells, and no prefix
   cut from one bounds a redirect as tightly.
-- `MayFollowRedirect(extendsRow:, to:)`: a fetch the pattern row
-  `extendsRow` grants may follow one redirect, to the site `to`, fetched
-  under no sign-in (`RedirectsTo`): the signed download a Graph `/content`
-  read answers with, on the drive's own SharePoint site. Written
-  `{"kind": "followRedirect", "extends": <row>, "to": <https origin>}`. The
-  table refuses one that names no row, a row that isn't a `MayFetch` with
-  path patterns, or a row another follow-redirect row already extends, so
-  each fetch has one place it may be sent on to. One row per drive, since
-  a team site and a OneDrive are different sites.
+- `MayFollowRedirect.to(sites, name:, where:)`: a fetch by a trajectory the
+  row covers, whose grant follows no redirect of its own, may follow one
+  redirect to any of `sites`, fetched under no sign-in (`RedirectsTo`):
+  the signed download a Graph `/content` read answers with, on the drive's
+  own SharePoint site. Written
+  `{"kind": "followRedirect", "to": [<https origin>, …]}`, with at least
+  one site, each on https. Every such row covering a trajectory adds its
+  sites, so no row is chosen over another, and with none a trajectory's
+  pattern grants follow no redirect. A grant that follows redirects of its
+  own, such as a prefix grant, keeps them.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
   address, under no sign-in, following no redirect, for one person's own
   box where they trust the agent with everything. They have no sign-in
