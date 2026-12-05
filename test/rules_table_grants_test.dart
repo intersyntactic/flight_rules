@@ -14,6 +14,7 @@ import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        BodyFieldName,
         PinnedBodyFields,
         ReplyEndpoint,
         RepliesThroughDriverToAddress,
@@ -413,7 +414,9 @@ void main() {
     final inChannel = RepliesWithPinnedBodyFields.at(
       origin: slack,
       path: path('/api/chat.postMessage'),
-      pinned: PinnedBodyFields.of({'channel': 'C0123ABC'})!,
+      pinned: PinnedBodyFields.pinning({
+        BodyFieldName.parse('channel')!: 'C0123ABC',
+      }, textField: BodyFieldName.parse('text')!)!,
     )!;
     final replyingOnSlack = version(
       webRequests: [
