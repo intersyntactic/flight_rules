@@ -57,9 +57,12 @@ be written:
   `missionAddress`, so the docking station and the rules agree which
   mission a thread is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
-  `MaySendToMission`, `MayFetch` and `MayMakeWebRequests`. Each carries only
-  the columns it uses: a fetch row names no person, since a tool's fetch is
-  the agent's act.
+  `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
+  `MayReplyThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
+  and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
+  uses: a fetch row names no person, since a tool's fetch is the agent's
+  act, and an any-address row names no sign-in, so it can't hand one to a
+  site the agent picks.
 - **needs first**, crossings only: `NeedsNothingFirst`, `NeedsOkayFrom(who)`
   or `NeedsProjection`.
 
@@ -103,22 +106,25 @@ newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
     researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
     at: thread);
-    // the folder grant's row, its version, the grant and its prefix
+    // the folder grant's row, its version, and the redirect it may follow
 newest.webRequestsGrantFor(teams, replyPath, researcher1,
     leasedNow: {teamsAgents: researcher1}, pooled: pooled,
     replyEndpoint: startEntry.replyEndpoint, at: thread);
     // the reply grant's row, while replyPath is under that endpoint
 ```
 
-Each grant method returns the grant that allowed the request, not just yes
-or no, so the airlock can record which entries a decision relied on: one
-from a `GoesAsBotLeasedFrom` grant relied on that pool's lease, any other
-on none beyond the rules. It returns too the `redirects` the request may
+Each grant method returns the row that allowed the request and its version,
+not just yes or no, so the airlock can record why it was allowed. It
+returns too the `redirects` the request may
 follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
 to the driver in the `GrantedRequest`. It is the grant's own limit carried
 whole, never one cut from the request's path: an addresses-under grant
 gives `RedirectsStayUnder` its own prefix; a reply grant, the endpoint's
-own prefix; a pattern grant, `FollowsNoRedirect`. A sign-in in `pooled` is
+own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
+unless `MayFollowRedirect` rows cover the trajectory, when it is one
+redirect to any of their sites. `fetchGrantFor` also answers
+`redirectRows`, the rows that gave the redirect, so the airlock can record
+them. A sign-in in `pooled` is
 never granted by name, so no rules, old or new, can let a trajectory post
 as a bot leased to another.
 
@@ -149,8 +155,34 @@ as a bot leased to another.
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
   it refused, so a bare `/children` never matches. A read it grants follows
-  no redirect: a pattern bounds exactly the paths it spells, and no prefix
-  cut from one bounds a redirect as tightly.
+  no redirect of its own: a pattern bounds exactly the paths it spells, and
+  no prefix cut from one bounds a redirect as tightly. Only the sites of a
+  `MayFollowRedirect` row can send it on.
+- `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
+  row covers, whose grant follows no redirect of its own, may follow one
+  redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no sign-in:
+  the signed download a Graph `/content` read answers with, on the drive's
+  own SharePoint site. Written
+  `{"kind": "followRedirect", "to": [<https origin>, …]}`, with at least
+  one site, each on https. Every such row covering a trajectory adds its
+  sites, so no row is chosen over another, and with none a trajectory's
+  pattern grants follow no redirect. A grant that follows redirects of its
+  own, such as a prefix grant, keeps them; which grant a fetch is under is
+  the first fetch row that covers it, as before. A fetch is never sent on
+  to its own site, so a row listing only that site gives it nothing. The
+  sites apply to fetches only, never to web requests.
+- `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
+  address, under no sign-in, following no redirect of their own (a fetch
+  may still follow a `MayFollowRedirect` row's sites; a web request never
+  does), for one person's own
+  box where they trust the agent with everything. They have no sign-in
+  column, so a request as someone still needs a row for its site, and a
+  row for that site answers before the any-address row does. A rules
+  version is a logbook entry, so the logbook shows whenever one is in force.
+- Formats: `v1` holds the first four kinds, `v2` adds
+  `replyThroughDriver`, and `v3` adds `followRedirect`,
+  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`. A reader refuses
+  a kind its table's format doesn't hold.
 - `ToOwnReplyEndpoint`: one row covers every thread its `where` covers,
   while each thread's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's
@@ -200,7 +232,14 @@ the airlock decides each action it proposes against the newest rules
 table, so a tool whose grant is taken away is still given, and every
 request it makes is refused.
 
+`TrajectoryMakeup.runningAnyProgram(programsNetwork:, programsItNeeds:,
+givenTools:)` is a makeup that may run any program (`AnyProgram`), for one
+person's own box where they trust the agent with everything. Otherwise
+`programsItMayRun` is `ListedPrograms`.
+
 `TrajectoryMakeup.fromJson` reads `{"programsNetwork": …,
-"programsItMayRun": […], "programsItNeeds": […], "givenTools": […]}`;
-every key is required, an unknown one is refused, and a tool
-`OneActionTool.parse` refuses makes the makeup unreadable.
+"programsItMayRun": […] or "anyProgram", "programsItNeeds": […],
+"givenTools": […]}`; every key is required, an unknown one is refused, a
+word other than `anyProgram` is refused, and a tool `OneActionTool.parse`
+refuses makes the makeup unreadable. A reader on 0.19.0 or older refuses
+`anyProgram` rather than reading it as no programs.

@@ -1,3 +1,17 @@
+## 0.20.0
+
+Rules-file format `v3`, and a makeup word. A reader on 0.19.0 or older refuses a `v3` table and a makeup naming `anyProgram`, rather than misreading either.
+
+- **`MayFollowRedirect`** (`{"kind": "followRedirect", "to": [<https origin>, …]}`): a per-mission list of sites. A fetch whose grant follows no redirect of its own (a pattern grant or an any-address row) may follow one redirect, fetched under no sign-in, to any site of every follow-redirect row covering the trajectory, other than the fetch's own site, which an unsigned redirect may never reach. With no such row it follows none. This brings back Graph `/content` reads, which 0.18.0 stopped: each drive's download redirects to its SharePoint site. A grant that follows redirects of its own, such as a prefix grant, keeps them unchanged. The row holds is_web_request_vocabulary's `RedirectsTo`, so it can't be built with no site or one not on https, and the reader refuses both, and a site named twice in any spelling.
+- **Breaking:** depends on is_web_request_vocabulary ^0.5.0, whose `RedirectsTo` carries a set of sites. Its wire form changes, so this release deploys with it, never alone.
+- **Breaking:** `fetchGrantFor` also answers `redirectRows`, the follow-redirect rows that gave the fetch its redirect (empty when none did), so a record shows a redirect withdrawn when its row goes.
+- **`MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`** (Nick, 3 Dec), for one person's own box where they trust the agent with everything: any address, under no sign-in, following no redirect of their own. A fetch under one still follows the sites of the follow-redirect rows covering the trajectory; a web request follows none. Neither has a sign-in column, so neither can hand a sign-in to a site the agent names. They answer only after every row naming a site, so a named site's row keeps its own redirects. `couldEverFetch` counts the fetch one, for no sign-in.
+- **`TrajectoryMakeup.runningAnyProgram`**: a makeup whose `programsItMayRun` is `AnyProgram`, written as the word `"anyProgram"`.
+- **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` answer `(row, version, redirects)`, no longer the grant. An any-address row has no grant to give, and the row's name finds it (`rules.rowNamed(row)`).
+- **Breaking:** `TrajectoryMakeup.programsItMayRun` is a sealed `ProgramsItMayRun`: `ListedPrograms(names)` or `AnyProgram`. `allowsProgram` is unchanged, and `TrajectoryMakeup.of` still takes a list.
+- `RulesTableFormat.v3`. A table holding any of the three new kinds is written as `v3`, and `toJsonAs(v2)` answers null for it.
+- The design doc names is_airlock_api's `AirlockWithdrewCallSettingsChoice` as the airlock's record of a `WithdrawnToStartingModel`.
+
 ## 0.19.0
 
 - **Breaking:** depends on is_web_address_vocabulary ^0.2.0, so a program using this package must be on it too. `Origin` holds its host in the URL Standard's form, so two spellings of one site are one origin (`https://127.1` is `https://127.0.0.1`). `Origin.parse` refuses a non-decimal port, a host the standard fails, a non-ASCII domain (use its `xn--` form), a label outside `[a-z0-9_-]`, and a domain with a trailing dot. A rules table or makeup naming such an origin no longer reads.

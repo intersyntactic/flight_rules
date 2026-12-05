@@ -2,7 +2,7 @@ name: is_flight_rules
 description: >-
   A trajectory's flight rules: what may leave this machine, to where, and as
   which sign-in.
-version: 0.19.0
+version: 0.20.0
 repository: https://github.com/intersyntactic/flight_rules
 
 environment:
@@ -17,7 +17,7 @@ dependencies:
   is_sign_in_vocabulary: ^0.1.2
   is_tool_definition_vocabulary: ^0.10.0
   is_web_address_vocabulary: ^0.2.0
-  is_web_request_vocabulary: ^0.4.0
+  is_web_request_vocabulary: ^0.5.0
 
 dev_dependencies:
   lints: ^6.1.0
