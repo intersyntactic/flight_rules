@@ -234,7 +234,9 @@ Each kind of row is its own class, named for what it grants:
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
   of the sites of every such row covering the trajectory, under no
-  sign-in. A Graph `/content` read answers with a signed download on the
+  sign-in, never to the fetch's own site: an unsigned hop there would
+  reopen paths the grant had confined, and the airlock refuses that
+  request. A Graph `/content` read answers with a signed download on the
   drive's SharePoint site, and a team site and a OneDrive are different
   sites, so a row lists several. The row is keyed by `where` alone and
   names no grant row: when two grant rows cover one fetch, nothing has to
