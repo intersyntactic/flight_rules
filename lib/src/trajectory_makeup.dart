@@ -1,6 +1,6 @@
 import 'package:checked_json/checked_json.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
-    show ProgramName, decodeProgramName, encodeProgramName;
+    show ProgramName;
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
     show OneActionTool, ToolName;
 
@@ -87,7 +87,8 @@ final class TrajectoryMakeup {
     );
     List<ProgramName> programs(String key) => [
       for (final (i, name) in json.list(key).indexed)
-        decodeProgramName(name, '$field.$key[$i]'),
+        (name is String ? ProgramName.parse(name) : null) ??
+            (throw refused('$field.$key[$i]', 'not a program name')),
     ];
     final mayRun = Set<ProgramName>.unmodifiable(programs('programsItMayRun'));
     final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
@@ -130,10 +131,10 @@ final class TrajectoryMakeup {
   JsonObject toJson() => JsonObject.of({
     'programsNetwork': programsNetwork.name,
     'programsItMayRun': [
-      for (final program in programsItMayRun) encodeProgramName(program),
+      for (final program in programsItMayRun) program.toJson(),
     ],
     'programsItNeeds': [
-      for (final program in programsItNeeds) encodeProgramName(program),
+      for (final program in programsItNeeds) program.toJson(),
     ],
     'givenTools': [for (final tool in givenTools.values) tool.toJson()],
   });

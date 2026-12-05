@@ -160,6 +160,19 @@ void main() {
       );
     });
 
+    test('a program name it cannot read', () {
+      for (final name in ['/bin/$secret', 7]) {
+        expect(
+          () => TrajectoryMakeup.fromJson(
+            makeupJson.withFields({
+              'programsItMayRun': [name],
+            }),
+          ),
+          refusedWithoutTheSecret,
+        );
+      }
+    });
+
     test('two tools with one name', () {
       final given = makeupJson.list('givenTools').single;
       expect(

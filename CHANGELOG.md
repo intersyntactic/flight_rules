@@ -2,7 +2,7 @@
 
 - **Breaking:** depends on is_web_address_vocabulary ^0.2.0, so a program using this package must be on it too. `Origin` holds its host in the URL Standard's form, so two spellings of one site are one origin (`https://127.1` is `https://127.0.0.1`). `Origin.parse` refuses a non-decimal port, a host the standard fails, a non-ASCII domain (use its `xn--` form), a label outside `[a-z0-9_-]`, and a domain with a trailing dot. A rules table or makeup naming such an origin no longer reads.
 - Moves with it to the first release of each vocabulary on web_address ^0.2.0: is_conversation_vocabulary ^0.4.0, is_tool_definition_vocabulary ^0.9.0, is_web_request_vocabulary ^0.4.0 (which adds `RedirectsToAnyPublicSite`; nothing here grants it yet).
-- is_program_request_vocabulary ^0.3.0 (Nick lifted the hold, 3 Dec). The makeup reads a program name with `ProgramName.parse` and refuses one it can't read as `not a program name`, as before; the JSON is unchanged.
+- **Breaking:** is_program_request_vocabulary ^0.3.0 and is_model_vocabulary ^0.6.0, both on is_outcome_vocabulary ^0.2.0, which is_web_request_vocabulary ^0.4.0 needs. The makeup reads a program name with `ProgramName.parse` and refuses one it can't read as `not a program name`; the refusal no longer repeats the name it refused. The JSON is unchanged.
 - The flight-rules.json format is unchanged, apart from the narrower set of origins it accepts.
 
 ## 0.18.0
