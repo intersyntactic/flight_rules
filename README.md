@@ -157,9 +157,9 @@ as a bot leased to another.
   it refused, so a bare `/children` never matches. A read it grants follows
   no redirect: a pattern bounds exactly the paths it spells, and no prefix
   cut from one bounds a redirect as tightly.
-- `MayFollowRedirect.to(sites, name:, where:)`: a fetch by a trajectory the
+- `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
-  redirect to any of `sites`, fetched under no sign-in (`RedirectsTo`):
+  redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no sign-in:
   the signed download a Graph `/content` read answers with, on the drive's
   own SharePoint site. Written
   `{"kind": "followRedirect", "to": [<https origin>, …]}`, with at least

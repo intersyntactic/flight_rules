@@ -45,7 +45,11 @@ void main() {
     String name,
     List<Origin> sites, {
     Where where = const Anywhere(),
-  }) => MayFollowRedirect.to(sites, name: row(name), where: where)!;
+  }) => MayFollowRedirect(
+    name: row(name),
+    where: where,
+    to: RedirectsTo.of(sites)!,
+  );
   RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
     startingModel: startingModel,
     people: PersonAccounts.of({}),
@@ -103,7 +107,7 @@ void main() {
         signIn: bot,
       );
       expect(granted?.row, row('reads-team-drive'));
-      expect(granted?.redirects, RedirectsTo.of(teamSite));
+      expect(granted?.redirects, RedirectsTo.of([teamSite]));
       expect(granted?.redirectRows, {row('to-team-site')});
     });
 
@@ -120,7 +124,7 @@ void main() {
       ]);
       expect(
         fetch(rules, signIn: bot, where: inFinance)?.redirects,
-        RedirectsTo.of(teamSite),
+        RedirectsTo.of([teamSite]),
       );
       final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
       expect(inLegalGrant?.redirects, const FollowsNoRedirect());
@@ -157,28 +161,28 @@ void main() {
         at: path('/today'),
       );
       expect(granted?.row, row('fetch-anything'));
-      expect(granted?.redirects, RedirectsTo.of(teamSite));
+      expect(granted?.redirects, RedirectsTo.of([teamSite]));
       expect(granted?.redirectRows, {row('to-team-site')});
     });
 
     test(
       'adds its sites to those of every other row covering the trajectory',
       () {
-        final granted = fetch(
-          versionOf([
-            teamDrive,
-            redirect('to-team-site', [teamSite]),
-            redirect('to-onedrive', [oneDrive], where: InMission(finance)),
-          ]),
-          signIn: bot,
-          where: inFinance,
-        );
-        expect(granted?.redirectRows, {
+        final rules = versionOf([
+          teamDrive,
+          redirect('to-team-site', [teamSite]),
+          redirect('to-onedrive', [oneDrive], where: InMission(finance)),
+        ]);
+        final inFinanceGrant = fetch(rules, signIn: bot, where: inFinance);
+        expect(inFinanceGrant?.redirects, RedirectsTo.of([teamSite, oneDrive]));
+        expect(inFinanceGrant?.redirectRows, {
           row('to-team-site'),
           row('to-onedrive'),
         });
+        final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+        expect(inLegalGrant?.redirects, RedirectsTo.of([teamSite]));
+        expect(inLegalGrant?.redirectRows, {row('to-team-site')});
       },
-      skip: 'needs is_web_request_vocabulary to carry a set of sites',
     );
 
     test('reads back as it was written', () {
@@ -187,7 +191,7 @@ void main() {
         redirect('to-sites', [teamSite, oneDrive]),
       ]);
       final back = readBack(rules.rules);
-      expect(back.rules.whereType<MayFollowRedirect>().single.sites, {
+      expect(back.rules.whereType<MayFollowRedirect>().single.to.sites, {
         teamSite,
         oneDrive,
       });
@@ -208,29 +212,24 @@ void main() {
 
       test('names no site', () {
         expect(
-          MayFollowRedirect.to(
-            const [],
-            name: row('r'),
-            where: const Anywhere(),
-          ),
-          isNull,
-        );
-        expect(
           () => RulesTable.fromJson(withTo(<Object?>[])),
           refusedNaming('rulesTable.rules[0].allows.to'),
         );
       });
 
-      test('names a site not on https', () {
-        final plain = Origin.parse('http://contoso.sharepoint.com')!;
+      test('names a site twice, in any spelling', () {
         expect(
-          MayFollowRedirect.to(
-            [teamSite, plain],
-            name: row('r'),
-            where: const Anywhere(),
+          () => RulesTable.fromJson(
+            withTo([
+              'https://contoso.sharepoint.com',
+              'https://CONTOSO.sharepoint.com',
+            ]),
           ),
-          isNull,
+          refusedNaming('names a site twice'),
         );
+      });
+
+      test('names a site not on https', () {
         expect(
           () => RulesTable.fromJson(
             withTo([

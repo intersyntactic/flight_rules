@@ -17,7 +17,7 @@ dependencies:
   is_sign_in_vocabulary: ^0.1.2
   is_tool_definition_vocabulary: ^0.10.0
   is_web_address_vocabulary: ^0.2.0
-  is_web_request_vocabulary: ^0.4.0
+  is_web_request_vocabulary: ^0.5.0
 
 dev_dependencies:
   lints: ^6.1.0

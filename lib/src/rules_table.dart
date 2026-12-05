@@ -616,11 +616,16 @@ sealed class Rule {
       case _RuleKind.followRedirect:
         exactly(at, allows, const {'kind', 'to'});
         final sites = _under(at, () => allows.list('to'));
-        return MayFollowRedirect.to(name: name, where: where, [
+        final to =
+            RedirectsTo.of([
               for (final (i, site) in sites.indexed)
                 decodeOrigin(site, '$at.to[$i]'),
             ]) ??
             (throw refused('$at.to', 'not one or more https origins'));
+        if (to.sites.length != sites.length) {
+          throw refused('$at.to', 'names a site twice');
+        }
+        return MayFollowRedirect(name: name, where: where, to: to);
       case _RuleKind.fetchFromAnyAddress:
         exactly(at, allows, const {'kind'});
         return MayFetchFromAnyAddress(name: name, where: where);
@@ -816,36 +821,24 @@ final class MayReplyThroughDriver extends Rule {
 }
 
 /// A fetch by a trajectory this row covers, whose grant follows no redirect
-/// of its own, may follow one redirect to any of [sites], fetched under no
-/// sign-in: the sites that serve a signed download, such as the SharePoint
-/// site a Graph `/content` read answers with. Every such row covering a
-/// trajectory adds its sites, so no row is ever chosen over another, and a
-/// trajectory no row covers follows no redirect its grant doesn't.
+/// of its own, may follow one redirect to any of [to]'s sites, fetched under
+/// no sign-in: the sites that serve a signed download, such as the
+/// SharePoint site a Graph `/content` read answers with. Every such row
+/// covering a trajectory adds its sites, so no row is ever chosen over
+/// another, and a trajectory no row covers follows no redirect its grant
+/// doesn't.
 final class MayFollowRedirect extends Rule {
-  const MayFollowRedirect._({
+  const MayFollowRedirect({
     required RuleName name,
     required Where where,
-    required this.sites,
+    required this.to,
   }) : super(name, where);
-
-  /// The row, or null unless [sites] holds one or more https origins.
-  static MayFollowRedirect? to(
-    Iterable<Origin> sites, {
-    required RuleName name,
-    required Where where,
-  }) {
-    final set = Set<Origin>.unmodifiable(sites);
-    if (set.isEmpty || set.any((site) => RedirectsTo.of(site) == null)) {
-      return null;
-    }
-    return MayFollowRedirect._(name: name, where: where, sites: set);
-  }
 
   @override
   _RuleKind get _kind => _RuleKind.followRedirect;
 
-  /// The https sites a fetch may be sent on to, never empty.
-  final Set<Origin> sites;
+  /// The sites a fetch may be sent on to.
+  final RedirectsTo to;
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -856,7 +849,7 @@ final class MayFollowRedirect extends Rule {
     'where': where.toJson(),
     'allows': {
       'kind': _kind.name,
-      'to': [for (final site in sites) encodeOrigin(site)],
+      'to': [for (final site in to.sites) encodeOrigin(site)],
     },
   });
 }
@@ -1239,17 +1232,18 @@ final class RulesVersion {
     final sites = <Origin>{};
     if (own is FollowsNoRedirect) {
       for (final rule in rules.rules) {
-        if (rule case MayFollowRedirect(:final where, sites: final more)
+        if (rule case MayFollowRedirect(:final where, :final to)
             when where.covers(at)) {
           redirectRows.add(rule.name);
-          sites.addAll(more);
+          sites.addAll(to.sites);
         }
       }
     }
+    // Every row's sites are https, so a non-empty union always builds.
     return (
       row: row,
       version: entry,
-      redirects: sites.isEmpty ? own : _redirectsToAnyOf(sites),
+      redirects: RedirectsTo.of(sites) ?? own,
       redirectRows: Set.unmodifiable(redirectRows),
     );
   }
@@ -1745,14 +1739,3 @@ PersonName _personName(Object? raw, String field) =>
 AddressInExternalSystem _address(Object? raw, String field) =>
     (raw is String ? AddressInExternalSystem.parse(raw) : null) ??
     (throw refused(field, 'not an address'));
-
-/// One redirect to any of [sites], each an https origin a
-/// [MayFollowRedirect] row admitted.
-// TODO(task 59): build is_web_request_vocabulary's set-valued RedirectsTo
-// once it is published; until then only one site can be carried.
-RedirectRule _redirectsToAnyOf(Set<Origin> sites) => switch (sites.toList()) {
-  [final only] => RedirectsTo.of(
-    only,
-  )!, // cast-ok: the row admitted it as https
-  _ => throw UnimplementedError('needs set-valued RedirectsTo'),
-};
