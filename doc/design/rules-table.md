@@ -263,8 +263,8 @@ Each kind of row is its own class, named for what it grants:
 
 - `NeedsNothingFirst`
 - `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
-  okays that exact text going out. This is loop-launcher's "decided like a
-  declassification", so it is always someone other than the author: the
+  okays that exact text going out. This is trajectory_runner's "decided like
+  a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
 - `NeedsProjection`: the text is drawn up by a Projection, not relayed.
