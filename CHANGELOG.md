@@ -1,3 +1,7 @@
+## 0.22.0
+
+- **Breaking:** depends on is_conversation_vocabulary ^0.6.0. `PinnedBodyFields` always has a `textField` (`pinningOnly` is gone), and `SourceMessageId.parse` accepts only 1 to 512 printable ASCII characters other than space. This package reads neither form, so the rules-file format is unchanged; it deploys with the airlock on the same conversation version, on a new logbook.
+
 ## 0.21.0
 
 - **Breaking:** `InThread` is now `AtTrajectoryAddress`, and its field `thread` is now `address`. "Thread" is a Slack and Teams word, and a WhatsApp chat has no threads. The row covers the one trajectory whose own address it names.
