@@ -287,6 +287,29 @@ it, and the airlock never chooses between rows.
 Call-settings rows need nothing first: the person choosing is the one
 acting.
 
+#### What the needs rest on, and nothing records yet
+
+`crossingUnderRules` takes `okayedBy` (every account that okayed this exact
+text in the sending conversation) and `text` (whether a Projection drew it
+up) as arguments. Nothing in the stack produces either yet: the airlock has
+no record of an account okaying a text, and no Projection exists anywhere,
+neither in the airlock nor in is_airlock_api. Both are new.
+
+Whatever builds them must give the airlock its own record of each, read
+from what it saw happen, never from the crossing's proposal. The lookup
+trusts its arguments, so an `okayedBy` or a `CrossingText` the agent can
+state is an agent okaying its own crossing.
+
+Open, before either is built:
+- Where an okay is recorded: an okay is a person's message in the sending
+  conversation naming an exact text, so the airlock must tie it to that
+  text by content, not by the agent quoting it.
+- What a Projection is: who runs it, what it reads, and how the airlock
+  knows its output from the agent's. The word also names unrelated things
+  elsewhere (is_teams_module's `TeamsEvent.fromProjection` reads back an
+  event's JSON), so the thing may want a name of its own before it is
+  built.
+
 ## The people list
 
 ```
