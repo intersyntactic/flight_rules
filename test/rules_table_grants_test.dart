@@ -60,7 +60,9 @@ void main() {
     )!,
   );
 
-  /// The grant of the fetch row [granted] names in [rules], or null.
+  /// The grant of the fetch row [granted] names in [rules], or null when
+  /// nothing was granted. Fails the test when [granted] names a row that is
+  /// not a fetch row in [rules], so a broken grant never reads as a refusal.
   GrantToFetch? fetchGrantOf(
     RulesVersion rules,
     ({
@@ -70,27 +72,33 @@ void main() {
       Set<RuleName> redirectRows,
     })?
     granted,
-  ) {
-    if (granted == null) return null;
-    if (rules.rules.rowNamed(granted.row) case MayFetch(:final grant)) {
-      return grant;
-    }
-    return null;
-  }
+  ) => switch (granted) {
+    null => null,
+    (:final row, version: _, redirects: _, redirectRows: _) => switch (rules
+        .rules
+        .rowNamed(row)) {
+      MayFetch(:final grant) => grant,
+      final other => fail('granted by $row, which is $other, not a fetch row'),
+    },
+  };
 
-  /// The grant of the web-request row [granted] names in [rules], or null.
+  /// The grant of the web-request row [granted] names in [rules], or null
+  /// when nothing was granted. Fails the test when [granted] names a row
+  /// that is not a web-request row in [rules].
   GrantToMakeWebRequests? webRequestGrantOf(
     RulesVersion rules,
     ({RuleName row, EntryId version, RedirectRule redirects})? granted,
-  ) {
-    if (granted == null) return null;
-    if (rules.rules.rowNamed(granted.row) case MayMakeWebRequests(
-      :final grant,
+  ) => switch (granted) {
+    null => null,
+    (:final row, version: _, redirects: _) => switch (rules.rules.rowNamed(
+      row,
     )) {
-      return grant;
-    }
-    return null;
-  }
+      MayMakeWebRequests(:final grant) => grant,
+      final other => fail(
+        'granted by $row, which is $other, not a web-request row',
+      ),
+    },
+  };
 
   /// [version] read back from its JSON.
   RulesTable readBack(RulesVersion version) => RulesTable.fromJson(
@@ -155,6 +163,30 @@ void main() {
       at: null,
     ),
   );
+
+  test('a grant naming the wrong kind of row fails the test, not refuses', () {
+    final fetchRow = RuleName.parse('fetch-0')!;
+    final requestRow = RuleName.parse('request-0')!;
+    expect(
+      () => fetchGrantOf(rules, (
+        row: requestRow,
+        version: entry,
+        redirects: const FollowsNoRedirect(),
+        redirectRows: const {},
+      )),
+      throwsA(isA<TestFailure>()),
+    );
+    expect(
+      () => webRequestGrantOf(rules, (
+        row: fetchRow,
+        version: entry,
+        redirects: const FollowsNoRedirect(),
+      )),
+      throwsA(isA<TestFailure>()),
+    );
+    expect(fetchGrantOf(rules, null), isNull);
+    expect(webRequestGrantOf(rules, null), isNull);
+  });
 
   test('the grant rows read back as they were written', () {
     final back = readBack(rules);
