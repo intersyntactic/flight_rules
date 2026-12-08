@@ -120,9 +120,15 @@ once, for the mission:
   table already gives rules versions and settings choices that lock; this
   kind gets the same one, so no quieter writer can hand a model tools.
 - **A change's position is the station's copy, and the station copies in
-  allow order.** It copies each allow before it reads the next, retrying a
-  failed write until it lands, so copies sit in the order the airlock
-  allowed them and an older set can't land after a newer one.
+  allow order.** This is how the station already works (docking-station-6e):
+  allows and events share one queue, ordered by log position, decided one
+  at a time on one chain (`run.dart` `decideWaiting` takes the first
+  waiting entry and writes after the tip, rereading if it isn't the tip).
+  So an event or start after an allow in the log is decided after its
+  copy, and a start after it is stamped with the change. An unanswered
+  write exits, and the restart re-reads; a copy that landed marks its allow
+  consumed. Copies sit in the order the airlock allowed them, and an older
+  set can't land after a newer one.
 - **The mission folds, in flight_rules, used by the station and
   trajectory_runner**, pure functions over a mission's admission, close and
   `ToolsChanged` entries:
@@ -148,9 +154,14 @@ once, for the mission:
   agent_loop sees only its own routed history, and that is all this fold
   needs. The mission folds hold the mission-wide rules (who is open, who
   gets a change); the trajectory fold consumes what they produced.
-- **A reader stops only on a target outside the mission.** A `These` naming
-  a trajectory of another mission can only come from a corrupt log, and a
-  reader treats it as unreadable and stops.
+- **A target in another mission stops the station without writing.** Only
+  an airlock bug could produce an allow whose `These` names another
+  mission's trajectory. The station checks the targets when it copies, and
+  on such an allow it stops without writing (a stop that won't restart,
+  as for a decision it can't read). The allow stays unconsumed, the unit
+  fails, Nick is paged, and the log stays clean. Writing the entry would
+  put one in the log that every reader stops on forever. Readers keep
+  their own stop, as a second line against a corrupt log.
 - **The content id is over the exact bytes the entry carries.** The entry
   holds `GivenTools.bytes`, the one canonical encoding
   (tool-definition-vocabulary-d1), and the id is hashed from those bytes,
@@ -217,6 +228,8 @@ the operator's reviewed table in its trust role. So a change goes:
    - `OperatorAsks`: written only by the operator command's own logbook
      user (a tool in docking_station's `bin/`, beside
      `close_trajectory.dart`), a sender-table lock like a rules version's.
+     That user is its own, separate from the docking station's user and
+     from `close_trajectory`'s.
      No path that starts in the conversation can build it;
    - `PersonAsks(event)`: a pointer to the person's own admitted event,
      whose body carries the whole command (mission, set id and reach). The
