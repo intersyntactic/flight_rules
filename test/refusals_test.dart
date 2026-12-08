@@ -9,11 +9,11 @@ import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart
     show ProgramName;
 import 'package:is_shapes/is_shapes.dart'
     show ActorId, PersonAccounts, PersonName, RuleName;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
-    show Fetch, Input, OneActionTool, ToolName;
-import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+    show OneActionTool, ProposalCheck;
 import 'package:test/test.dart';
+
+import 'one_action_tools.dart';
 
 /// A word that is a valid name, key or value wherever it is planted, and
 /// that no refusal may repeat.
@@ -130,17 +130,7 @@ void main() {
   });
 
   group('a makeup refusal never repeats what it refused', () {
-    final graph = Origin.parse('https://graph.microsoft.com')!;
-    OneActionTool tool(String name) => OneActionTool.of(
-      name: ToolName.of(name),
-      description: 'Lists the case folder.',
-      input: Input.none,
-      action: Fetch(
-        graph,
-        WebPath.parse('/v1.0/drives/d/items/F/children')!,
-        SignIn.parse('teams-bot')!,
-      ),
-    );
+    OneActionTool tool(String name) => graphFetchTool(name);
     final makeup = TrajectoryMakeup.of(
       programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
       programsItMayRun: [ProgramName.parse('git')!],
@@ -152,6 +142,7 @@ void main() {
     test('a program it needs but may not run', () {
       expect(
         () => TrajectoryMakeup.fromJson(
+          check: ProposalCheck.none,
           makeupJson.withFields({
             'programsItNeeds': [secret],
           }),
@@ -164,6 +155,7 @@ void main() {
       for (final name in ['/bin/$secret', 7]) {
         expect(
           () => TrajectoryMakeup.fromJson(
+            check: ProposalCheck.none,
             makeupJson.withFields({
               'programsItMayRun': [name],
             }),
@@ -177,6 +169,7 @@ void main() {
       final given = makeupJson.list('givenTools').single;
       expect(
         () => TrajectoryMakeup.fromJson(
+          check: ProposalCheck.none,
           makeupJson.withFields({
             'givenTools': [given, given],
           }),

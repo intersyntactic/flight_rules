@@ -280,9 +280,9 @@ void main() {
         ),
         throwsA(
           isA<JsonFieldException>().having(
-            (e) => e.field,
+            (e) => e.path.toString(),
             'field',
-            'rulesTable.people.lee[0]',
+            'people{1}[0]',
           ),
         ),
       );
@@ -290,14 +290,18 @@ void main() {
 
     group('names the faulty part by its whole path', () {
       Matcher fieldIs(String field) => throwsA(
-        isA<JsonFieldException>().having((e) => e.field, 'field', field),
+        isA<JsonFieldException>().having(
+          (e) => e.path.toString(),
+          'field',
+          field,
+        ),
       );
       final fetchRow = examples.rowNamed(row('finance-reads-ledger'))!.toJson();
 
       test('a missing people list, not people.people', () {
         expect(
           () => RulesTable.fromJson(tableJson([]).without(['people'])),
-          fieldIs('rulesTable.people'),
+          fieldIs('people'),
         );
       });
 
@@ -308,7 +312,7 @@ void main() {
               choose('x').toJson().without(['name']),
             ]),
           ),
-          fieldIs('rulesTable.rules[0].name'),
+          fieldIs('rules[0].name'),
         );
       });
 
@@ -319,7 +323,7 @@ void main() {
               fetchRow.withFields({'allows': <String, Object?>{}}),
             ]),
           ),
-          fieldIs('rulesTable.rules[0].allows.kind'),
+          fieldIs('rules[0].allows.kind'),
         );
       });
 
@@ -332,7 +336,7 @@ void main() {
               }),
             ]),
           ),
-          fieldIs('rulesTable.rules[0].allows.grant'),
+          fieldIs('rules[0].allows.grant'),
         );
       });
 
@@ -350,7 +354,7 @@ void main() {
               }),
             ]),
           ),
-          fieldIs('rulesTable.rules[0].allows.grant.from'),
+          fieldIs('rules[0].allows.grant.from'),
         );
       });
     });

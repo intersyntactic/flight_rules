@@ -511,7 +511,7 @@ sealed class Rule {
     JsonObject json,
     String field,
     RulesTableFormat format,
-  ) => _under(field, () => _fromJson(json, field, format));
+  ) => _fromJson(json, field, format);
 
   static Rule _fromJson(
     JsonObject json,
@@ -521,7 +521,7 @@ sealed class Rule {
     final allows = json.object('allows');
     final kind = oneOf(
       _RuleKind.values,
-      _under('$field.allows', () => allows.string('kind')),
+      allows.string('kind'),
       '$field.allows.kind',
     );
     if (!format._holds(kind)) {
@@ -557,12 +557,8 @@ sealed class Rule {
     final where = Where.fromJson(json.raw('where'), '$field.where');
     Who who() => Who.fromJson(json.raw('who'), '$field.who');
     final at = '$field.allows';
-    // The grant object is read before naming under it, so a missing grant
-    // is named `allows.grant`, not `allows.grant.grant`.
-    T grant<T>(T Function(JsonObject json, String field) read) {
-      final json = _under(at, () => allows.object('grant'));
-      return _under('$at.grant', () => read(json, '$at.grant'));
-    }
+    T grant<T>(T Function(JsonObject json, String field) read) =>
+        read(allows.object('grant'), '$at.grant');
 
     switch (kind) {
       case _RuleKind.chooseCallSettings:
@@ -572,9 +568,7 @@ sealed class Rule {
           who: who(),
           where: where,
           signIn:
-              ModelSignInName.parse(
-                _under(at, () => allows.string('signIn')),
-              ) ??
+              ModelSignInName.parse(allows.string('signIn')) ??
               (throw refused('$at.signIn', 'not a model sign-in')),
           models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
           effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
@@ -610,18 +604,16 @@ sealed class Rule {
         return MayReplyThroughDriver(
           name: name,
           where: where,
-          goesAs: decodeSignIn(
-            _under(at, () => allows.raw('goesAs')),
-            '$at.goesAs',
-          ),
+          goesAs: decodeSignIn(allows.raw('goesAs'), '$at.goesAs'),
         );
       case _RuleKind.followRedirect:
         exactly(at, allows, const {'kind', 'to'});
-        final sites = _under(at, () => allows.list('to'));
+        final sites = allows.value('to').asList();
         final to =
             RedirectsTo.of([
-              for (final (i, site) in sites.indexed)
-                decodeOrigin(site, '$at.to[$i]'),
+              for (final site in sites)
+                HttpsOrigin.of(decodeOrigin(site)) ??
+                    (throw refused('$at.to', 'not one or more https origins')),
             ]) ??
             (throw refused('$at.to', 'not one or more https origins'));
         if (to.sites.length != sites.length) {
@@ -851,7 +843,7 @@ final class MayFollowRedirect extends Rule {
     'where': where.toJson(),
     'allows': {
       'kind': _kind.name,
-      'to': [for (final site in to.sites) encodeOrigin(site)],
+      'to': [for (final site in to.sites) encodeOrigin(site.origin)],
     },
   });
 }
@@ -994,7 +986,7 @@ final class RulesTable {
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static RulesTable fromJson(JsonObject json, [String field = 'rulesTable']) =>
-      _under(field, () => _fromJson(json, field));
+      _fromJson(json, field);
 
   static RulesTable _fromJson(JsonObject json, String field) {
     exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
@@ -1014,13 +1006,7 @@ final class RulesTable {
       // Its message comes from another package and may repeat what it read.
       throw refused('$field.startingModel', 'not a model and sign-in');
     }
-    final peopleJson = json.object('people');
-    final PersonAccounts people;
-    try {
-      people = PersonAccounts.fromJson(peopleJson);
-    } on JsonFieldException catch (e) {
-      throw JsonFieldException('$field.people.${e.field}', e.wanted);
-    }
+    final people = PersonAccounts.fromJson(json.object('people'));
     final (rows, why) = _indexRows(people, [
       for (final (i, row) in json.objects('rules').indexed)
         Rule.fromJson(row, '$field.rules[$i]', format),
@@ -1241,12 +1227,12 @@ final class RulesVersion {
     TrajectoryAddress? at,
   ) {
     final redirectRows = <RuleName>{};
-    final sites = <Origin>{};
+    final sites = <HttpsOrigin>{};
     if (own is FollowsNoRedirect) {
       for (final rule in rules.rules) {
         if (rule case MayFollowRedirect(:final where, :final to)
             when where.covers(at)) {
-          final others = to.sites.where((other) => other != site);
+          final others = to.sites.where((other) => other.origin != site);
           if (others.isEmpty) continue;
           redirectRows.add(rule.name);
           sites.addAll(others);
@@ -1708,19 +1694,6 @@ final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
   final D decision;
   final EntryId version;
   final ModelAndSignIn startingModel;
-}
-
-/// What [read] returns, with any [JsonFieldException] it throws named under
-/// [field]: checked_json names a key relative to the object it was read
-/// from, and an operator fixing a file needs the whole path. One already
-/// named under [field] passes through.
-T _under<T>(String field, T Function() read) {
-  try {
-    return read();
-  } on JsonFieldException catch (e) {
-    if (e.field.startsWith('$field.')) rethrow;
-    throw JsonFieldException('$field.${e.field}', e.wanted);
-  }
 }
 
 /// The people [who] names.

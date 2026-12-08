@@ -41,15 +41,16 @@ void main() {
     where: const Anywhere(),
     grant: driveGrant('b!team'),
   );
+
+  /// Redirects to [sites], each an https origin.
+  RedirectsTo redirectsTo(List<Origin> sites) =>
+      RedirectsTo.of([for (final site in sites) HttpsOrigin.of(site)!])!;
   MayFollowRedirect redirect(
     String name,
     List<Origin> sites, {
     Where where = const Anywhere(),
-  }) => MayFollowRedirect(
-    name: row(name),
-    where: where,
-    to: RedirectsTo.of(sites)!,
-  );
+  }) =>
+      MayFollowRedirect(name: row(name), where: where, to: redirectsTo(sites));
   RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
     startingModel: startingModel,
     people: PersonAccounts.of({}),
@@ -107,7 +108,7 @@ void main() {
         signIn: bot,
       );
       expect(granted?.row, row('reads-team-drive'));
-      expect(granted?.redirects, RedirectsTo.of([teamSite]));
+      expect(granted?.redirects, redirectsTo([teamSite]));
       expect(granted?.redirectRows, {row('to-team-site')});
     });
 
@@ -124,7 +125,7 @@ void main() {
       ]);
       expect(
         fetch(rules, signIn: bot, where: inFinance)?.redirects,
-        RedirectsTo.of([teamSite]),
+        redirectsTo([teamSite]),
       );
       final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
       expect(inLegalGrant?.redirects, const FollowsNoRedirect());
@@ -161,7 +162,7 @@ void main() {
         at: path('/today'),
       );
       expect(granted?.row, row('fetch-anything'));
-      expect(granted?.redirects, RedirectsTo.of([teamSite]));
+      expect(granted?.redirects, redirectsTo([teamSite]));
       expect(granted?.redirectRows, {row('to-team-site')});
     });
 
@@ -205,7 +206,7 @@ void main() {
           site: teamSite,
           at: path('/today'),
         );
-        expect(granted?.redirects, RedirectsTo.of([oneDrive]));
+        expect(granted?.redirects, redirectsTo([oneDrive]));
         expect(granted?.redirectRows, {row('to-sites')});
       });
     });
@@ -219,13 +220,13 @@ void main() {
           redirect('to-onedrive', [oneDrive], where: InMission(finance)),
         ]);
         final inFinanceGrant = fetch(rules, signIn: bot, where: inFinance);
-        expect(inFinanceGrant?.redirects, RedirectsTo.of([teamSite, oneDrive]));
+        expect(inFinanceGrant?.redirects, redirectsTo([teamSite, oneDrive]));
         expect(inFinanceGrant?.redirectRows, {
           row('to-team-site'),
           row('to-onedrive'),
         });
         final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
-        expect(inLegalGrant?.redirects, RedirectsTo.of([teamSite]));
+        expect(inLegalGrant?.redirects, redirectsTo([teamSite]));
         expect(inLegalGrant?.redirectRows, {row('to-team-site')});
       },
     );
@@ -236,10 +237,10 @@ void main() {
         redirect('to-sites', [teamSite, oneDrive]),
       ]);
       final back = readBack(rules.rules);
-      expect(back.rules.whereType<MayFollowRedirect>().single.to.sites, {
-        teamSite,
-        oneDrive,
-      });
+      expect(
+        back.rules.whereType<MayFollowRedirect>().single.to.sites,
+        redirectsTo([teamSite, oneDrive]).sites,
+      );
       expect(jsonEncode(back.toJson()), jsonEncode(rules.rules.toJson()));
       expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
       expect(rules.rules.toJsonAs(RulesTableFormat.v2), isNull);
@@ -258,7 +259,7 @@ void main() {
       test('names no site', () {
         expect(
           () => RulesTable.fromJson(withTo(<Object?>[])),
-          refusedNaming('rulesTable.rules[0].allows.to'),
+          refusedNaming('rules[0].allows.to'),
         );
       });
 
@@ -282,14 +283,14 @@ void main() {
               'http://contoso.sharepoint.com',
             ]),
           ),
-          refusedNaming('rulesTable.rules[0].allows.to'),
+          refusedNaming('rules[0].allows.to'),
         );
       });
 
       test('gives one site, not a list', () {
         expect(
           () => RulesTable.fromJson(withTo('https://contoso.sharepoint.com')),
-          refusedNaming('rulesTable.rules[0].allows.to'),
+          refusedNaming('rules[0].allows.to'),
         );
       });
 

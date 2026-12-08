@@ -1,3 +1,12 @@
+## 0.23.0
+
+The checked_json 0.6 generation, in step with is_airlock_api 0.36.0. The flight-rules.json format is unchanged.
+
+- **Breaking:** depends on checked_json ^0.6.0, is_conversation_vocabulary ^0.8.0, is_model_vocabulary ^0.7.0, is_program_request_vocabulary ^0.4.0, is_shapes ^0.8.0, is_sign_in_vocabulary ^0.1.4, is_tool_definition_vocabulary ^0.11.0, is_web_address_vocabulary ^0.3.0 and is_web_request_vocabulary ^0.7.0. None of their refusals repeats the value it refused.
+- **Breaking:** `TrajectoryMakeup.fromJson(json, check:)` takes a required `ProposalCheck`, handed each given tool's proposal; a tool it refuses makes the makeup unreadable (`givenTools[i]: not a one-action tool`). A reader that checks each tool itself passes `ProposalCheck.none`. The field label is now the named `field:`.
+- **Breaking:** a `MayFollowRedirect` row's `to.sites` is a `Set<HttpsOrigin>`, as is_web_request_vocabulary's `RedirectsTo` now holds, so a site not on https can't be built, not only not read. The reader still refuses one as `not one or more https origins`.
+- A `JsonFieldException` from reading a table names its whole path from the table's root, as checked_json 0.6 gives it (`` `rules[0].allows.grant` is not an object``), and names a person's account by position (`people{1}[0]`), never by the name the file gave. This package's own refusals keep their `rulesTable.` prefix.
+
 ## 0.22.0
 
 - **Breaking:** depends on is_conversation_vocabulary ^0.6.0. `PinnedBodyFields` always has a `textField` (`pinningOnly` is gone), and `SourceMessageId.parse` accepts only 1 to 512 printable ASCII characters other than space. This package reads neither form, so the rules-file format is unchanged; it deploys with the airlock on the same conversation version, on a new logbook.

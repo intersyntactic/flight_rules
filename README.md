@@ -242,5 +242,8 @@ person's own box where they trust the agent with everything. Otherwise
 "programsItMayRun": […] or "anyProgram", "programsItNeeds": […],
 "givenTools": […]}`; every key is required, an unknown one is refused, a
 word other than `anyProgram` is refused, and a tool `OneActionTool.parse`
-refuses makes the makeup unreadable. A reader on 0.19.0 or older refuses
+refuses makes the makeup unreadable. It takes a required `check`, a
+`ProposalCheck` it hands each tool's proposal to, so a tool proposing what
+the reader refuses is refused when the makeup is read; a reader that checks
+each tool itself passes `ProposalCheck.none`. A reader on 0.19.0 or older refuses
 `anyProgram` rather than reading it as no programs.
