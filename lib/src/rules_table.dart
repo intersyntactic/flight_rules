@@ -16,7 +16,12 @@ import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsTo;
+    show
+        FollowsNoRedirect,
+        RedirectRule,
+        RedirectsTo,
+        ResponseBodyRule,
+        encodeResponseBodyRule;
 
 import 'grants.dart';
 import 'read_strictly.dart';
@@ -621,11 +626,19 @@ sealed class Rule {
         }
         return MayFollowRedirect(name: name, where: where, to: to);
       case _RuleKind.fetchFromAnyAddress:
-        exactly(at, allows, const {'kind'});
-        return MayFetchFromAnyAddress(name: name, where: where);
+        exactly(at, allows, const {'kind', 'keeps'});
+        return MayFetchFromAnyAddress(
+          name: name,
+          where: where,
+          keeps: readKeeps(allows, at),
+        );
       case _RuleKind.makeWebRequestsToAnyAddress:
-        exactly(at, allows, const {'kind'});
-        return MayMakeWebRequestsToAnyAddress(name: name, where: where);
+        exactly(at, allows, const {'kind', 'keeps'});
+        return MayMakeWebRequestsToAnyAddress(
+          name: name,
+          where: where,
+          keeps: readKeeps(allows, at),
+        );
     }
   }
 
@@ -855,8 +868,15 @@ final class MayFollowRedirect extends Rule {
 /// sign-in to a site the agent names; a fetch as someone still needs a
 /// [MayFetch] row for its site.
 final class MayFetchFromAnyAddress extends Rule {
-  const MayFetchFromAnyAddress({required RuleName name, required Where where})
-    : super(name, where);
+  const MayFetchFromAnyAddress({
+    required RuleName name,
+    required Where where,
+    required this.keeps,
+  }) : super(name, where);
+
+  /// What of a response's body reaches the trajectory, as
+  /// [GrantToFetch.keeps].
+  final ResponseBodyRule keeps;
 
   @override
   _RuleKind get _kind => _RuleKind.fetchFromAnyAddress;
@@ -868,7 +888,7 @@ final class MayFetchFromAnyAddress extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _kind.name},
+    'allows': {'kind': _kind.name, 'keeps': encodeResponseBodyRule(keeps)},
   });
 }
 
@@ -879,7 +899,12 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   const MayMakeWebRequestsToAnyAddress({
     required RuleName name,
     required Where where,
+    required this.keeps,
   }) : super(name, where);
+
+  /// What of a response's body reaches the trajectory, as
+  /// [GrantToMakeWebRequests.keeps].
+  final ResponseBodyRule keeps;
 
   @override
   _RuleKind get _kind => _RuleKind.makeWebRequestsToAnyAddress;
@@ -891,7 +916,7 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _kind.name},
+    'allows': {'kind': _kind.name, 'keeps': encodeResponseBodyRule(keeps)},
   });
 }
 
@@ -917,19 +942,23 @@ enum RulesTableFormat {
   /// Also reply-through-driver rows.
   v2,
 
-  /// Also follow-redirect rows, and fetch and web-request rows for any
-  /// address.
-  v3;
+  /// Also follow-redirect rows.
+  v3,
+
+  /// Fetch and web-request rows, named-site and any-address alike, each
+  /// saying what of a response it keeps. Only this format holds them, so a
+  /// table written before rows carried `keeps` is refused, never read as
+  /// keeping the whole body.
+  v4;
 
   bool _holds(_RuleKind kind) => switch (kind) {
-    _RuleKind.chooseCallSettings ||
-    _RuleKind.sendToMission ||
-    _RuleKind.fetch ||
-    _RuleKind.makeWebRequests => true,
+    _RuleKind.chooseCallSettings || _RuleKind.sendToMission => true,
     _RuleKind.replyThroughDriver => index >= v2.index,
-    _RuleKind.followRedirect ||
+    _RuleKind.followRedirect => index >= v3.index,
+    _RuleKind.fetch ||
+    _RuleKind.makeWebRequests ||
     _RuleKind.fetchFromAnyAddress ||
-    _RuleKind.makeWebRequestsToAnyAddress => index >= v3.index,
+    _RuleKind.makeWebRequestsToAnyAddress => index >= v4.index,
   };
 }
 
@@ -1170,11 +1199,17 @@ final class RulesVersion {
   /// [MayFetchFromAnyAddress] row is looked at only after every [MayFetch]
   /// row, so a fetch a named site's row grants carries that row's
   /// redirects, and only for a fetch under no sign-in.
+  ///
+  /// [keeps] is the row's rule for what of the response comes back, which
+  /// the airlock copies whole into the granted request. Whether it pairs
+  /// with what the fetch proposed to keep is checked there, by
+  /// `GrantedRequest.under`, the one place that rule lives.
   ({
     RuleName row,
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
+    ResponseBodyRule keeps,
   })?
   fetchGrantFor(
     Origin site,
@@ -1189,7 +1224,13 @@ final class RulesVersion {
         if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
           if (grant.from.redirectsFor(site, path) case final redirects?) {
-            return _withMissionRedirects(rule.name, redirects, site, at);
+            return _withMissionRedirects(
+              rule.name,
+              redirects,
+              grant.keeps,
+              site,
+              at,
+            );
           }
         }
       }
@@ -1200,6 +1241,7 @@ final class RulesVersion {
           return _withMissionRedirects(
             rule.name,
             const FollowsNoRedirect(),
+            rule.keeps,
             site,
             at,
           );
@@ -1214,15 +1256,18 @@ final class RulesVersion {
   /// [MayFollowRedirect] row covering [at] other than [site] itself. A
   /// redirect may never be sent on to the fetch's own site unsigned, so a
   /// row listing only that site gives the fetch nothing and isn't named.
+  /// [keeps] passes through unchanged.
   ({
     RuleName row,
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
+    ResponseBodyRule keeps,
   })
   _withMissionRedirects(
     RuleName row,
     RedirectRule own,
+    ResponseBodyRule keeps,
     Origin site,
     TrajectoryAddress? at,
   ) {
@@ -1245,6 +1290,7 @@ final class RulesVersion {
       version: entry,
       redirects: RedirectsTo.of(sites) ?? own,
       redirectRows: Set.unmodifiable(redirectRows),
+      keeps: keeps,
     );
   }
 
@@ -1312,8 +1358,15 @@ final class RulesVersion {
   ///
   /// A [MayMakeWebRequestsToAnyAddress] row is looked at only after every
   /// [MayMakeWebRequests] row, and only for a request under no sign-in, as
-  /// [fetchGrantFor] looks at its any-address rows.
-  ({RuleName row, EntryId version, RedirectRule redirects})?
+  /// [fetchGrantFor] looks at its any-address rows. [keeps] is the row's
+  /// rule for what of the response comes back, as [fetchGrantFor] answers
+  /// it.
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    ResponseBodyRule keeps,
+  })?
   webRequestsGrantFor(
     Origin site,
     WebPath path,
@@ -1330,7 +1383,12 @@ final class RulesVersion {
           if (grant.goesAs != goesAs) continue;
           if (grant.to.redirectsFor(site, path, replyEndpoint)
               case final redirects?) {
-            return (row: rule.name, version: entry, redirects: redirects);
+            return (
+              row: rule.name,
+              version: entry,
+              redirects: redirects,
+              keeps: grant.keeps,
+            );
           }
         }
       }
@@ -1342,6 +1400,7 @@ final class RulesVersion {
             row: rule.name,
             version: entry,
             redirects: const FollowsNoRedirect(),
+            keeps: rule.keeps,
           );
         }
       }

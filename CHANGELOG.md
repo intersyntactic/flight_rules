@@ -1,3 +1,12 @@
+## 0.25.0
+
+Every grant row says what of a response it keeps. Rules-file format `v4`; it deploys as a window of its own, with flight-rules.json rewritten in the same step.
+
+- **Breaking:** `GrantToFetch`, `GrantToMakeWebRequests`, `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` take a required `keeps`, is_web_request_vocabulary's `ResponseBodyRule`: `KeepsWholeBody`, or `KeepsJsonFields`, an allowlist of a JSON body's fields. On the wire it is `"keeps": {"rule": "wholeBody"}` or `{"rule": "jsonFields", "fields": {…}}`, beside a grant's `from` or `to` and `goesAs`, and beside an any-address row's `kind`. It is required, so no row keeps a whole body without saying so. It is the wall against Microsoft Graph's pre-signed download links that holds even if Graph ignores `$select`: no name holding `@` can be kept.
+- **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` also answer `keeps`, the granting row's rule, for the airlock to copy whole into the granted request. `GrantedRequest.under` refuses a rule that doesn't pair with what the request proposed to keep.
+- **Breaking:** rules-file format `v4`. Only it holds `fetch`, `makeWebRequests`, `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`, so a `v1` to `v3` table holding one is refused, never read as keeping the whole body. A table of only call-settings, send-to-mission, driver and follow-redirect rows is still written in the oldest format that holds it.
+- Two grants that differ only in `keeps` are different grants.
+
 ## 0.24.0
 
 - **Breaking:** depends on is_conversation_vocabulary ^0.9.0. Its `ReplyText` and `GrantedReplyKey` print their length, not their text. This package uses only `AddressInExternalSystem` from it, which is unchanged, so neither the rules-file format nor any refusal changes.

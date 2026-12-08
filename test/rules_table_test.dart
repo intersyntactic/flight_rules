@@ -9,6 +9,8 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart'
 import 'package:is_shapes/is_shapes.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show KeepsWholeBody;
 import 'package:test/test.dart';
 
 void main() {
@@ -70,7 +72,7 @@ void main() {
   JsonObject tableJson(List<Object?> rules, {Object? people}) =>
       JsonObject.decode(
         jsonEncode({
-          'format': 'v1',
+          'format': 'v4',
           'startingModel': starting.toJson(),
           'people': people ?? {},
           'rules': rules,
@@ -208,6 +210,7 @@ void main() {
             ),
           ),
           const GoesAsNobody(),
+          keeps: const KeepsWholeBody(),
         ),
       ),
     ]);
@@ -874,6 +877,7 @@ void main() {
               AddressPrefix.of(ledger, PathPrefix.parse('/api/')!),
             ),
             const GoesAsNobody(),
+            keeps: const KeepsWholeBody(),
           ),
         ),
       ]),
