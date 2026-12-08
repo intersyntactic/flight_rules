@@ -262,3 +262,112 @@ Each section below was written when its family returned, in arrival order.
 - Name the agent's mechanism for proposing a change as a given tool in a pinned set, and say it is dormant on builds without TEL.
 - Have the allow carry `GivenTools.bytes` and the station copy them, rather than check equality.
 - Put "open at position P" in flight_rules as one function the station and trajectory_runner both use.
+
+---
+
+## NoetherNullPointer's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The design conserves "who may change a mission's tools" only if three symmetries hold that it never proves: the acting agent's identity is the trajectory's own (not asserted), a hand-down's liveness is a function of the *newest* rules (not the whole history), and the station's stamp and the runner's routing are one fold, not two.
+
+**Producer first:** This change adds checks. Naming each producer and whether it can be deleted:
+
+- **Agent-identity check** (`HoldsRole(Agent(ActorId))`). Harm: an agent with no power — or one a participant prompt-injected — changes a mission's tools. Producer: the model's proposal, *if* the `ActorId` is read from the proposal bytes. That is model output, i.e. attacker-influenced text. Removable: read the actor from the proposing trajectory's own chain (the same way people's identities come from their admitted event, never a name the request asserts). Make the proposal structurally incapable of carrying identity. **→ DEFECT, first Fatal flaw.**
+- **`These(ts)` map check.** Harm: a change reaches a trajectory outside the mission, or a reader halts (denial). Producer: the station constructing `ts`. Removable: build `ts` from the station's own open-set so it *cannot* name a non-open or foreign trajectory; then the check is redundant. **→ DEFECT.**
+- **"Ended stays ended" latch.** Harm: a power a mission watched end quietly revives. Producer: the airlock's liveness rule reading only the newest rules. Removable: delete the latch; the base rule (root holds in the newest version) is derivable and revival is *not* unauthorized, since the root re-holds the power. **→ DEFECT.**
+- **Read-back id check** (`LogbookNoRestartChanges`). Producer: a corrupt/unreadable log entry. The station writes bytes and id together, so it cannot mismatch itself; this guards log integrity, which is not guaranteed. **Keep.**
+- **`couldEverFetch` at pin.** Producer: the operator pinning an unreachable set. Human producer, cannot be removed; it is a write-time validation. **Keep.**
+
+**Fatal flaws:**
+
+- **[Target 2 — confused deputy, unstated assumption]** "how the airlock knows the proposing agent's `ActorId`" is left *open*, and round 0's "new `Reach` case carrying it" does not say *from where*. For people the design gets this exactly right ("read from their own event and never from a name the request asserts"); for agents it does not. An agent acts "through its own proposal" — model output. If the id rides the proposal, the model names a powerful agent's id and the check is a no-op. The identity must be the trajectory's own actor, sourced from its chain, and the proposal must have no field to assert one.
+
+- **[Target 1 — wrong option-frame: kept state masquerading as derivation]** "An ended hand-down stays ended" is the invariant *"the root held at every rules version from the hand-down to the request."* That is a temporal predicate over the whole version history. The airlock's conserved quantity is "the newest rules in memory" (rules-table.md). A newest-snapshot cannot decide "held at *every* version"; you need either a per-hand-down lapsed latch, or a replay from the hand-down forward. The doc's "can be worked out during that fold rather than stored" is only true *within one run*; across a restart it is kept state rebuilt by full replay — exactly what the doc then flags as unproven. Worse, it is not a security invariant: a revived hand-down gives no power the root does not already hold, so the whole latch buys least-surprise at the cost of a restart-sensitive hidden variable. Delete it; the base rule is derivable and safe.
+
+- **[Target 3 — two folds where one suffices]** The design presents "two folds, and neither does the other's job": the station's per-mission stamp (later starts) and the runner's per-trajectory routing (open trajectories). Two independent folds of the same log are two invariants that must be proven equal at every position, and the doc gives them *different membership notions*: the stamp keys on mission, the routing keys on "live," and `These(ts)` is checked against `_trajectoryMissions`. The doc then contradicts itself on `These`: "names only trajectories open in that mission" vs. "a trajectory in `ts` that closed before the entry is simply not reached." Both cannot hold, and the disagreement is exactly where the station and the runner would route differently. A restart compounds it: a restart folds the log (routing) but must not re-stamp, or a trajectory that closed across a `ToolsChanged` gets S1 by routing and S2 by stamp. The stamp should be *the same `DecidedSoFar` fold*, with the reach defined so the two folds are provably one.
+
+**What holds:**
+
+- The trust split: the airlock decides, the station writes only what the airlock allowed, the sender table admits no quieter writer. An unauthorized `ToolsChanged` is structurally unable to reach the log — a genuine deletion of the producer, not a guard.
+- Whole-set entries: the fold is idempotent, so a replay or a double-application (restart, re-route) lands on the same set. This is the conserved quantity, and it is right.
+- Canonical bytes + typed `GivenToolsId`: a writer with its own encoding hashes to a different id and is refused, and the id cannot pass as another kind. Structural.
+- Programs fixed at admission *by the entry's type* — a tool change literally cannot represent "restart the runner." The type, not a check, carries it.
+- `OpenAndLater` as a default value, not a config read at decision time.
+
+**If RECAST, what to fold back:**
+
+- State that an agent's `ActorId` is read from the proposing trajectory's own chain (its actor, the analogue of the person's `event-admitted-to-mission`), and that the proposal carries no identity field. Make assertion structurally impossible.
+- Delete "ended stays ended." Liveness = (no take-back before the request) AND (the giver's root holds in the newest rules version before the request). If the latch is kept despite this, name it as *kept state* the airlock must rebuild from a full replay of every rules version since the hand-down, and prove the restart case.
+- Collapse the two folds into one. Define the station's stamp as the output of the same `DecidedSoFar` fold the runner uses; define `These(ts)` as the station's open-set *at the entry's position*, so the map and "live" are the same predicate by construction; and state explicitly that a restart folds the log (routing) and never re-stamps.
+---
+
+## CarnotCodeCarver's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The event-log foundation holds, but authority provenance and application are not closed designs yet. No real engine matches the Carnot cycle; a reviewer's job is to say how far short we are. Here the entropy comes from reconstructing one authorized change in several places.
+
+**Producer first:** The harms are unauthorized tool changes, duplicate or misdirected changes, revived delegated authority, and broken running trajectories. Triggers include forged identities, replayed allows, root-row removal and restoration, and unsupported tool removal. Our producers are respectively the airlock accepting asserted identity, the station reconstructing an effect from an allow bound only to tool bytes, authorization reconstructed without historical root continuity, and publication before affected drivers can represent the resulting history. These belong in the fatal flaws below. Structurally bind identity to admission, make an allow authorize one complete effect applied once, derive delegation validity from its exact root history, and establish driver compatibility before publication. Digest verification and strict decoding remain necessary: supplied tool bytes and log entries still cross trust boundaries.
+
+**Fatal flaws:**
+- Make duplicate or misdirected tool changes impossible: make the airlock's allow name one complete immutable effect—mission, reach, GivenToolsId, acting principal, authority provenance, and originating request—and make ToolsChanged a single application of that effect. Then independently reconstructing and checking those permission-bearing fields becomes unnecessary. Currently the station explicitly compares only the content id. An allow for set A does not by itself authorize applying A to a different mission or reach, and no consumed-allow rule prevents a crash or replay from applying an older change again after a newer one.
+- Agent identity is still an unanswered prerequisite for granting agents power. Adding an ActorId-bearing Reach case would merely move the assertion unless its producer is trusted. Derive the principal from the proposing trajectory's authenticated admission and ownership chain, and prohibit proposals from selecting their principal. Specify whether another trajectory belonging to the same agent may exercise the mission power. Stage 3 cannot safely ship its agent half before this binding exists.
+- An ended hand-down can be derived, but not from the newest rules version alone. Consider grant D under root R, removal of R, restoration of R, then restart and use of D. The final table cannot distinguish that history from uninterrupted authority. Bind D to its exact HoldsRole/RoleMay provenance and define the first historical transition that permanently ends it. Replay every relevant transition from D onward, or restore a checkpoint that preserves this derived fact. Also settle whether losing handDown alone ends existing grants, and whether narrowing then restoring a power revives its previously excluded portion. The current wording does not close those cases.
+- Driver refusal has no defined place in the authoritative application protocol. The document says a driver that cannot represent removed definitions refuses removal for its trajectories, while OpenAndLater promises every open trajectory receives the change. Publishing ToolsChanged and discovering incompatibility afterward produces divergent effective sets or broken histories. Establish representability before the single effect is committed; the rules pin alone cannot prove compatibility with each trajectory's existing history. Define how a concurrent start is included in that decision.
+- The two folds agree only if they share an exact lifecycle boundary. 'Open at this entry' must mean the same committed admission and closure entries for both station stamping and runner routing, including restart recovery. A start before ToolsChanged must receive the routed change; one after it must receive the changed stamp. Specify that routing is reconstructed from log position rather than current running processes, and that redelivery cannot duplicate the history note or application. Otherwise delayed followers can omit a change from a trajectory that was open at publication but has since closed.
+
+**What holds:**
+- Full replacement sets, canonical bytes, content ids, and ordered history provide a sound deterministic foundation.
+- Keeping program permissions fixed separates tool presentation from runner admission and avoids another mutable authority surface.
+- Operator pinning respects the owner's free-set decision while keeping unreviewed tool definitions out of provider requests through this mechanism.
+- One-hop delegation removes recursive authority walks. The four owner decisions need no reversal.
+- The stamp/routing split is sound when both derive lifecycle state from the same committed log order.
+
+**If RECAST, what to fold back:**
+- Define one authorized-effect object and its once-only application semantics before adding role machinery.
+- Specify authenticated principal derivation for both agents and people; person commands must bind the referenced event's exact command contents, not merely its speaker and trajectory.
+- Write the delegation lifecycle as a deterministic fold with explicit root provenance and termination rules. Verify remove/restore and narrow/restore histories across restart and checkpoint recovery.
+- Resolve driver compatibility before committing a mission-wide replacement, and specify the publication boundary for concurrent admissions.
+- Use boundary examples covering admission, closure, change, delayed routing, and restart to demonstrate agreement between the two folds.
+- Dijkstra: "Simplicity is prerequisite for reliability." Keep the necessary trust-boundary checks; delete the independently reconstructed authority they currently have to police.
+
+---
+
+## Tesla, the Arc-Prophet's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** Three fractures hum on one frequency: a hand-down whose death the newest-rules cache cannot remember, an agent who baptises himself on the proposal, and a mission stamp that has already walked away from the trajectories still open.
+
+**Producer first:** The new guards are real, and three of their producers are ours and can be deleted.
+
+The harm behind "an ended hand-down stays ended" is a deputy the room watched lose the power, changing a live mission's tools after a table edit made for something else. The trigger is a rules version that drops the root and a later version that puts it back, or a restart. The producer is the decider treating "the root row sits in the newest version" as if that row had been present for the whole interval. That producer can be deleted. A `HandedDown` names the one rules `EntryId` it was cut from, and it is alive only while that entry is still the newest. A newer version leaves the old hand-down dead by the shape of the reference, so a restored row has nothing to wake. The interval scan, the restart caveat in "Handing down: one hop", and "deciding a receiver's use is one lookup" then have nothing left to guard.
+
+The harm behind an agent `ActorId` check is a trajectory that was never given the power rewriting the tools of one that was. The producer is the proposal body, which the model writes, carrying the id the airlock will trust. Planted text is only the trigger. The producer can be deleted. The proposal has no actor field. The airlock reads the agent from the admission entry the station wrote, cited by entry id the way a person's request cites `entryOn`. There is then no asserted id to validate.
+
+The harm behind "a driver that can't refuses the removal" is a trajectory that has been open for weeks failing its next call, or quietly keeping the tool the operator removed. The producer is the station writing `ToolsChanged` onto the log before any driver can speak, in "One entry per change" and again under the model drivers. A refusal downstream of a durable entry cannot unwind it. The producer can be deleted by holding the kind back until every live driver can send a past call with no definition for the removed tool. The veto then has no moment in which it could act.
+
+An absent `reach` defaulting to `OpenAndLater` is a fallback, and it is ours. The harm is one trajectory's edit landing on every open trajectory and every later start. The producer is the decoder inventing the widest case where the entry said nothing. Delete it by making `reach` required on the type. The command writes `OpenAndLater` when that is the choice the person made.
+
+Two checks stay because their producer cannot be removed. Unpinned tool bytes have to cross to a provider if a live mission is ever to gain a tool, so the content-id pin stays. `couldEverFetch` at pin time is the old dead-tool alarm from `rules-table.md`. It does not bind the set to the grants it will meet later. I am not stacking a second alarm on it. The human pin is the review, and it is a snapshot.
+
+**Fatal flaws:**
+- Make quiet revival impossible: a `HandedDown` is alive only while the rules `EntryId` it names is still newest, so a restored root has no handle to pick the old deputy up. Then the lapse fold, the restart special case, and the one-lookup claim in "Handing down: one hop" become unnecessary. As written, liveness is an absence inside an interval, and the airlock decides from the newest table ("When rules change: live" in `rules-table.md` keeps that table and no earlier one). A restart that rebuilds the cache, or a version that drops `HoldsRole` / `RoleMay` and a later version that writes them back, plays the hand-down again. The section admits this holds only if every version since the hand-down is refolded. That is kept state in a derivation costume, and the failure direction is the power returning at 3am.
+- Make impostor authority impossible: strip the actor off the proposal and read `ActorId` from the station's admission entry. "An agent acts by its own proposal" leaves the id open, and the path it sketches is a `Reach` case the requester fills in. Nothing in the log today says who is asking, the sender table names the loop's system user, and the model is the thing the same section says will obey planted text. "Order of work" then ships that half first ("an agent's half can ship before people's commands") while the person's path, which already refuses assertion, waits on task 82. The same hole is the giver of a hand-down and the giver of a take-back, once an agent can be a root.
+- Make the two tool-folds one function. In "One entry per change, folded by position", at a `LaterOnly` entry, for every trajectory that started before it and is still open, the station's `_makeups` value is already the new `GivenTools` and the route has applied nothing. That map is the mission's makeup today (`decided.dart`, one value keyed by mission). The next reader that asks it "what is this open trajectory running?" gets the later-start answer. A `These` of every trajectory that is open now leaves the same map untouched, so the next trajectory in the channel, including a new one at the same address after the old one ends, reverts. Separately, the driver veto is a third fold the reach algebra does not know: the stamp swaps, one weeks-long trajectory keeps the old set, and replay from the log will not match the live route unless "open at this position" is a single pure function of the log that both the stamp and the runner call. Two processes, two memories, one entry. The glass is the day those memories differ by one start.
+
+**What holds:**
+- The airlock decides and the station writes, reading an allow and a content id, never the rules table. That trust line is the right one.
+- A `ToolsChanged` carries the whole `GivenTools` in canonical bytes, hashed as `GivenToolsId`. A lost earlier entry fails loud. A full replacement applied twice is the same set, so a double fold does not compound.
+- Unpinned bytes never reach a provider, and a free set becomes a catalogue id before any model sees it. The ceiling stays in the operator's version.
+- One hop is in the type: the handed power has no `handDown`, and only a root request can produce a `HandedDown`. There is no chain to walk.
+- A person's command cites their own admitted event, and the speaker is read from that body. That half is already the right shape.
+- Programs stay fixed at admission because the entry cannot name them. Fetch and web grants stay live at the call, so a new tool spends a grant only when a row still covers the request.
+- The past-call fix in agent_loop (answer from the log, not from the current name set) is right on its own.
+- `Anywhere` cannot be written for these rows, so one line cannot retune every mission.
+
+**If RECAST, what to fold back:**
+- In "Handing down: one hop", delete the derived-lapse paragraph, the restart caveat, and "one lookup." A `HandedDown` stores the rules `EntryId` it was decided under and is dead once a newer rules entry exists. Narrowing is a fresh hand-down by the root. A take-back remains for ending one hand-down while that version is still newest. Revival is then unrepresentable, including across a restart that only reloads the newest table.
+- In "An agent acts by its own proposal" and "Order of work", the proposal carries no `ActorId`. The airlock resolves the agent by entry id from the trajectory admission the station wrote, the same move as the person's `entryOn` path. Until that field exists, the only writer of a tool change is the operator command. Cut the sentence that ships the agent's half first.
+- In "One entry per change, folded by position", replace the stamp update and the runner route with one function, `toolsAt(trajectory, logPosition)`, living where both can call it. Define `OpenAndLater`, `LaterOnly`, and `These` only inside it. The station stamps a new start by calling it at the start's position. The runner delivers to open trajectories by calling it at the entry's position. `_makeups` stops meaning "the tools of this mission." `reach` is a required field with no absent case. The command writes `OpenAndLater` in full when the person chooses the wide setting. Drop the per-driver refusal. The kind stays unshipped until each live driver can send a past call whose tool is gone.
