@@ -268,23 +268,26 @@ power on for one agent without an operator edit.
   root holder's request can produce a hand-down. So every chain is one hop
   long, a cycle can't be built, and there is no chain walk and no fixed
   point.
-- **A hand-down ends by an entry, and an ended one stays ended** (infra-57's
-  proposal, built in round 2). When the airlock notes a rules version
-  under which a hand-down's root no longer gives at least the handed power
-  (the row is gone, its `handDown` is off, or it was narrowed below what
-  was handed), it writes `HandDownEnded` for that hand-down in the same
-  step, before it reads the next entry. So a root that is removed and later
-  restored revives nothing, and the giver hands down again. Narrowing then
-  restoring can't revive part of a power either: narrowing below the handed
-  power ends the hand-down whole.
+- **An ended hand-down stays ended** (infra-57's proposal). When the airlock
+  notes a rules version under which a hand-down's root no longer gives at
+  least the handed power (the row is gone, its `handDown` is off, or it was
+  narrowed below what was handed), it marks that hand-down ended, in the
+  same step, before it reads the next entry. So a root that is removed and
+  later restored revives nothing, and the giver hands down again. Narrowing
+  then restoring can't revive part of a power either: narrowing below the
+  handed power ends the hand-down whole.
+- **"Ended" is derived, not written.** The airlock replays the whole log from
+  the start on every restart: it subscribes with no starting position
+  (`bin/airlock_service.dart:80`) and keeps no read checkpoint (airlock-39).
+  So every rules version is noted again, in order, and the ended marks are
+  rebuilt exactly. No entry is needed, and none is written. **The
+  dependency:** if the airlock ever resumes from a checkpoint, the set of
+  ended hand-downs must be in that checkpoint, or a restored root revives
+  them.
 - **Deciding a receiver's use is one lookup.** At a request's position, the
   receiver holds what a `HandedDown` entry earlier in the log gave it, as
-  long as neither a take-back nor a `HandDownEnded` for that entry comes
-  before the request. "Ended" is positional, like everything else, so a
-  restart and a replay read it back from the log, and the airlock needs no
-  history of old rules versions. *For airlock-39:* the end is written in
-  the same step that notes the version, and a restart resumes from a rules
-  entry whose ends weren't all written.
+  long as no take-back of it comes before the request and it isn't marked
+  ended.
 - **A take-back names the one `HandedDown` entry it ends**, by entry id, and
   only that entry's giver may write it. A giver who handed down twice takes
   back each one separately.
@@ -332,8 +335,10 @@ airlock decides like a person's request, against the same pinned sets.
 **The proposal carries no identity.** The model writes the proposal, and
 the model is the thing that obeys planted text, so an id it carried would
 be an id the model chose. The airlock resolves the agent from the station's
-admission entry for the proposing trajectory, which names the agent that
-runs it, and reads it by entry id through `entryOn`, as the person's path
+admission entry for the proposing trajectory, which is to name the agent
+that runs it. The airlock already keeps each trajectory's admission
+(`_admissionOf`, `decide_reach.dart:74`) and reads it at decision time
+(`:114`), and it reads the agent from it through `entryOn`, as the person's path
 reads the person's event. It never uses the process user: loops run as
 pooled `loop-<n>` users, so a row naming one would grant the power to
 whichever trajectory drew that user next. A role naming an agent covers
@@ -406,7 +411,7 @@ replay folds the rules version and the entry, not the record's claims.
    `_answerTo` fix. **Release gate:** `ToolsChanged` ships only once every
    live model driver can send a past call whose tool is gone.
 3. **Roles**: the new rules-file format, `HoldsRole` and `RoleMay`,
-   `HandedDown`, its take-back and `HandDownEnded`, and the airlock
+   `HandedDown` and its take-back, and the airlock
    deciding a person's request and an agent's proposal. The agent half
    needs the station's admission to name the agent, and a pinned set
    containing the change-tools tool.

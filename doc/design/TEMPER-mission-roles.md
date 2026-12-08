@@ -288,6 +288,14 @@ the folds, were still a step short.
    *For airlock-39 in round 3:* the end must be written in the same step
    that notes the version, and a restart must resume from a rules entry
    whose ends weren't all written yet.
+   **Revised after the owner's answer (21:12):** the entry is dropped. The
+   flaw's premise, that a restarted airlock knows only the newest rules
+   version, was false. The airlock subscribes with no starting position
+   (`bin/airlock_service.dart:80`, checked) and replays every entry on every
+   restart, so it notes every rules version again and rebuilds the ended
+   marks exactly. infra-57's "derive it in the fold" was right. The rule
+   stays (an ended hand-down stays ended); only the entry goes. The design
+   names the dependency: a future read checkpoint must carry the ended set.
 4. **The allow names one whole effect, applied once** (Carnot; Maxwell's
    "copy, don't compare"). The airlock's allow carries the mission, the
    reach, `GivenTools.bytes` and its id, the principal, the root it rests on
