@@ -218,3 +218,47 @@ The entry type that cannot carry programs or network already makes that widening
 - `RoleMay` and `HoldsRole`, when they come, are people-only, `InMission` only, one record per `(role, where)` or the file is unreadable, and the power names catalogue content ids pinned in the reviewed table. No `ChangesToolsFreely`, no `SetsToolReach`, no hand-down, no agent holder, no chain walk. Narrowing is a new rules version. The commander field is untouched until crossings have a sealed "which agent sends" case.
 - A person's command is a station-written entry carrying the exact content id from that person's event, the settings-choice shape. Strike the sentence that a tool adds no reach; say plainly that a new tool lights whatever live grant will cover its proposals, and that an operator catalogue pin is the review of that lighting.
 - Keep the `_answerTo` fix, the type split inside `TrajectoryMakeup`, and the format window. Leave open questions 3, 4, 5, and 9 closed by deletion, and 2 closed as content ids in the table. Question 6 stays a one-line rule: a proposal already allowed still runs; a call not yet proposed is judged against the tools at its own log position. Question 7 becomes an explicit history rule for the drivers: a past call is sent in a form that does not require the removed tool's definition to still be in the live set, and if a driver cannot do that, that driver refuses removal rather than killing the trajectory.
+
+---
+
+# TEMPER — mission-roles.md, round 2  ⏳ STRIKE IN PROGRESS
+
+**Overall verdict:** _pending: 1 of 4 families returned (Maxwell)._
+**Struck:** dt-1796723769, 8 Dec from 20:58 AEDT, on mission-roles.md at 7e9b595, plus `rules-table.md` as context and an author's scope note (Nick's four decided calls aren't up for strike; strike hardest at "an ended hand-down stays ended" across a restart, an agent's `ActorId`, and the stamp-versus-routing split). Landed so far: Maxwell.
+
+> **Cited but not sent, on purpose.** The design cites `TEMPER-mission-roles.md`
+> (this file). Round 2's reviewers didn't see round 1's strikes, so each one
+> struck the fold fresh rather than grading it against round 1's findings.
+
+Each section below was written when its family returned, in arrival order.
+
+## MaxwellMergeSlam's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The fold settled where a change lives and who writes it. But the three things that make an agent a holder are each one unstated step from working: what an agent's id names, how an agent proposes a change at all, and how "ended" survives a restart.
+
+**Producer first:** The checks this round adds or hardens: the receiver-use lookup (hand-down, no take-back, root still holds), "an ended hand-down stays ended", the allow-id-equals-written-id check, and `These(ts)` ⊆ mission.
+- **A revived hand-down.** The harm: an agent regains a power the people in the mission saw end, because a table edit made for another reason restored its giver's row. The trigger is that table edit. The producer is ours: the lookup reads only the newest rules version before the use, so it can't see a lapse in between. Making "stays ended" depend on the airlock re-scanning every rules version since the hand-down is a check over history the airlock doesn't keep. `rules-table.md` says a version "is dropped once no trajectory's last Allow names it". The producer can be removed: when the airlock notes a rules version under which a hand-down's root no longer holds, the end becomes a log entry (`HandDownEnded`, naming the hand-down and the version), written once by the airlock's own user. "Ended" is then positional like everything else, and restart and replay read it back. The re-scan is no longer needed.
+- **Set A allowed, set B written.** The allow-id check guards the station writing tools the airlock never allowed. The producer is the station composing `ToolsChanged` from its own copy of the request. It can be removed: the station copies the bytes from the allow itself, the allow carrying `GivenTools.bytes`, so no second source of bytes exists to disagree. The equality check then has nothing left to catch.
+- **`These(ts)` outside the mission.** The producer is a request naming trajectories by bare id. If `These` holds ids the station resolves against `_trajectoryMissions` at decide time, and the request can't name another mission's trajectory in the first place because the request is scoped by the mission it was admitted to, the readers' "unreadable, stop" check stays only as defence against a corrupt log. That is the right reason to keep it.
+
+**Fatal flaws:**
+- **Make a revived hand-down impossible: write its end as an entry** (missing failure mode, restart). As written, "the giver's root still holds in the newest rules version before the request" can't express "stayed ended". infra-57's "derive it in the fold" holds only if the airlock rebuilds from every rules version since the oldest live hand-down. The rules table says old versions are dropped from memory, and the doc never says the airlock replays from log start on restart. Either commit to that replay and price it (unbounded with mission age), or write `HandDownEnded` when the lapse is noted. The entry also fixes the asymmetry with take-back, which is already an entry.
+- **Unstated assumption: an agent's `ActorId` names a stable agent** (option-frame). `HoldsRole(Agent(ActorId))` assumes the id a row names is the same agent every time. Loops run as pooled process users (`loop-<n>`, agent_loop PR 115's `LoopUser`), and a trajectory gets whichever one is free. If the id the airlock checks is, or is derived from, the process user, then a row naming an agent grants power to whichever trajectory next draws that loop user. The id must come from the trajectory's admission, the station's decision naming which agent runs it, and the airlock must read it from that admission entry through `entryOn`, never from the proposal or the process. Answer this before round 3. It is the agent half of the identity question, and the doc leaves it open.
+- **Missing mechanism: how an agent proposes a change** (unstated assumption). An agent acts by proposing, and a model proposes only through a tool it was given. The doc never says what the agent calls. If it is a given tool (`change_tools(set)`), then that tool must itself be in a pinned set, so the operator's pin is a second switch, and on the checked_json 0.6 build no given tool runs, so no agent can use the power at all until TEL publishes. If it is a built-in action of agent_loop, it bypasses the catalogue's review of what the model is shown. Pick one. Maxwell's bet is the given tool: "off by default" then holds twice, once by row and once by pin.
+- **Two definitions of "open"** (coupling). The station checks `These(ts)` against its own map at decide time, and trajectory_runner routes to trajectories "live" at the entry's position. If the station counts a trajectory open that the runner has already closed (or the reverse), one side routes a change the other says can't exist. Make "open at position P" one fold in flight_rules that both call, over the same admission and close entries.
+
+**What holds:**
+- One mission-scoped `ToolsChanged` with a closed reach; stamp for later starts, routing for open ones; the fold "admission, then each routed change after the start".
+- The airlock decides and the station writes from the allow, so the station never reads rules content.
+- One-hop by type: a received power has no `handDown` field, so no chain or cycle can be built.
+- The content id over the exact carried bytes, failing closed on non-canonical writers.
+- A person's identity from their own admitted event via `entryOn`.
+
+**If RECAST, what to fold back:**
+- Add `HandDownEnded(handDown, rulesVersion)`, written by the airlock when it notes a version under which the root no longer holds. The receiver-use lookup becomes: a hand-down before the request, and no take-back or `HandDownEnded` for it before the request.
+- State where an agent's `ActorId` comes from: the station's admission of the trajectory, read by the airlock through `entryOn`, never the process user or the proposal.
+- Name the agent's mechanism for proposing a change as a given tool in a pinned set, and say it is dormant on builds without TEL.
+- Have the allow carry `GivenTools.bytes` and the station copy them, rather than check equality.
+- Put "open at position P" in flight_rules as one function the station and trajectory_runner both use.
