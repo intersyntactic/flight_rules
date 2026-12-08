@@ -180,10 +180,30 @@ as a bot leased to another.
   column, so a request as someone still needs a row for its site, and a
   row for that site answers before the any-address row does. A rules
   version is a logbook entry, so the logbook shows whenever one is in force.
-- Formats: `v1` holds the first four kinds, `v2` adds
-  `replyThroughDriver`, and `v3` adds `followRedirect`,
-  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`. A reader refuses
-  a kind its table's format doesn't hold.
+- `keeps`: every fetch and web-request grant, and both any-address rows,
+  says what of a response reaches the trajectory, as
+  is_web_request_vocabulary's `ResponseBodyRule`: `{"rule": "wholeBody"}`,
+  or `{"rule": "jsonFields", "fields": {…}}`, an allowlist of JSON fields at
+  any depth, each `true` or holding its own fields. A grant writes it as
+  `"keeps"` beside `from` or `to` and `goesAs`, and an any-address row
+  beside its `kind`. It is required, so no row keeps the whole body without
+  saying so. `fetchGrantFor` and `webRequestsGrantFor` answer the row's
+  rule as `keeps`, and the airlock copies it whole into the granted
+  request, where `GrantedRequest.under` refuses one that doesn't pair with
+  what the request proposed to keep. An allowlist names fields, not what
+  they hold, and one name can mean two things: a Graph listing's `url`
+  under `thumbnails`, and `webUrl` under an anonymous sharing link's
+  `link`, are links that work without a sign-in. Name the fields a tool
+  needs, as a folder listing keeps `value`'s `name`, `size`,
+  `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
+  so Graph's `@microsoft.graph.downloadUrl` never can.
+- Formats: `v1` holds the call-settings and send-to-mission kinds, `v2`
+  adds `replyThroughDriver`, `v3` adds `followRedirect`, and `v4` adds
+  `fetch`, `makeWebRequests`, `fetchFromAnyAddress` and
+  `makeWebRequestsToAnyAddress`, each carrying `keeps`. Only `v4` holds
+  those four, so a table written before they carried `keeps` is refused,
+  never read as keeping the whole body. A reader refuses a kind its table's
+  format doesn't hold.
 - `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
   while each trajectory's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's

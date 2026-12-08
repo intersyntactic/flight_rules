@@ -9,7 +9,16 @@ import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder;
+    show
+        FollowsNoRedirect,
+        JsonFieldName,
+        JsonFieldsToKeep,
+        KeepsJsonFields,
+        KeepsWholeBody,
+        KeptScalar,
+        RedirectRule,
+        RedirectsStayUnder,
+        ResponseBodyRule;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
@@ -70,16 +79,18 @@ void main() {
       EntryId version,
       RedirectRule redirects,
       Set<RuleName> redirectRows,
+      ResponseBodyRule keeps,
     })?
     granted,
   ) => switch (granted) {
     null => null,
-    (:final row, version: _, redirects: _, redirectRows: _) => switch (rules
-        .rules
-        .rowNamed(row)) {
-      MayFetch(:final grant) => grant,
-      final other => fail('granted by $row, which is $other, not a fetch row'),
-    },
+    (:final row, version: _, redirects: _, redirectRows: _, keeps: _) =>
+      switch (rules.rules.rowNamed(row)) {
+        MayFetch(:final grant) => grant,
+        final other => fail(
+          'granted by $row, which is $other, not a fetch row',
+        ),
+      },
   };
 
   /// The grant of the web-request row [granted] names in [rules], or null
@@ -87,12 +98,17 @@ void main() {
   /// that is not a web-request row in [rules].
   GrantToMakeWebRequests? webRequestGrantOf(
     RulesVersion rules,
-    ({RuleName row, EntryId version, RedirectRule redirects})? granted,
+    ({
+      RuleName row,
+      EntryId version,
+      RedirectRule redirects,
+      ResponseBodyRule keeps,
+    })?
+    granted,
   ) => switch (granted) {
     null => null,
-    (:final row, version: _, redirects: _) => switch (rules.rules.rowNamed(
-      row,
-    )) {
+    (:final row, version: _, redirects: _, keeps: _) => switch (rules.rules
+        .rowNamed(row)) {
       MayMakeWebRequests(:final grant) => grant,
       final other => fail(
         'granted by $row, which is $other, not a web-request row',
@@ -121,10 +137,28 @@ void main() {
   final fetchDrive = GrantToFetch(
     FromAddressesUnder(driveAbc),
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final fetchDocs = GrantToFetch(
     FromAddressesUnder(under(docs, '/')),
     const GoesAsNobody(),
+    keeps: const KeepsWholeBody(),
+  );
+  // What of a listing reaches the model: each item's name, size, time and
+  // folder, never the pre-signed download link Graph adds when $select is
+  // left off.
+  JsonFieldName name(String n) => JsonFieldName.parse(n)!;
+  final listingFields = KeepsJsonFields(
+    JsonFieldsToKeep.of({
+      name('value'): JsonFieldsToKeep.of({
+        name('name'): const KeptScalar(),
+        name('size'): const KeptScalar(),
+        name('lastModifiedDateTime'): const KeptScalar(),
+        name('folder'): JsonFieldsToKeep.of({
+          name('childCount'): const KeptScalar(),
+        })!,
+      })!,
+    })!,
   );
   // One folder of a Graph drive, as documents_module reads it: the folder's
   // listing, and a file in it by name.
@@ -142,10 +176,12 @@ void main() {
       PathPattern.parse('/v1.0/drives/b!d_1/items/01F:/{name}:/content')!,
     ])!,
     GoesAsSignIn(bot),
+    keeps: listingFields,
   );
   final toOwnReplies = GrantToMakeWebRequests(
     ToOwnReplyEndpoint.of([teams])!,
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final rules = version(
     fetches: [fetchDrive, fetchDocs, folderGrant],
@@ -173,6 +209,7 @@ void main() {
         version: entry,
         redirects: const FollowsNoRedirect(),
         redirectRows: const {},
+        keeps: const KeepsWholeBody(),
       )),
       throwsA(isA<TestFailure>()),
     );
@@ -181,6 +218,7 @@ void main() {
         row: fetchRow,
         version: entry,
         redirects: const FollowsNoRedirect(),
+        keeps: const KeepsWholeBody(),
       )),
       throwsA(isA<TestFailure>()),
     );
@@ -253,7 +291,11 @@ void main() {
   test('a fetch grant never lets a web request through, nor the reverse', () {
     final fetchOnly = version(
       fetches: [
-        GrantToFetch(FromAddressesUnder(under(teams, '/')), GoesAsSignIn(bot)),
+        GrantToFetch(
+          FromAddressesUnder(under(teams, '/')),
+          GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
+        ),
       ],
     );
     expect(
@@ -273,6 +315,7 @@ void main() {
         GrantToMakeWebRequests(
           ToAddressesUnder(under(teams, '/')),
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
@@ -381,7 +424,11 @@ void main() {
     RulesVersion replyingAs(List<GoesAs> goesAs) => version(
       webRequests: [
         for (final as in goesAs)
-          GrantToMakeWebRequests(ToOwnReplyEndpoint.of([teams])!, as),
+          GrantToMakeWebRequests(
+            ToOwnReplyEndpoint.of([teams])!,
+            as,
+            keeps: const KeepsWholeBody(),
+          ),
       ],
     );
 
@@ -489,6 +536,7 @@ void main() {
         GrantToMakeWebRequests(
           ToOwnReplyEndpoint.of([slack])!,
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
@@ -562,7 +610,11 @@ void main() {
     final fixed = under(teams, '/v3/conversations/x/');
     final toFixed = version(
       webRequests: [
-        GrantToMakeWebRequests(ToAddressesUnder(fixed), GoesAsSignIn(bot)),
+        GrantToMakeWebRequests(
+          ToAddressesUnder(fixed),
+          GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
+        ),
       ],
     );
     expect(
@@ -623,6 +675,7 @@ void main() {
     final leasedGrant = GrantToMakeWebRequests(
       ToAddressesUnder(everywhere),
       GoesAsBotLeasedFrom(agents),
+      keeps: const KeepsWholeBody(),
     );
     RulesVersion allowing(List<GrantToMakeWebRequests> grants) =>
         version(webRequests: grants);
@@ -717,6 +770,7 @@ void main() {
       final byNameGrant = GrantToMakeWebRequests(
         ToAddressesUnder(everywhere),
         GoesAsSignIn(researcher1),
+        keeps: const KeepsWholeBody(),
       );
       final byName = allowing([byNameGrant]);
       // researcher1 is leased to another trajectory: the grant by name
@@ -739,6 +793,7 @@ void main() {
         GrantToMakeWebRequests(
           ToAddressesUnder(everywhere),
           GoesAsSignIn(researcher1),
+          keeps: const KeepsWholeBody(),
         ),
       ]);
       expect(
@@ -849,6 +904,7 @@ void main() {
           GrantToMakeWebRequests(
             ToOwnReplyEndpoint.of([teams])!,
             GoesAsSignIn(bot),
+            keeps: const KeepsWholeBody(),
           ),
         ],
       );
@@ -885,12 +941,17 @@ void main() {
           GrantToMakeWebRequests(
             ToOwnReplyEndpoint.of([teams])!,
             GoesAsSignIn(bot),
+            keeps: const KeepsWholeBody(),
           ),
         ],
       );
-      ({RuleName row, EntryId version, RedirectRule redirects})? requestUnder(
-        ReplyEndpoint endpoint,
-      ) => ownReply.webRequestsGrantFor(
+      ({
+        RuleName row,
+        EntryId version,
+        RedirectRule redirects,
+        ResponseBodyRule keeps,
+      })?
+      requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
         teams,
         path('/amer/v3/conversations/19%3Aabc/activities'),
         bot,
@@ -961,15 +1022,17 @@ void main() {
           GrantToMakeWebRequests(
             ToOwnReplyEndpoint.of([teams])!,
             GoesAsSignIn(bot),
+            keeps: const KeepsWholeBody(),
           ),
         ],
       );
 
-      test('a table with a driver row needs v2, and one without, v1', () {
+      test('a table with a driver row needs v2, and one with no row, v1', () {
         expect(anywhere.rules.oldestFormatHolding, RulesTableFormat.v2);
         expect(anywhere.rules.toJson().string('format'), 'v2');
-        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v1);
-        expect(webReply.rules.toJson().string('format'), 'v1');
+        final empty = version();
+        expect(empty.rules.oldestFormatHolding, RulesTableFormat.v1);
+        expect(empty.rules.toJson().string('format'), 'v1');
       });
 
       test('a table with a driver row is never written as v1', () {
@@ -978,10 +1041,18 @@ void main() {
           anywhere.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
           'v2',
         );
-        expect(
-          webReply.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
-          'v2',
-        );
+      });
+
+      test('a table with a grant row needs v4, as each says what it keeps', () {
+        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v4);
+        expect(webReply.rules.toJson().string('format'), 'v4');
+        for (final older in [
+          RulesTableFormat.v1,
+          RulesTableFormat.v2,
+          RulesTableFormat.v3,
+        ]) {
+          expect(webReply.rules.toJsonAs(older), isNull, reason: older.name);
+        }
       });
 
       test('a v1 table holding a driver row is refused, naming the row', () {
@@ -1260,6 +1331,7 @@ void main() {
         GrantToFetch(
           FromAddressesUnder(under(docs, '/leased/')),
           GoesAsBotLeasedFrom(agents),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
@@ -1337,15 +1409,79 @@ void main() {
     expect(const GoesAsNobody() == GoesAsSignIn(bot), isFalse);
     expect(GoesAsSignIn(bot) == const GoesAsNobody(), isFalse);
     final docsRoot = FromAddressesUnder(under(docs, '/'));
+    const whole = KeepsWholeBody();
     expect(
-      GrantToFetch(docsRoot, const GoesAsNobody()) ==
-          GrantToFetch(docsRoot, GoesAsSignIn(bot)),
+      GrantToFetch(docsRoot, const GoesAsNobody(), keeps: whole) ==
+          GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: whole),
       isFalse,
     );
     expect(
-      GrantToFetch(docsRoot, GoesAsSignIn(bot)) ==
-          GrantToFetch(docsRoot, GoesAsSignIn(SignIn.parse('other-bot')!)),
+      GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: whole) ==
+          GrantToFetch(
+            docsRoot,
+            GoesAsSignIn(SignIn.parse('other-bot')!),
+            keeps: whole,
+          ),
       isFalse,
+    );
+  });
+
+  test('grants differing only in what they keep are different grants', () {
+    final docsRoot = FromAddressesUnder(under(docs, '/'));
+    GrantToFetch keeping(ResponseBodyRule keeps) =>
+        GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: keeps);
+    expect(keeping(const KeepsWholeBody()) == keeping(listingFields), isFalse);
+    expect(keeping(listingFields) == keeping(const KeepsWholeBody()), isFalse);
+    final namesOnly = KeepsJsonFields(
+      JsonFieldsToKeep.of({name('name'): const KeptScalar()})!,
+    );
+    expect(keeping(listingFields) == keeping(namesOnly), isFalse);
+    // Built twice, one rule: equal, and equal hashes.
+    final again = KeepsJsonFields(
+      JsonFieldsToKeep.of({name('name'): const KeptScalar()})!,
+    );
+    expect(keeping(namesOnly), keeping(again));
+    expect(keeping(namesOnly).hashCode, keeping(again).hashCode);
+  });
+
+  test("the lookups answer the granting row's keep rule", () {
+    expect(
+      fetch(
+        graph,
+        '/v1.0/drives/b!d_1/items/01F/children'
+        r'?$select=name,size,lastModifiedDateTime,folder',
+        bot,
+      )?.keeps,
+      isA<KeepsJsonFields>(),
+    );
+    expect(
+      rules
+          .fetchGrantFor(
+            graph,
+            path(
+              r'/v1.0/drives/b!d_1/items/01F/children'
+              r'?$select=name,size,lastModifiedDateTime,folder',
+            ),
+            bot,
+            leasedNow: const {},
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps,
+      same(listingFields),
+    );
+    expect(
+      rules
+          .fetchGrantFor(
+            docs,
+            path('/a'),
+            null,
+            leasedNow: const {},
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps,
+      isA<KeepsWholeBody>(),
     );
   });
 
