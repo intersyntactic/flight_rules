@@ -178,7 +178,11 @@ the operator's reviewed table in its trust role. So a change goes:
 3. The station, on reading an allow, writes `ToolsChanged` on its decision
    chain after the tip, naming the allow it rests on. So its position
    relative to admissions is exact. The new kind gets `extends:` lines like
-   the station's five decision kinds.
+   the station's five decision kinds. It writes one only when the allow's
+   content id equals the id of the `GivenTools` it writes, so an allow for
+   set A can never carry set B. Reading the airlock's verdict and that id is
+   a new `reads: grant` for the station (`bin/subscribed_kinds.dart` prints
+   it, and infra's manifest lists it); it reads no rules content.
 
 A change is decided against **the newest rules entry before its proposal in
 logbook order**, as every action is (`rules-table.md`, "Newest"). The airlock
