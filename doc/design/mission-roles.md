@@ -1,8 +1,8 @@
 # Mission roles: who may change a running mission's tools
 
 Status: design, not built. Round 1 of /design-temper returned RECAST
-(`TEMPER-mission-roles.md`), and this is the fold. Four questions in it are
-Nick's (below). Trust boundary: it changes what the airlock trusts. Lead:
+(`TEMPER-mission-roles.md`), and this is the fold, with Nick's four calls
+answered (below). Trust boundary: it changes what the airlock trusts. Lead:
 flight_rules. Owners: flight_rules (role rows and catalogue pins in the
 rules table), the airlock (decides each change), docking_station (writes the
 change entry and stamps new starts), trajectory_runner (routes one mission
@@ -35,8 +35,10 @@ Nick ruled (8 Dec, 19:37 to 19:49, through infra-57):
    reviewed in infra, pinned by sha256 and written by `write_rules_version`.
 5. The type is named `GivenTools`.
 
-Round 1 proposes narrowing parts of 1, 3 and 4. Those are Nick's calls, set
-out under "Nick's calls" and not assumed anywhere else in this doc.
+Round 1 proposed narrowing parts of 1, 3 and 4. Nick answered each (20:47 to
+20:55), set out under "Nick's calls": agents may hold tool-changing power,
+off by default; hand-down is one hop; free sets are pinned before use; and
+a change reaches every open trajectory by default.
 
 ## Words
 
@@ -258,9 +260,12 @@ power on for one agent without an operator edit.
   stays ended.** If a root row is removed and later comes back, its
   hand-downs don't revive; the giver hands them down again. Otherwise a
   power the people in the mission watched end would quietly come back with
-  a table edit made for some other reason. The cost is that the airlock
-  must record, when it notes a rules version, which hand-downs' roots
-  lapsed. That makes this one piece of kept state, not a lookup.
+  a table edit made for some other reason. The airlock already folds rules
+  versions in log order, so "this root lapsed at version N" can be worked
+  out during that fold rather than stored (infra-57). A reviewer should
+  check that this holds across an airlock restart: it does only if the
+  airlock rebuilds from every rules version since the hand-down, not just
+  the newest.
 
 **The commander stays a field**: exactly one, an agent. Crossings go out
 through one agent (the crossing design), and `HoldsRole` rows are additive,
@@ -363,9 +368,9 @@ replay folds the rules version and the entry, not the record's claims.
 
 ## Nick's calls
 
-Round 1 proposed narrowing parts of the 8 Dec decisions. Nick answered three
-through infra-57. The doc above follows the answers, and call 3 still
-assumes its proposal.
+Round 1 proposed narrowing parts of the 8 Dec decisions. Nick answered all
+four through infra-57 between 20:47 and 20:55, and the doc above follows
+the answers.
 
 1. **Handing down. Decided: one hop** (Nick, 20:53 8 Dec, "b"). He turned
    down dropping it. A root holder may hand a power down, whole or narrowed,
@@ -376,9 +381,10 @@ assumes its proposal.
    people who give the power own the risk, and the table's ceiling bounds
    it, and it is off by default (20:48). Folded above, under "An agent acts
    by its own proposal".
-3. **Free sets go through the catalogue.** "Written freely" means written
-   without a fixed template, then pinned by the operator, never given
-   unreviewed. *Cost:* a new set waits for an operator pin. *Proposed:* yes.
+3. **Free sets go through the catalogue. Decided: yes** (Nick, 20:55 8
+   Dec). A freely written set has no fixed template, and the operator pins
+   its content id in the reviewed table before any model sees it. Unpinned
+   bytes never reach a provider.
 4. **Reach's default. Decided: every open trajectory**, as `OpenAndLater`
    (settled by 20:53 8 Dec, through infra-57). Tesla wanted the commanding
    trajectory only.
