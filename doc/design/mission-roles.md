@@ -105,20 +105,42 @@ once, for the mission:
 - **Only the docking station's user may write it.** The logbook's sender
   table already gives rules versions and settings choices that lock; this
   kind gets the same one, so no quieter writer can hand a model tools.
-- **A trajectory's tools at a point in the log** are its admission's tools,
-  then each `ToolsChanged` before that point whose `reach` covers it, in log
-  order. Every reader folds the same entries the same way, so a replay
-  decides as the live run did, and nothing is copied per trajectory. A
-  mission with no open trajectory can still take a `LaterOnly` change, and a
-  start admitted at any point takes whatever the fold says at its own
-  position.
-- **The station stamps a new start's makeup** from that fold, as it stamps
-  makeups today. The stamp is derived, so a crash between the change and a
-  start leaves nothing torn.
-- **trajectory_runner routes one mission entry to every trajectory its reach
-  covers.** Its router is one entry to one trajectory today
-  (trajectory-runner-56). This design asks it to change, because a copy per
-  trajectory made the station a second writer of one decision.
+- **Later starts get a change through their stamp; open trajectories get it
+  by routing.** These are two folds, and neither does the other's job:
+  - The station keeps one value per mission, the tools a new start is
+    stamped with (`DecidedSoFar._makeups`, keyed by mission,
+    `decided.dart:38`). On a `ToolsChanged` with reach `OpenAndLater` or
+    `LaterOnly` it swaps that value; on `These` it leaves it.
+    `MissionEnded` drops it, as today. The stamp is derived from log
+    order, so a crash between a change and a start leaves nothing torn,
+    and a mission with no open trajectory can still take a `LaterOnly`
+    change.
+  - trajectory_runner routes one `ToolsChanged` to the trajectories open at
+    its position in the log: every live one in the mission for
+    `OpenAndLater`, none for `LaterOnly`, each live one of `These(ts)`. A
+    trajectory in `ts` that closed before the entry is simply not reached.
+    Each history gets the same entry, not a copy.
+  - **A trajectory's tools** are its admission's tools, then each
+    `ToolsChanged` *after its start* that was routed to it, in log order.
+    Every reader folds the same entries the same way, so a replay decides
+    as the live run did.
+- **`These(ts)` names only trajectories open in that mission.** The station
+  checks each one against its trajectory-to-mission map
+  (`_trajectoryMissions`, `decided.dart:36`) when it decides, and never
+  writes one that fails. A reader that meets a `ts` outside the entry's
+  mission treats the entry as unreadable and stops, never skips it.
+- **The content id is over the exact bytes the entry carries.** The entry
+  holds `GivenTools.bytes`, the one canonical encoding
+  (tool-definition-vocabulary-d1), and the id is hashed from those bytes,
+  never from a parse-and-re-encode. Every reader parses those same bytes.
+  A writer that emits its own encoding gets a different id and is refused,
+  which fails closed. On read-back the station checks that the id matches
+  the bytes and stops on a mismatch (`LogbookNoRestartChanges`), as it
+  does for a decision it can't read. The id is its own type,
+  `GivenToolsId`, so it can't pass as another kind of id.
+- **flight_rules gives followers the entry**: `readForTrajectoryFollowers`
+  gains a case for `ToolsChanged` carrying the mission and the reach, which
+  trajectory_runner routes on.
 - **agent_loop folds its own history** (agent-loop-4c, checked against
   `trajectory_history.dart` and `bin/agent_loop.dart`):
   - From the turn after a change that reaches it, it offers the model the
@@ -144,10 +166,27 @@ once, for the mission:
 
 ## Deciding a change
 
+**The airlock decides; the station writes only what the airlock allowed.**
+The station has never read the content of a rules version ("its content is
+the airlock's to read", `run.dart`), and checking a pin or a role would put
+the operator's reviewed table in its trust role. So a change goes:
+
+1. A request to change tools reaches the log: from the operator's command (a
+   tool in docking_station's `bin/`, beside `close_trajectory.dart`), or
+   later from a person's command in the conversation.
+2. The airlock decides it against the rules table and writes its decision.
+3. The station, on reading an allow, writes `ToolsChanged` on its decision
+   chain after the tip, naming the allow it rests on. So its position
+   relative to admissions is exact. The new kind gets `extends:` lines like
+   the station's five decision kinds.
+
 A change is decided against **the newest rules entry before its proposal in
-logbook order**, as every action is (`rules-table.md`, "Newest"). Never the
-rules at the moment the airlock gets to it, so a change queued across a
-withdrawal decides the same way live and on replay.
+logbook order**, as every action is (`rules-table.md`, "Newest"). The airlock
+already does this by construction: its read loop awaits each entry's
+decision before it reads the next, so a later rules version can't be noted
+before an earlier proposal is decided (airlock-39, `airlock.dart:1005`). Who
+holds a role at a point is likewise the rules version newest before that
+point, never a read of config at decision time.
 
 The change is allowed when:
 
@@ -189,8 +228,11 @@ These rows need a new rules-file format, which deploys as its own window.
 A person's power is used only by a command the station reads straight from
 the conversation, by content, never through the model. The command carries
 the exact content id the person chose, as a call-settings choice does, so a
-bare "yes" leaves no field for the loop to swap. The station writes the
-`ToolsChanged` entry from it. This is the same plumbing a crossing's okay
+bare "yes" leaves no field for the loop to swap. It goes through the same
+three steps as the operator's request: the airlock decides it, and the
+station writes `ToolsChanged` from the allow. Which identity the airlock
+checks against the role row (the person's sign-in, or the station's record
+of their event) is for round 2. This is the same plumbing a crossing's okay
 needs: a record of what a person said (task 82).
 
 No agent is a holder (proposed; Nick's call 2). An agent that held a power
@@ -208,17 +250,23 @@ replay folds the rules version and the entry, not the record's claims.
 
 ## Order of work
 
-1. **Check what 26HA039's agent_loop build runs.** In the checked_json 0.6
-   build (https://github.com/intersyntactic/agent_loop/pull/115) the loop
-   runs no given tool until TEL publishes an evaluator. If that is the
-   deployed build, no change of tools helps 26HA039 this week, and ending
-   the mission is the fix.
+1. **26HA039 is not this design's to fix.** syd runs agent_loop-v0.17.1
+   (infra-57, 8 Dec), where given tools run. But the checked_json 0.6
+   window includes https://github.com/intersyntactic/agent_loop/pull/115,
+   whose `runnableTools` returns no tools at all, of any form
+   (`lib/src/tool_calls.dart:44` at 8a9fd72), until TEL publishes an
+   evaluator. So when the window deploys, every mission loses its given
+   tools, whatever this design does. That is a window question for Nick.
+   Before it, the fixes for 26HA039 are ending the mission or a change made
+   by hand on 0.17.1; this design's machinery won't be built in time.
 2. **The operator's change, no roles.** `GivenTools` in
    is_tool_definition_vocabulary 0.12.0, with `TrajectoryMakeup` holding it.
    Catalogue pins in the rules table, with the `couldEverFetch` check on
-   pinning. An operator command beside `write_rules_version` writes
-   `ToolsChanged` from a pinned set. docking_station folds it and stamps
-   new starts, trajectory_runner routes it, agent_loop offers it after its
+   pinning. An operator command in docking_station's `bin/` asks for a
+   pinned set, the airlock decides it, and the station writes
+   `ToolsChanged` from the allow. flight_rules gives followers the entry,
+   docking_station folds it and stamps new starts, trajectory_runner routes
+   it, agent_loop offers it after its
    `_answerTo` fix, and the drivers send past calls without the removed
    definitions.
 3. **Roles for people**: the new rules-file format, `HoldsRole` and
