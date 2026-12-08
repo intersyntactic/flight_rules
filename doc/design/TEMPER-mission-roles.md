@@ -475,3 +475,36 @@ Two checks stay because their producer cannot be removed. Unpinned tool bytes ha
 - In "Handing down: one hop", delete the derived-lapse paragraph, the restart caveat, and "one lookup." A `HandedDown` stores the rules `EntryId` it was decided under and is dead once a newer rules entry exists. Narrowing is a fresh hand-down by the root. A take-back remains for ending one hand-down while that version is still newest. Revival is then unrepresentable, including across a restart that only reloads the newest table.
 - In "An agent acts by its own proposal" and "Order of work", the proposal carries no `ActorId`. The airlock resolves the agent by entry id from the trajectory admission the station wrote, the same move as the person's `entryOn` path. Until that field exists, the only writer of a tool change is the operator command. Cut the sentence that ships the agent's half first.
 - In "One entry per change, folded by position", replace the stamp update and the runner route with one function, `toolsAt(trajectory, logPosition)`, living where both can call it. Define `OpenAndLater`, `LaterOnly`, and `These` only inside it. The station stamps a new start by calling it at the start's position. The runner delivers to open trajectories by calling it at the entry's position. `_makeups` stops meaning "the tools of this mission." `reach` is a required field with no absent case. The command writes `OpenAndLater` in full when the person chooses the wide setting. Drop the per-driver refusal. The kind stays unshipped until each live driver can send a past call whose tool is gone.
+
+---
+
+# TEMPER — mission-roles.md, round 3  ⏳ STRIKE IN PROGRESS
+
+**Overall verdict:** _pending: 1 of 4 families returned (Maxwell)._
+**Struck:** dt-1796724903, 8 Dec from 21:14 AEDT, on mission-roles.md at d5fe0d2, plus `rules-table.md` as context and an author's scope note (Nick's four calls not up for strike; three facts checked against code given). The last round the temper allows. Round 1 and 2 strikes not sent, as in round 2. Landed so far: Maxwell.
+
+Each section below was written when its family returned, in arrival order.
+
+## MaxwellMergeSlam's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The trust lines now hold and the agent half is honestly gated, but the one function both readers call is defined in terms of itself for a new start, and the request that starts every change has no writer lock or principal shape, so the airlock can't tell the operator's request from a person's.
+
+**Producer first:** Two checks are in play.
+- **Disagreeing stamps.** The harm: a new start gets different tools from the station than a replay or the runner would compute. The producer is ours: the stamp rule ("stamps a new start with `toolsAt` at the start's position", "One entry per change") feeds `toolsAt` a trajectory whose admission tools *are* the stamp being computed. Each implementer breaks the loop their own way. It can be removed by definition, not checked: a mission-level fold `startToolsAt(mission, position)` (the mission's first makeup, then each `OpenAndLater` or `LaterOnly` change before the position), and `toolsAt(trajectory, p)` = its stamp, then each change routed to it after its start. Then no reader can disagree with another.
+- **An unlimited request.** The harm: a change written with the operator's authority that the operator never asked for. The producer: the request kind in "Deciding a change" step 1 has no sender lock, and the operator principal has no shape, so anything that can write that kind as the station's user, or a station bug turning a person's command into a request without an event, is the operator. It can be removed: the request is a sealed type, `OperatorAsks` (written only by the operator command's own logbook user, a sender-table lock like a rules version's) or `PersonAsks(event)` or `AgentProposes` (a proposal on the trajectory's own chain). The airlock decides the principal from the case and its writer, never from a field.
+
+**Fatal flaws:**
+- **Make disagreeing stamps impossible: define `startToolsAt(mission, position)` and build `toolsAt` on it** (missing definition, one-line fold). As written, "stamps a new start with `toolsAt` at the start's position" is circular, which reopens exactly what round 2 closed by putting one function in flight_rules.
+- **Make an unauthorised operator request impossible: give the request a sealed shape and the operator a writer lock** (unstated assumption). The doc locks `ToolsChanged` and `HandedDown` to the station's user but says nothing of who may write the request the airlock decides. The operator is the root of every ceiling, so its request is the most powerful entry in the design, and it is the only one with no lock. Also, `HandedDown` and its take-back are requests too, and the same sealed shape covers them.
+
+**What holds:**
+- Every round 2 fold, checked against code where it could be: the replay-from-start premise for "ended" (`airlock_service.dart:80`); `_admissionOf` for the agent; the station's allow-id set.
+- The agent half gated honestly: no start decision names an agent, so agent-held power waits on docking_station's open calls, and the doc says so.
+- The allow names the whole effect, copied once; `reach` required; driver support for removed tools as a release gate.
+- Nick's four decisions built as decided, with the risk named and owned.
+
+**If RECAST, what to fold back:**
+- Add `startToolsAt(mission, position)` beside `openAt`, and define `toolsAt` as the stamp, then routed changes after the start.
+- In "Deciding a change", make the request a sealed type (`OperatorAsks`, `PersonAsks(event)`, `AgentProposes`) with `OperatorAsks` locked to the operator command's own logbook user, and say the principal comes from the case and its writer.
