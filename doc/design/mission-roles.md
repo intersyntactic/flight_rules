@@ -88,8 +88,31 @@ entries in logbook order (docking-station-6e). So:
 - **A trajectory started after a change begins with the changed tools**:
   the station stamps the mission's current tools into the new start's
   makeup, and the trajectory gets no change entry for it.
-- **agent_loop folds its own history**: from the turn after a change
-  entry, it offers the model the new tools, and never a removed one.
+- **A change entry holds the whole new set, never a difference.** Folding
+  then never needs the previous set to read the next, and a lost or
+  unreadable change fails loudly instead of compounding (agent-loop-4c).
+- **A trajectory's tools at any point are positional**: the admission's
+  tools, then every change entry before that point, in logbook order.
+  Never "the newest at decision time", or a replay could decide differently
+  from the live run.
+- **agent_loop folds its own history** (agent-loop-4c, checked against
+  `trajectory_history.dart` and `bin/agent_loop.dart`):
+  - From the turn after a change entry, it offers the model the new set.
+    It adds one note at the change's place in history ("your tools
+    changed: added A, removed X"), so the model knows why X is gone.
+  - **A past call's answer comes from the log, its proposal and outcome,
+    whatever the tools are now.** Today `_answerTo`
+    (`trajectory_history.dart:705`) checks a past call against the
+    *current* tools before reading what happened, so after X is removed
+    every earlier call to X that really ran would read as "no tool named
+    X", and the model may repeat a fetch that already happened. agent_loop
+    fixes this first; it's right even without changes of tools.
+  - A call whose action is already proposed stands: the airlock decides it
+    on the live rules, and knows nothing of tools. A call the model made
+    whose action isn't proposed yet is judged against the tools at its own
+    place in the log; a removed tool answers "X was taken away", not "no
+    tool named X".
+  - A summary offers the tools as of its own place, as the answer did.
 - **A change of tools can't touch programs or network, by its type**: the
   entry holds a set of given tools and nothing else, so a change that
   restarts a trajectory's program runner can't be written
@@ -220,8 +243,12 @@ commander's agent id.
    the reviewed catalogue. The operator is the root of every ceiling, so
    this needs no roles yet. docking_station writes it to each open
    trajectory and stamps it into new ones, and agent_loop offers the new
-   tools from the next turn. Ending the mission remains the fallback if
-   even this can't wait.
+   tools from the next turn, after its `_answerTo` fix. Ending the mission
+   remains the fallback if even this can't wait. One limit to check
+   before promising 26HA039 anything: in agent_loop's checked_json 0.6
+   build (https://github.com/intersyntactic/agent_loop/pull/115) the loop
+   runs no given tool at all until TEL publishes an evaluator, so a change
+   of tools does nothing live on that build until then.
 2. **The given-tools type** in is_tool_definition_vocabulary 0.12.0, with
    `TrajectoryMakeup` holding it.
 3. **Roles, powers, hand-downs and the ceiling**: the new rules-file format
@@ -253,6 +280,14 @@ commander's agent id.
    result? A proposal the airlock allowed before the change still runs; the
    driver doesn't re-check it, and shouldn't. For airlock-39 and
    agent-loop-4c.
-7. Free tools need a reviewer before the model sees them? A person holding
+7. Does every model provider accept a past tool call whose tool is no
+   longer defined in the request? agent-loop-4c believes Anthropic does but
+   hasn't checked. Ask the model drivers (chat-gpt-driver-c4 for OpenAI).
+8. Adding tools could ride is_model_vocabulary's `NamedToolsDefined`
+   (`model_turn.dart:225`), which defines tools mid-conversation and keeps
+   the prompt-cache prefix intact. Removing them has no turn type yet; a
+   question for model-vocabulary-db. Changing the tools list breaks the
+   cache from that block on, which a rare change can afford.
+9. Free tools need a reviewer before the model sees them? A person holding
    `ChangesToolsFreely` reviewing their own text is the obvious case; an
    agent holding it is the one to refuse by default.
