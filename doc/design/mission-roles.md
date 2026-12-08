@@ -132,11 +132,13 @@ once, for the mission:
   replay call the same functions over the same entries, they can't
   disagree at any position.
 
-  The station's per-mission value (`DecidedSoFar._makeups`, keyed by
-  mission, `decided.dart:38`) is what a new start is stamped with, never
-  "what this mission runs": after a `LaterOnly` change the two differ. A
-  mission with no open trajectory can still take a `LaterOnly` change, and
-  `MissionEnded` drops the value, as today.
+  The station keeps what `toolsAt` needs for each mission: the admission's
+  makeup in `DecidedSoFar._makeups` (keyed by mission, `decided.dart:38`),
+  plus the mission's `ToolsChanged` entries in order. Neither is "what this
+  mission runs": after a `LaterOnly` change, open trajectories and new
+  starts have different tools. A mission with no open trajectory can still
+  take a `LaterOnly` change, and `MissionEnded` drops both, as it drops the
+  makeup today.
 - **`These(ts)` names only trajectories in `openAt` at its position.** The
   request is scoped to its own mission, and the station refuses a `ts` that
   isn't open there when it decides. A reader that meets a `ts` outside the
@@ -197,7 +199,10 @@ the operator's reviewed table in its trust role. So a change goes:
    decision chain after the tip, naming the allow. So its position relative
    to admissions is exact. It writes **at most one `ToolsChanged` per
    allow**, so a re-delivered or replayed allow can't apply an older set
-   after a newer one. Because the station copies the bytes rather than
+   after a newer one. `DecidedSoFar` keeps the set of allow ids already
+   written, as it keeps `_decidedEvents`: on read-back an allow already
+   named is skipped, and a second `ToolsChanged` naming the same allow stops
+   as `LogbookNoRestartChanges`. Because the station copies the bytes rather than
    composing its own, there is no second copy to compare, and an allow for
    set A can't become a change to set B. The new kind gets `extends:` lines
    like the station's five decision kinds. Reading the airlock's allow is a
@@ -332,9 +337,19 @@ runs it, and reads it by entry id through `entryOn`, as the person's path
 reads the person's event. It never uses the process user: loops run as
 pooled `loop-<n>` users, so a row naming one would grant the power to
 whichever trajectory drew that user next. A role naming an agent covers
-every trajectory that agent runs in the mission. Until the station's
-admission names the agent, no agent can use the power, and only the
-operator writes a change.
+every trajectory that agent runs in the mission.
+
+**No station decision names an agent today** (docking-station-6e).
+`SaidStartsTrajectory` and `JoinStartsMission` (docking_station_api 0.24.0,
+`decision.dart:249`, `:315`) carry the event, the mission placement and the
+makeup. trajectory_runner picks the pooled loop user, and the station never
+sees it. Naming a stable agent needs an agent table for the station to
+choose from, and a field in the start decisions. That work belongs with
+three of Nick's open calls on docking_station's list, not with this design:
+the bot pool's entries, whether the commander is an ordinary leased bot or
+a special role, and what happens to a message to a bot not working in the
+mission. Until it lands, no agent can use the power, and only the operator
+and people write a change.
 
 **The agent proposes through a given tool.** A model can only propose
 through a tool it was given, so the change-tools tool is a given tool, and
