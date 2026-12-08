@@ -1,7 +1,7 @@
 # TEMPER — mission-roles.md  ⏳ STRIKE IN PROGRESS
 
-**Overall verdict:** _pending: 1 of 4 families returned (Maxwell). Noether dark (idle timeout, 300s with no bytes, rc 7). Carnot and Tesla were still running at 19:56 AEDT 8 Dec._
-**Struck:** dt-1796719710. Bundle: `mission-roles.md`, plus `rules-table.md` as context. Landed so far: Maxwell.
+**Overall verdict:** _pending: 2 of 4 families returned (Maxwell RECAST, Carnot RECAST). Noether dark (idle timeout, 300s with no bytes, rc 7). Tesla still running at 20:00 AEDT 8 Dec._
+**Struck:** dt-1796719710. Bundle: `mission-roles.md`, plus `rules-table.md` as context. Landed so far: Maxwell, Carnot.
 
 The Carnot and Tesla strikes land in `/tmp/dt-1796719710-carnot-output.json` and
 `/tmp/dt-1796719710-tesla.md`. Append each one here when it lands, then
@@ -40,3 +40,34 @@ order, not as a ranking.
 - Limit hand-down to one hop from a table root, delete the least-fixed-point section, and record the root row plus the hand-down entry.
 - Re-state stage 1: check what agent_loop build 26HA039 runs and whether it runs tools; if not, ending the mission is the fix until TEL.
 - Say person-held roles are inert until people's commands exist, and make `ChangesToolsFreely` a power only a person can hold.
+
+---
+
+## CarnotCodeCarver's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The replay discipline holds, but the authority boundary and mission state do not yet. No real engine matches the Carnot cycle; a reviewer's job is to say how far short we are. This design spends machinery on delegation proofs while leaving the confused deputy intact and the authoritative tool-change event undefined.
+
+**Producer first:** Harm: an agent can place attacker-influenced instructions into other trajectories' tool definitions, causing those agents to misuse permissions they already hold. The trigger is malicious conversation content or an agent's mistaken proposal. The producers are the privileged agent that authors free tool text and the station/agent_loop path that installs it into model requests. Remove unattended agent authorship of free tool definitions; retain direct human-authored free changes and give agents access to reviewed, immutable catalogue content. Separately, authenticated proposals still cross a trust boundary, so identity and authorization checks remain necessary: an ActorId supplied in a proposal cannot authenticate its sender.
+
+**Fatal flaws:**
+- Make agent-authored tool instructions reaching other models without review impossible: remove ChangesToolsFreely from unattended agent authority and publish reviewed definitions as immutable catalogue content; then runtime free-text reviewer checks become unnecessary. The document itself identifies this prompt-injection producer, but leaves its removal as open question 9. Fencing individual program calls does not protect other allowed actions from instructions introduced through tool descriptions.
+- The confused-deputy solution does not establish its claimed boundary. A powerless participant asks a privileged agent to change tools; the agent emits its own authenticated proposal; the airlock accepts its chain. Every stated rule is satisfied. Separate human commands prevent impersonating a human, but do not prevent inducing an agent to exercise ambient authority. Either define agent powers as autonomous authority whose conversational influence is accepted, or remove that ambient authority and require an explicit authorized command for these changes. More proposal-origin checks cannot establish whose intent caused a model's action.
+- The authority-bearing mission change has no specified canonical record. Per-trajectory entries cannot alone preserve a change targeting only future trajectories, especially with zero open trajectories. The station nevertheless needs persistent mission-current tools for later admissions. Partial fan-out, a crash, or an admission interleaved with fan-out also lacks a defined outcome. Record one accepted mission change containing the full tools and resolved reach; make trajectory deliveries derived, idempotent effects of that entry. One-entry-to-one-trajectory routing is a consumer convenience, not a sufficient state model.
+- The catalogue ceiling is unresolved at the point where it must be structural. If ChangesToolsFromCatalogue names mutable catalogue labels, replacing a label's content gives every existing holder newly authored tool instructions without changing the reviewed rules. A content id recorded after selection proves what happened; it does not prove that content was authorized. Bind catalogue powers to reviewed immutable content ids, including a versioned catalogue snapshot for any wildcard.
+- The design uses two authorization times. rules-table.md explicitly selects the newest rules before the action's proposal; mission-roles.md says holding is computed 'when it acts' against the live version. A queued delegation or change spanning a withdrawal can therefore be accepted or refused depending on interpretation. Specify one proposal position for rules, preceding delegations and revocations, and distinguish authorization from later fan-out. A removed tool also needs one defined call-binding position; open question 6 currently leaves execution semantics unsettled.
+- Replacing commander with additive HoldsRole rows loses the existing exactly-one-commander invariant and its default. The table can grant commander to several holders, including people, while crossings still require one sending agent. Resolve this before removing the field. Keep a single mission commander binding until role membership has a defined relationship to the unique crossing sender.
+
+**What holds:**
+- Whole replacement tool sets and positional history give replay a clear basis. Fixing historical call answers before enabling changes prevents real completed work from being misrepresented.
+- Keeping program and network admission fields out of the change type removes an entire class of accidental runner changes.
+- Live-root support with a least fixed point correctly prevents delegation cycles from sustaining authority after their supporting roots disappear.
+- Recording the rules version, acting identity and supporting authority provides useful audit evidence, provided those records refer to authenticated, accepted actions.
+
+**If RECAST, what to fold back:**
+- Ship the operator catalogue change and historical-answer fix first, using one durable mission event as the source of tool state. This also handles future-only changes and recovery without inventing a second state channel.
+- Before delegation, settle immutable catalogue authorization, authenticated proposal identity, proposal-position ordering and the intended autonomy of privileged agents.
+- Specify delegation lifecycle explicitly: whether withdrawn grants revive when roots return, whether revocation permanently kills a grant and its descendants, and which grant entry each revocation targets.
+- Preserve commander uniqueness separately. Defer general delegation until a concrete workflow needs it; direct reviewed holder permissions already support people and agents.
+- Dijkstra: "Simplicity is prerequisite for reliability." Reduce the irreversible authority surface first. Adding guards around ambient authority increases review entropy without removing its producer.
