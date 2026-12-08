@@ -209,8 +209,8 @@ mission's tools.
 
 - `HoldsRole(holder, where, role)`: `holder` (`Person(PersonName)` or
   `Agent(ActorId)`) holds `role` in the mission `where` names.
-- `RoleMay(role, where, power)`: in that mission, a holder of `role` holds
-  `power`.
+- `RoleMay(role, where, power, handDown)`: in that mission, a holder of
+  `role` holds `power`, and may hand it down when `handDown` is true.
 
 `Power` is a sealed class with one case so far:
 
@@ -218,8 +218,49 @@ mission's tools.
   each a pinned content id, never a label. Choosing the change's `reach` is
   part of writing it.
 
-Narrowing someone is a new rules version. A holder whose row is gone holds
-nothing from the next version on, with nothing revoked by hand.
+Narrowing a row holder is a new rules version. A holder whose row is gone
+holds nothing from the next version on, with nothing revoked by hand.
+
+`ChangesToolsTo(A)` gives no more than `ChangesToolsTo(B)` when every set in
+A is in B.
+
+## Handing down: one hop
+
+Nick, 20:53 8 Dec: a holder whose power comes from a table row may hand it
+down, whole or narrowed, to a person or agent in that mission, and a power
+handed down can't be passed on. This is how a commander or admin turns a
+power on for one agent without an operator edit.
+
+- **Only a root holder hands down**: a holder through a `HoldsRole` and
+  `RoleMay` pair whose `handDown` is true, in the newest rules version
+  before the hand-down's request.
+- **A `HandedDown` entry** names the giver, the receiver (`Person` or
+  `Agent`), the mission, and the power, which gives no more than the
+  giver's. It goes through the same three steps as a change of tools: a
+  request, the airlock's decision, and the station writing the entry from
+  the allow.
+- **A handed-down power can't be passed on, by its type.** The power a
+  `HandedDown` entry carries is a type with no `handDown` field, and only a
+  root holder's request can produce a hand-down. So every chain is one hop
+  long, a cycle can't be built, and there is no chain walk and no fixed
+  point.
+- **Deciding a receiver's use is one lookup.** At a request's position, the
+  receiver holds what a `HandedDown` entry earlier in the log gave it, as
+  long as no take-back of that entry comes before the request and the
+  giver's root still holds in the newest rules version before the request.
+  The use must fall within both what was handed down and what the giver's
+  root gives at that version, so narrowing the root row narrows every
+  hand-down from it at once.
+- **A take-back names the one `HandedDown` entry it ends**, by entry id, and
+  only that entry's giver may write it. A giver who handed down twice takes
+  back each one separately.
+- **Proposed for round 2 (infra-57, not Nick's ruling): an ended hand-down
+  stays ended.** If a root row is removed and later comes back, its
+  hand-downs don't revive; the giver hands them down again. Otherwise a
+  power the people in the mission watched end would quietly come back with
+  a table edit made for some other reason. The cost is that the airlock
+  must record, when it notes a rules version, which hand-downs' roots
+  lapsed. That makes this one piece of kept state, not a lookup.
 
 **The commander stays a field**: exactly one, an agent. Crossings go out
 through one agent (the crossing design), and `HoldsRole` rows are additive,
@@ -264,8 +305,8 @@ airlock decides like a person's request, against the same pinned sets.
 holds the power will use it when something in the conversation asks it
 to, including text a participant planted. Putting its id on the wire names
 the deputy; it doesn't stop it. Whoever gives an agent the power accepts
-that: the operator by writing a `HoldsRole(Agent(...))` row, or a role
-holder by handing the power down if call 1 keeps hand-down. What bounds the
+that: the operator by writing a `HoldsRole(Agent(...))` row, or a root
+holder by handing the power down. What bounds the
 risk:
 
 - the agent can only give pinned catalogue sets its power names, so planted
@@ -282,7 +323,8 @@ trajectory's own chain rather than asserted.
 ## Records
 
 Each `ToolsChanged` names the acting holder (`PersonName`, an agent's
-`ActorId`, or the operator), the root its power came from,
+`ActorId`, or the operator), the root its power came from (its table rows,
+and the `HandedDown` entry if it was handed down),
 the rules version it was decided under, the pinned id, and the reach. "Who
 changed this mission's tools, and on whose authority" is then answered from
 the log even after the table changes. The record is a pointer to what the
@@ -310,8 +352,9 @@ replay folds the rules version and the entry, not the record's claims.
    it, agent_loop offers it after its
    `_answerTo` fix, and the drivers send past calls without the removed
    definitions.
-3. **Roles**: the new rules-file format, `HoldsRole` and `RoleMay`, and
-   the airlock deciding a person's request and an agent's proposal. An
+3. **Roles**: the new rules-file format, `HoldsRole` and `RoleMay`,
+   `HandedDown` and its take-back, and the airlock deciding a person's
+   request and an agent's proposal. An
    agent's half can ship before people's commands, since it needs only the
    agent's own proposal.
 4. **People's commands**, once the station records what a person said
@@ -320,15 +363,14 @@ replay folds the rules version and the entry, not the record's claims.
 
 ## Nick's calls
 
-Each one narrows part of an 8 Dec decision, so round 1 couldn't settle it.
-The doc above assumes the proposed answer.
+Round 1 proposed narrowing parts of the 8 Dec decisions. Nick answered three
+through infra-57. The doc above follows the answers, and call 3 still
+assumes its proposal.
 
-1. **Handing down.** Two of three strikes drop it: with no hand-down,
-   narrowing is a new rules version, and the chain walk, least fixed point
-   and take-back all go. Decision 4's ceiling then holds by construction.
-   *Cost:* in-mission delegation waits until it has a named use.
-   *Proposed:* drop it now. If it returns, it is one hop from a table root,
-   and a handed-down power can't be handed on.
+1. **Handing down. Decided: one hop** (Nick, 20:53 8 Dec, "b"). He turned
+   down dropping it. A root holder may hand a power down, whole or narrowed,
+   and a handed-down power can't be passed on. Folded above, under
+   "Handing down: one hop".
 2. **Agents may hold tool-changing power. Decided: yes** (Nick, 20:47 8
    Dec, through infra-57; he turned down the proposal to forbid it). The
    people who give the power own the risk, and the table's ceiling bounds
@@ -337,8 +379,9 @@ The doc above assumes the proposed answer.
 3. **Free sets go through the catalogue.** "Written freely" means written
    without a fixed template, then pinned by the operator, never given
    unreviewed. *Cost:* a new set waits for an operator pin. *Proposed:* yes.
-4. **Reach's default.** Tesla wanted the commanding trajectory only.
-   *Proposed:* keep decision 2's every open trajectory, as `OpenAndLater`.
+4. **Reach's default. Decided: every open trajectory**, as `OpenAndLater`
+   (settled by 20:53 8 Dec, through infra-57). Tesla wanted the commanding
+   trajectory only.
 
 ## Open questions
 
