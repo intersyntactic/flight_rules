@@ -478,12 +478,128 @@ Two checks stay because their producer cannot be removed. Unpinned tool bytes ha
 
 ---
 
-# TEMPER — mission-roles.md, round 3  ⏳ STRIKE IN PROGRESS
+# TEMPER — mission-roles.md, round 3 (last)
 
-**Overall verdict:** _pending: 1 of 4 families returned (Maxwell)._
-**Struck:** dt-1796724903, 8 Dec from 21:14 AEDT, on mission-roles.md at d5fe0d2, plus `rules-table.md` as context and an author's scope note (Nick's four calls not up for strike; three facts checked against code given). The last round the temper allows. Round 1 and 2 strikes not sent, as in round 2. Landed so far: Maxwell.
+**Overall verdict: UN-TEMPERED (provisional).** Round 3 returned RECAST from
+all four families: Maxwell, Noether, Carnot and Tesla. No DISSOLVE. This was
+the third and last round the temper allows. The fold below is not
+strike-tested, so the design needs a fresh strike before anyone builds it.
+That is Nick's call.
+**Struck:** dt-1796724903, 8 Dec 21:14 to 21:19 AEDT, on mission-roles.md
+at d5fe0d2, plus `rules-table.md` and a scope note (Nick's four calls not up
+for strike; three facts checked against code given as facts). Round 1 and 2
+strikes not sent.
 
-Each section below was written when its family returned, in arrival order.
+**The trend is convergence, not churn.** Round 1 attacked the frame (tools as
+mission state), round 2 the agent half and the edges between the folds, and
+round 3 the boundaries inside a single change: which position a change has,
+what the person actually asked for, and what removing a tool enforces. No
+round reopened an earlier fold. All four families again hold the same core:
+whole pinned sets as one mission entry, airlock decides and station copies,
+one hop by type, identity from the log and never from a proposal.
+
+## Synthesis: every flaw, and what happens to it
+
+### Folded into mission-roles.md
+
+1. **A change's position is the station's copy, written in allow order; a
+   `These` target is fixed at the allow, and one closed by the copy is
+   simply not reached** (Noether, Carnot, Tesla). The race all three found:
+   the allow names `These(t)`, `t` closes, and the station either writes an
+   entry every reader stops on, or never writes it and meets the same allow
+   forever. Now the station copies allows strictly in the order it reads
+   them, each written before it reads the next, so an older set can't land
+   after a newer one. `These` is resolved at the allow's position, and a
+   target closed by the copy's position gets nothing. That isn't
+   corruption, and nobody stops on it. Readers stop only on a target
+   outside the mission. *Rejected (Noether): fold by the allow's position.*
+   Then a change allowed before a start but copied after it would precede
+   the start's stamp in the fold while missing from the stamp.
+2. **A start's stamp is `startToolsAt(mission, position)`; `toolsAt` is that
+   stamp, then the changes routed to the trajectory after its start**
+   (Maxwell; Tesla, from the other side). This removes the circular
+   definition and stops `_makeups[mission]` being read as the tools of any
+   open trajectory.
+3. **Mission folds and the trajectory fold are separate, with a stated
+   projection** (Carnot; Tesla). agent_loop sees only its routed history, so
+   it can't run a mission fold. The station and trajectory_runner hold the
+   mission-wide invariant (`openAt`, `startToolsAt`, routing), and agent_loop
+   runs the local fold over its stamp and what was routed to it.
+4. **The person's own event carries the whole command: mission, set id and
+   reach** (Carnot). Permission to choose a set doesn't prove the person
+   asked for `OpenAndLater` rather than one trajectory. The airlock derives
+   the effect from the event. The request is only a pointer to it. The
+   same goes for hand-down and take-back.
+5. **An agent's proposal names a set and no reach; reach is set by the root**
+   (Tesla). Otherwise planted text picks the widest reach as well as the
+   set. `RoleMay` and `HandedDown` carry the reach their holder may use.
+6. **The request is a sealed type, and the operator's case has its own
+   writer** (Maxwell, Tesla). `OperatorAsks` is written only by the operator
+   command's own logbook user. `PersonAsks(event)` and `AgentProposes`
+   can't be built into it. The airlock reads the principal from the case
+   and its writer.
+7. **The bytes have a named source** (Noether). Pinned sets live in a store
+   keyed by `GivenToolsId`. The airlock resolves an id to bytes there and
+   re-hashes, and the reviewed table's pin is the authorization. "Nothing
+   reads the catalogue at decision time" becomes "nothing reads the
+   catalogue's list". An id-to-bytes fetch that re-hashes is a lookup, not
+   a choice.
+8. **A tool name can't change its bytes within one trajectory** (Tesla). A
+   replacement set that reuses `fetch` with a new body would make the
+   provider bind old calls to the new tool. A change is refused if it gives
+   any trajectory it reaches a name already in that trajectory's tools with
+   different bytes. The airlock checks this with `toolsAt`. The driver gate
+   then covers only dropped names.
+9. **Hand-down liveness is a pure function, `handDownLiveAt`, in flight_rules**
+   (Tesla, Noether). A hand-down is dead at P if a rules version between it
+   and P dropped its root below the handed power, or a take-back of it lies
+   between. The airlock may keep it in memory, which it rebuilds on replay.
+   The definition is shared, so a future checkpoint stores nothing the
+   function can't recompute.
+10. **The open-trajectory `couldEverFetch` in `write_rules_version` reads
+    `toolsAt`, not the admission makeup** (Tesla). Once tools move, the
+    admission is the wrong set.
+11. **The release gate has a detector** (Noether, Tesla). Each live model
+    driver is run against a fixture with a dropped tool name before the
+    gate counts as passed.
+12. **The roles window ends open missions, and the doc says so** (Noether;
+    checked: `rules-table.md:449`, "a new rules-file format, so an infra
+    window and a fresh logbook"). Stage 2, the operator's change, needs no
+    new rules format. Stage 3 does.
+13. **Removing a role doesn't itself change any tools** (Tesla). It ends the
+    power to make further changes. Tools already given stay until someone
+    changes them.
+
+### Named tradeoffs (owner, cost, reason)
+
+14. **Removing a tool is not a security boundary** (Noether, Carnot). The
+    airlock decides calls on grants, not tools, so a removed tool's request
+    is still allowed if a grant covers it. That is the rules table's own
+    rule ("a tool adds no reach"), read the other way. *Owner:* the
+    operator. *To deny an action, withdraw the grant.* Removal is what the
+    model is offered. agent_loop is the enforcement point for "X was taken
+    away", for a call it hasn't proposed yet. A model response returned
+    across a change is judged at its own log position. *Cost:* a stale or
+    restarted loop could propose a removed tool's action once, and the
+    airlock allows it only if a grant still covers it.
+15. **Nick's call: a pinned set meets grants added after its pin** (Noether,
+    Tesla). The pin reviews a set against the grants of its day. A broad
+    grant added later, reviewed alone, can switch on a fetch tool in a set
+    pinned earlier. Options: (a) only the operator may give a set with a
+    fetch tool (Tesla; this leaves roles little to give, since most tools
+    are fetches); (b) `write_rules_version` lists, for every new or widened
+    grant, the pinned sets whose tools it would let out, so the operator
+    sees both halves together; (c) accept it. *Proposed:* (b).
+
+### Disposition
+
+UN-TEMPERED (provisional). Items 1 to 13 are folded and 14 is named. 15 is
+Nick's. A round 4 would strike the fold of items 1 to 15; whether to run it
+before stage 2 is built, or only before stage 3, is Nick's call. Stage 2,
+the operator's change, touches items 1 to 3, 7, 8, 10, 11 and 14, and
+nothing about roles.
+
+Each family section below was written when it returned, in arrival order.
 
 ## MaxwellMergeSlam's Design Strike
 
