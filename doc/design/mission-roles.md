@@ -239,8 +239,17 @@ the airlock's to read", `run.dart`), and checking a pin or a role would put
 the operator's reviewed table in its trust role. So a change goes:
 
 1. A request to change tools reaches the log. **The request is a sealed
-   type**, and the airlock reads the principal from the case and its
-   writer, never from a field:
+   type**, and the airlock reads the principal from the case, never from a
+   field. A reader can't see who wrote an entry: a logbook `Entry` carries
+   `id`, `kind`, `previous`, `trajectory` and `recorded`, and no writer
+   (is_logbook_client 0.12.0). So each case is its own logbook kind, and
+   the kind is the attestation. The logbook's sender table lets only one
+   user write it, and that holds for every reader by construction. **The
+   dependency** (airlock-39): the airlock trusts the sender table without
+   checking it. Verifying it at startup is an open airlock task that this
+   design makes load-bearing. If the table were misconfigured, or the
+   airlock reached the wrong logbook, a `PersonAsks` would read as an
+   `OperatorAsks` with nothing to catch it. The cases:
    - `OperatorAsks`: written only by the operator command's own logbook
      user (a tool in docking_station's `bin/`, beside
      `close_trajectory.dart`), a sender-table lock like a rules version's.
