@@ -1,3 +1,7 @@
+## 0.24.0
+
+- **Breaking:** depends on is_conversation_vocabulary ^0.9.0. Its `ReplyText` and `GrantedReplyKey` print their length, not their text. This package uses only `AddressInExternalSystem` from it, which is unchanged, so neither the rules-file format nor any refusal changes.
+
 ## 0.23.0
 
 The checked_json 0.6 generation, in step with is_airlock_api 0.36.0. The flight-rules.json format is unchanged.
