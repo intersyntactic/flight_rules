@@ -194,13 +194,21 @@ match over the rows, not a logbook read.
   is upgraded. So the command takes a setting for which format it writes,
   defaulting to the oldest format every live reader knows, as decisions do
   with `decisionFormat`. Readers learn a format first; writers move to it
-  after. Each format holds a fixed set of row kinds (`v1` the first four,
-  `v2` also `replyThroughDriver`, `v3` also `followRedirect`,
-  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`), so the command writes with
-  `toJsonAs(format)`, which refuses a table holding a kind that format
-  can't, and a reader refuses such a table too. A new kind always comes
-  with a new format, so the format a table names is enough to know who can
-  read it.
+  after. Each format holds a fixed set of row kinds (`v1` call settings
+  and send-to-mission, `v2` also `replyThroughDriver`, `v3` also
+  `followRedirect`, `v4` also `fetch`, `makeWebRequests`,
+  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`), so the command
+  writes with `toJsonAs(format)`, which refuses a table holding a kind
+  that format can't, and a reader refuses such a table too. A new kind
+  always comes with a new format, so the format a table names is enough to
+  know who can read it.
+- **`v4` is the exception: it moved four kinds, not added one.** Each grant
+  row now says what of a response it `keeps`, and a row that didn't would
+  be read as keeping the whole body, so only `v4` holds them and a reader
+  refuses one in an older format. A reader that knows `v4` therefore can't
+  read a `v3` table that has a grant row, and the order above doesn't
+  hold. The `v4` readers and a rewritten flight-rules.json deploy in one
+  step, as a window of their own.
 
 ### allows
 
@@ -397,7 +405,7 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v1",
+  "format": "v4",
   "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
   "rules": [
@@ -412,7 +420,8 @@ that carries a value, so no value can be read as a keyword:
     {"name": "finance-reads-ledger",
      "where": {"inMission": "teams:19:finance@thread.v2"},
      "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
-                                           "goesAs": {"kind": "nobody"}}}}
+                                           "goesAs": {"kind": "nobody"},
+                                           "keeps": {"rule": "wholeBody"}}}}
   ]
 }
 ```

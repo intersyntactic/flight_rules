@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checked_json/checked_json.dart';
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
@@ -9,41 +11,74 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         RepliesUnderWebAddress,
         RepliesWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder;
+    show
+        FollowsNoRedirect,
+        RedirectRule,
+        RedirectsStayUnder,
+        ResponseBodyRule,
+        decodeResponseBodyRule,
+        encodeResponseBodyRule;
 
 import 'path_pattern.dart';
 import 'read_strictly.dart';
 
-/// A grant to fetch [from] somewhere, going as [goesAs]: one grant, never
-/// the addresses alone, since every bot of a kind reads from the same sites.
+/// A grant to fetch [from] somewhere, going as [goesAs], keeping what
+/// [keeps] lets through of each response: one grant, never the addresses
+/// alone, since every bot of a kind reads from the same sites.
 final class GrantToFetch {
-  const GrantToFetch(this.from, this.goesAs);
+  const GrantToFetch(this.from, this.goesAs, {required this.keeps});
 
   /// [json] read back, strictly: a key it does not know, or a part that is
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'from', 'goesAs'});
+    exactly(field, json, const {'from', 'goesAs', 'keeps'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
+      keeps: readKeeps(json, field),
     );
   }
 
   final WhereFetchesReadFrom from;
   final GoesAs goesAs;
 
+  /// What of a response's body reaches the trajectory, which the airlock
+  /// copies whole into the granted request.
+  final ResponseBodyRule keeps;
+
   @override
   bool operator ==(Object other) =>
-      other is GrantToFetch && other.from == from && other.goesAs == goesAs;
+      other is GrantToFetch &&
+      other.from == from &&
+      other.goesAs == goesAs &&
+      sameKeeps(other.keeps, keeps);
 
   @override
-  int get hashCode => Object.hash(from, goesAs);
+  int get hashCode => Object.hash(from, goesAs, keepsHash(keeps));
 
-  JsonObject toJson() =>
-      JsonObject.of({'from': from._toJson(), 'goesAs': goesAs._toJson()});
+  JsonObject toJson() => JsonObject.of({
+    'from': from._toJson(),
+    'goesAs': goesAs._toJson(),
+    'keeps': encodeResponseBodyRule(keeps),
+  });
 }
+
+/// The required `keeps` of [json], refused under [field]. Its refusals name
+/// the field, never a name the rule holds.
+ResponseBodyRule readKeeps(JsonObject json, String field) =>
+    decodeResponseBodyRule(json.raw('keeps'), '$field.keeps');
+
+/// Whether [a] and [b] are one rule. A rule has one encoding (its names in
+/// order), and is_web_request_vocabulary gives it no equality of its own.
+bool sameKeeps(ResponseBodyRule a, ResponseBodyRule b) =>
+    jsonEncode(encodeResponseBodyRule(a)) ==
+    jsonEncode(encodeResponseBodyRule(b));
+
+/// A hash agreeing with [sameKeeps].
+int keepsHash(ResponseBodyRule rule) =>
+    jsonEncode(encodeResponseBodyRule(rule)).hashCode;
 
 /// Where fetches may read from: [FromAddressesUnder] a prefix the rules
 /// name, or [FromPathsMatching], only the paths the rules' patterns spell.
@@ -195,34 +230,44 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
 /// The tag a [WhereFetchesReadFrom] carries on the wire.
 enum _FromKind { addressesUnder, pathsMatching }
 
-/// A grant to make web requests [to] somewhere, going as [goesAs].
+/// A grant to make web requests [to] somewhere, going as [goesAs], keeping
+/// what [keeps] lets through of each response.
 final class GrantToMakeWebRequests {
-  const GrantToMakeWebRequests(this.to, this.goesAs);
+  const GrantToMakeWebRequests(this.to, this.goesAs, {required this.keeps});
 
   /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
   /// parts.
   static GrantToMakeWebRequests fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'to', 'goesAs'});
+    exactly(field, json, const {'to', 'goesAs', 'keeps'});
     return GrantToMakeWebRequests(
       WhereWebRequestsGo._fromJson(json.object('to'), '$field.to'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
+      keeps: readKeeps(json, field),
     );
   }
 
   final WhereWebRequestsGo to;
   final GoesAs goesAs;
 
+  /// What of a response's body reaches the trajectory, as
+  /// [GrantToFetch.keeps].
+  final ResponseBodyRule keeps;
+
   @override
   bool operator ==(Object other) =>
       other is GrantToMakeWebRequests &&
       other.to == to &&
-      other.goesAs == goesAs;
+      other.goesAs == goesAs &&
+      sameKeeps(other.keeps, keeps);
 
   @override
-  int get hashCode => Object.hash(to, goesAs);
+  int get hashCode => Object.hash(to, goesAs, keepsHash(keeps));
 
-  JsonObject toJson() =>
-      JsonObject.of({'to': to._toJson(), 'goesAs': goesAs._toJson()});
+  JsonObject toJson() => JsonObject.of({
+    'to': to._toJson(),
+    'goesAs': goesAs._toJson(),
+    'keeps': encodeResponseBodyRule(keeps),
+  });
 }
 
 /// Where web requests may go: [ToAddressesUnder] a prefix the rules name,

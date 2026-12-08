@@ -11,7 +11,13 @@ import 'package:is_shapes/is_shapes.dart'
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder, RedirectsTo;
+    show
+        FollowsNoRedirect,
+        KeepsWholeBody,
+        RedirectRule,
+        RedirectsStayUnder,
+        RedirectsTo,
+        ResponseBodyRule;
 import 'package:test/test.dart';
 
 void main() {
@@ -35,6 +41,7 @@ void main() {
       PathPattern.parse('/v1.0/drives/$drive/items/01F:/{name}:/content')!,
     ])!,
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final teamDrive = MayFetch(
     name: row('reads-team-drive'),
@@ -83,6 +90,7 @@ void main() {
       EntryId version,
       RedirectRule redirects,
       Set<RuleName> redirectRows,
+      ResponseBodyRule keeps,
     })?
     fetch(
       RulesVersion rules, {
@@ -139,7 +147,11 @@ void main() {
           MayFetch(
             name: row('reads-under-prefix'),
             where: const Anywhere(),
-            grant: GrantToFetch(FromAddressesUnder(prefix), GoesAsSignIn(bot)),
+            grant: GrantToFetch(
+              FromAddressesUnder(prefix),
+              GoesAsSignIn(bot),
+              keeps: const KeepsWholeBody(),
+            ),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
@@ -155,6 +167,7 @@ void main() {
           MayFetchFromAnyAddress(
             name: row('fetch-anything'),
             where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
@@ -170,6 +183,7 @@ void main() {
       final anything = MayFetchFromAnyAddress(
         name: row('fetch-anything'),
         where: const Anywhere(),
+        keeps: const KeepsWholeBody(),
       );
       final teamSitePages = MayFetch(
         name: row('reads-team-site'),
@@ -179,6 +193,7 @@ void main() {
             PathPattern.parse('/sites/finance/{name}')!,
           ])!,
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       );
 
@@ -242,8 +257,14 @@ void main() {
         redirectsTo([teamSite, oneDrive]).sites,
       );
       expect(jsonEncode(back.toJson()), jsonEncode(rules.rules.toJson()));
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
-      expect(rules.rules.toJsonAs(RulesTableFormat.v2), isNull);
+      // The table also holds a fetch row, which only v4 holds.
+      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v4);
+      expect(rules.rules.toJsonAs(RulesTableFormat.v3), isNull);
+      final redirectOnly = versionOf([
+        redirect('to-sites', [teamSite, oneDrive]),
+      ]);
+      expect(redirectOnly.rules.oldestFormatHolding, RulesTableFormat.v3);
+      expect(redirectOnly.rules.toJsonAs(RulesTableFormat.v2), isNull);
     });
 
     group('is refused when it', () {
@@ -310,10 +331,12 @@ void main() {
       MayFetchFromAnyAddress(
         name: row('fetch-anything'),
         where: InMission(finance),
+        keeps: const KeepsWholeBody(),
       ),
       MayMakeWebRequestsToAnyAddress(
         name: row('request-anything'),
         where: InMission(finance),
+        keeps: const KeepsWholeBody(),
       ),
     ]);
     final inFinance = (address: finance, containingAddress: null);
@@ -428,11 +451,16 @@ void main() {
         MayFetchFromAnyAddress(
           name: row('fetch-anything'),
           where: const Anywhere(),
+          keeps: const KeepsWholeBody(),
         ),
         MayFetch(
           name: row('reads-news'),
           where: const Anywhere(),
-          grant: GrantToFetch(FromAddressesUnder(prefix), const GoesAsNobody()),
+          grant: GrantToFetch(
+            FromAddressesUnder(prefix),
+            const GoesAsNobody(),
+            keeps: const KeepsWholeBody(),
+          ),
         ),
       ]);
       final granted = both.fetchGrantFor(
@@ -447,35 +475,37 @@ void main() {
       expect(granted?.redirects, RedirectsStayUnder(prefix));
     });
 
-    test('reads back as written, needs v3, and has no other column', () {
+    test('reads back as written, needs v4, and has only kind and keeps', () {
       expect(
         jsonEncode(readBack(rules.rules).toJson()),
         jsonEncode(rules.rules.toJson()),
       );
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
+      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v4);
+      const wholeBody = {'rule': 'wholeBody'};
       for (final kind in [
         'fetchFromAnyAddress',
         'makeWebRequestsToAnyAddress',
       ]) {
         expect(
           () => RulesTable.fromJson(
-            tableJson('v3', [
+            tableJson('v4', [
               {
                 'name': 'r',
                 'where': 'anywhere',
                 'allows': {
                   'kind': kind,
+                  'keeps': wholeBody,
                   'goesAs': {'kind': 'signIn', 'signIn': 'graph-reader'},
                 },
               },
             ]),
           ),
-          refusedNaming('rulesTable.rules[0].allows'),
+          refusedNaming('rulesTable.rules[0].allows: a key it does not know'),
           reason: kind,
         );
         expect(
           () => RulesTable.fromJson(
-            tableJson('v2', [
+            tableJson('v4', [
               {
                 'name': 'r',
                 'where': 'anywhere',
@@ -483,9 +513,24 @@ void main() {
               },
             ]),
           ),
-          refusedNaming('is not in format v2'),
-          reason: kind,
+          refusedNaming('keeps'),
+          reason: '$kind with no keeps',
         );
+        for (final older in ['v2', 'v3']) {
+          expect(
+            () => RulesTable.fromJson(
+              tableJson(older, [
+                {
+                  'name': 'r',
+                  'where': 'anywhere',
+                  'allows': {'kind': kind, 'keeps': wholeBody},
+                },
+              ]),
+            ),
+            refusedNaming('is not in format $older'),
+            reason: '$kind in $older',
+          );
+        }
       }
     });
   });
