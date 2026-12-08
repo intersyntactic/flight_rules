@@ -221,16 +221,112 @@ The entry type that cannot carry programs or network already makes that widening
 
 ---
 
-# TEMPER — mission-roles.md, round 2  ⏳ STRIKE IN PROGRESS
+# TEMPER — mission-roles.md, round 2
 
-**Overall verdict:** _pending: 1 of 4 families returned (Maxwell)._
-**Struck:** dt-1796723769, 8 Dec from 20:58 AEDT, on mission-roles.md at 7e9b595, plus `rules-table.md` as context and an author's scope note (Nick's four decided calls aren't up for strike; strike hardest at "an ended hand-down stays ended" across a restart, an agent's `ActorId`, and the stamp-versus-routing split). Landed so far: Maxwell.
+**Overall verdict: RECAST.** All four families seated and all four said
+RECAST: Maxwell (Claude), Noether (DeepSeek), Carnot (GPT), Tesla (Grok). No
+DISSOLVE. Every family says Nick's four decisions can be built as decided.
+**Struck:** dt-1796723769, 8 Dec 20:58 to 21:08 AEDT, on mission-roles.md at
+7e9b595, plus `rules-table.md` as context and an author's scope note: Nick's
+four decided calls aren't up for strike; strike hardest at "an ended hand-down
+stays ended" across a restart, an agent's `ActorId`, and the stamp-versus-routing
+split.
 
 > **Cited but not sent, on purpose.** The design cites `TEMPER-mission-roles.md`
 > (this file). Round 2's reviewers didn't see round 1's strikes, so each one
 > struck the fold fresh rather than grading it against round 1's findings.
 
-Each section below was written when its family returned, in arrival order.
+Round 1's fold held where it was aimed. All four praise the single mission
+entry, the airlock-decides/station-writes split, canonical bytes, and
+one-hop-by-type. Round 2 found that the agent half, and the edges between
+the folds, were still a step short.
+
+## Synthesis: every flaw, and what happens to it
+
+### Folded
+
+1. **The proposal carries no identity; the airlock reads the agent from the
+   admission** (all four). If the `ActorId` rode the proposal, the model,
+   which the doc says obeys planted text, would name its own principal. The
+   airlock resolves the agent from the station's admission entry for the
+   proposing trajectory, by entry id through `entryOn`, as the person's path
+   already does. It never uses the process user: loops run as pooled
+   `loop-<n>` users, so that would grant power to whichever trajectory drew
+   the user next (Maxwell). A role naming an agent covers every trajectory
+   that agent runs in the mission (Carnot). The sentence that shipped the
+   agent half first is cut. Until the admission names its agent, only the
+   operator writes a change (Tesla).
+2. **One function decides "what tools at this position", and both the stamp
+   and the routing call it** (all four). `toolsAt(trajectory, position)` and
+   `openAt(mission, position)` live in flight_rules, as pure folds over
+   admission, close and `ToolsChanged` entries. The station stamps a new
+   start by calling `toolsAt` at the start's position, and trajectory_runner
+   routes by calling `openAt` at the entry's position. The reach cases are
+   defined only inside that function. The station's `_makeups` value means
+   "what a new start is stamped with", never "what this mission runs"
+   (Tesla: under `LaterOnly` the two differ). `These(ts)` is the
+   trajectories open at the entry's position, so the "closed before the
+   entry" sentence contradicted it and goes (Noether). A restart refolds the
+   log and never re-stamps: a stamp is written once, in the start's own
+   entry.
+3. **An ended hand-down is ended by an entry, `HandDownEnded`** (Maxwell;
+   Noether, Carnot and Tesla agree that the newest-version lookup can't see a
+   remove-then-restore). When the airlock notes a rules version under which
+   a hand-down's root no longer gives at least the handed power, it writes
+   `HandDownEnded` for that hand-down in the same step, before it reads the
+   next entry. Losing `handDown` on the row counts, and so does narrowing
+   below what was handed. The use rule becomes: a `HandedDown` before the
+   request, and no take-back or `HandDownEnded` for it before the request.
+   "Ended" is then positional, as a take-back already is. A restart reads it
+   back, and narrowing-then-restoring can't revive part of a power.
+   *Rejected alternatives:* Tesla's "a hand-down dies when any newer rules
+   version appears" would end every hand-down in every mission whenever the
+   operator adds an unrelated fetch row. Noether's "delete the latch,
+   revival is authorized" is sound on security but returns a power the
+   mission watched end, with nobody choosing it. Carnot's "replay from the
+   hand-down" is the unbounded rebuild this entry avoids.
+   *For airlock-39 in round 3:* the end must be written in the same step
+   that notes the version, and a restart must resume from a rules entry
+   whose ends weren't all written yet.
+4. **The allow names one whole effect, applied once** (Carnot; Maxwell's
+   "copy, don't compare"). The airlock's allow carries the mission, the
+   reach, `GivenTools.bytes` and its id, the principal, the root it rests on
+   (rows or `HandedDown`), and the request it answers. The station copies
+   `ToolsChanged` from it and writes at most one per allow, so a replayed or
+   re-delivered allow can't apply an older set after a newer one. The
+   id-equality check goes, because the station no longer has a second copy
+   of the bytes.
+5. **No per-driver refusal after the fact** (Carnot, Tesla). A refusal
+   downstream of a durable entry can't unwind it. `ToolsChanged` ships only
+   once every live model driver can send a past call whose tool is gone, and
+   that becomes a release gate in "Order of work", not a runtime veto.
+6. **`reach` is required, with no absent case** (Tesla). Nick's default,
+   every open trajectory, lives in the command, which writes `OpenAndLater`
+   in full unless the person chooses otherwise. The decoder never invents
+   the widest case.
+7. **An agent proposes through a given tool in a pinned set** (Maxwell). The
+   model can only propose through a tool it was given, so the change-tools
+   tool must itself be pinned. Nick's "off by default" then holds twice, by
+   row and by pin. On a build without TEL, no given tool runs, so the agent
+   half is dormant there.
+8. **A person's command binds the event's exact contents** (Carnot). The
+   airlock reads the chosen set's id from the person's own event body, not
+   from the request.
+
+### Kept, all four agreeing
+
+The single mission entry with whole sets; the airlock-decides,
+station-writes trust line; canonical bytes and `GivenToolsId`; one hop
+enforced by the type; programs fixed at admission by the entry's type;
+`InMission`-only role rows; `couldEverFetch` at pin time; agent_loop's
+`_answerTo` fix.
+
+### Next
+
+Fold 1 to 8, then round 3, the last allowed. Nothing here reopens Nick's
+calls.
+
+Each family section below was written when it returned, in arrival order.
 
 ## MaxwellMergeSlam's Design Strike
 
