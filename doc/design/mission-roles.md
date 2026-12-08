@@ -1,8 +1,8 @@
 # Mission roles: who may change a running mission's tools
 
-Status: design, not built. Round 1 of /design-temper returned RECAST
-(`TEMPER-mission-roles.md`), and this is the fold, with Nick's four calls
-answered (below). Trust boundary: it changes what the airlock trusts. Lead:
+Status: design, not built. Rounds 1 and 2 of /design-temper returned RECAST
+(`TEMPER-mission-roles.md`), and this is the fold of both, with Nick's four
+calls answered (below). Trust boundary: it changes what the airlock trusts. Lead:
 flight_rules. Owners: flight_rules (role rows and catalogue pins in the
 rules table), the airlock (decides each change), docking_station (writes the
 change entry and stamps new starts), trajectory_runner (routes one mission
@@ -100,38 +100,48 @@ once, for the mission:
 - **`ToolsChanged`** holds:
   - the whole new `GivenTools` and its content id, never a difference, so
     folding never needs the previous set and a lost entry fails loudly;
-  - `reach`, a closed set: `OpenAndLater` (every trajectory open at this
-    entry, and every one started after it), `LaterOnly` (only trajectories
-    started after it), or `These(trajectories)`. With no choice made it is
-    `OpenAndLater`, Nick's decision 2;
-  - the acting holder, and the rules version the change was decided under.
+  - `reach`, a closed set and a required field with no absent case:
+    `OpenAndLater` (every trajectory open at this entry, and every one
+    started after it), `LaterOnly` (only trajectories started after it), or
+    `These(trajectories)` (those open at this entry). Nick's default,
+    decision 2, lives in the command, which writes `OpenAndLater` in full
+    unless the person chooses otherwise. A decoder never supplies the widest
+    case for a missing field;
+  - the allow it was copied from (below), which names the acting holder, the
+    root of their power, and the rules version it was decided under.
 - **Only the docking station's user may write it.** The logbook's sender
   table already gives rules versions and settings choices that lock; this
   kind gets the same one, so no quieter writer can hand a model tools.
-- **Later starts get a change through their stamp; open trajectories get it
-  by routing.** These are two folds, and neither does the other's job:
-  - The station keeps one value per mission, the tools a new start is
-    stamped with (`DecidedSoFar._makeups`, keyed by mission,
-    `decided.dart:38`). On a `ToolsChanged` with reach `OpenAndLater` or
-    `LaterOnly` it swaps that value; on `These` it leaves it.
-    `MissionEnded` drops it, as today. The stamp is derived from log
-    order, so a crash between a change and a start leaves nothing torn,
-    and a mission with no open trajectory can still take a `LaterOnly`
-    change.
-  - trajectory_runner routes one `ToolsChanged` to the trajectories open at
-    its position in the log: every live one in the mission for
-    `OpenAndLater`, none for `LaterOnly`, each live one of `These(ts)`. A
-    trajectory in `ts` that closed before the entry is simply not reached.
-    Each history gets the same entry, not a copy.
-  - **A trajectory's tools** are its admission's tools, then each
-    `ToolsChanged` *after its start* that was routed to it, in log order.
-    Every reader folds the same entries the same way, so a replay decides
-    as the live run did.
-- **`These(ts)` names only trajectories open in that mission.** The station
-  checks each one against its trajectory-to-mission map
-  (`_trajectoryMissions`, `decided.dart:36`) when it decides, and never
-  writes one that fails. A reader that meets a `ts` outside the entry's
-  mission treats the entry as unreadable and stops, never skips it.
+- **One function says which tools a trajectory has at a position, and every
+  reader calls it.** flight_rules holds two pure folds over a mission's
+  admission, close and `ToolsChanged` entries:
+  - `openAt(mission, position)`: the trajectories admitted before
+    `position` and not closed before it;
+  - `toolsAt(trajectory, position)`: its admission's tools, then each
+    `ToolsChanged` after its start and before `position` whose reach covers
+    it. A reach covers a trajectory open at the entry (`OpenAndLater`, or
+    `These` naming it), and a later start is covered through its stamp.
+
+  The reach cases are defined only inside these two functions. The station
+  stamps a new start with `toolsAt` at the start's position, in the start's
+  own entry, written once; a restart refolds the log and never re-stamps.
+  trajectory_runner routes a `ToolsChanged` to `openAt` at the entry's
+  position (every one for `OpenAndLater`, none for `LaterOnly`, the named
+  ones for `These`), each history getting the same entry. agent_loop folds
+  what it was routed. Because the station, the runner, agent_loop and any
+  replay call the same functions over the same entries, they can't
+  disagree at any position.
+
+  The station's per-mission value (`DecidedSoFar._makeups`, keyed by
+  mission, `decided.dart:38`) is what a new start is stamped with, never
+  "what this mission runs": after a `LaterOnly` change the two differ. A
+  mission with no open trajectory can still take a `LaterOnly` change, and
+  `MissionEnded` drops the value, as today.
+- **`These(ts)` names only trajectories in `openAt` at its position.** The
+  request is scoped to its own mission, and the station refuses a `ts` that
+  isn't open there when it decides. A reader that meets a `ts` outside the
+  entry's mission or open set treats the entry as unreadable and stops,
+  never skips it. That check stays only as a guard against a corrupt log.
 - **The content id is over the exact bytes the entry carries.** The entry
   holds `GivenTools.bytes`, the one canonical encoding
   (tool-definition-vocabulary-d1), and the id is hashed from those bytes,
@@ -162,10 +172,12 @@ once, for the mission:
   - A summary offers the tools as of its own place.
 - **The model drivers send a past call without its tool's definition.** Once
   X is removed, the request no longer defines X, but history holds calls to
-  it. Each driver sends such a call in a form that doesn't need X defined. A
-  driver that can't refuses the removal for its trajectories rather than
-  breaking one that has been open for weeks. Which providers need this is
-  for the drivers to check (chat-gpt-driver-c4 for OpenAI).
+  it. Each driver sends such a call in a form that doesn't need X defined.
+  There is no per-driver refusal after the fact, because a refusal
+  downstream of a durable entry can't unwind it. Instead `ToolsChanged`
+  doesn't ship until every live driver can do this, a release gate in
+  "Order of work". Which providers need it is for the drivers to check
+  (chat-gpt-driver-c4 for OpenAI).
 
 ## Deciding a change
 
@@ -177,14 +189,19 @@ the operator's reviewed table in its trust role. So a change goes:
 1. A request to change tools reaches the log: from the operator's command (a
    tool in docking_station's `bin/`, beside `close_trajectory.dart`), or
    later from a person's command in the conversation.
-2. The airlock decides it against the rules table and writes its decision.
-3. The station, on reading an allow, writes `ToolsChanged` on its decision
-   chain after the tip, naming the allow it rests on. So its position
-   relative to admissions is exact. The new kind gets `extends:` lines like
-   the station's five decision kinds. It writes one only when the allow's
-   content id equals the id of the `GivenTools` it writes, so an allow for
-   set A can never carry set B. Reading the airlock's verdict and that id is
-   a new `reads: grant` for the station (`bin/subscribed_kinds.dart` prints
+2. The airlock decides it against the rules table. **Its allow names one
+   whole effect**: the mission, the reach, `GivenTools.bytes` and its id,
+   the principal, the root of the principal's power (its rows, or the
+   `HandedDown` entry), the rules version, and the request it answers.
+3. The station, on reading an allow, copies `ToolsChanged` from it onto its
+   decision chain after the tip, naming the allow. So its position relative
+   to admissions is exact. It writes **at most one `ToolsChanged` per
+   allow**, so a re-delivered or replayed allow can't apply an older set
+   after a newer one. Because the station copies the bytes rather than
+   composing its own, there is no second copy to compare, and an allow for
+   set A can't become a change to set B. The new kind gets `extends:` lines
+   like the station's five decision kinds. Reading the airlock's allow is a
+   new `reads: grant` for the station (`bin/subscribed_kinds.dart` prints
    it, and infra's manifest lists it); it reads no rules content.
 
 A change is decided against **the newest rules entry before its proposal in
@@ -246,26 +263,26 @@ power on for one agent without an operator edit.
   root holder's request can produce a hand-down. So every chain is one hop
   long, a cycle can't be built, and there is no chain walk and no fixed
   point.
+- **A hand-down ends by an entry, and an ended one stays ended** (infra-57's
+  proposal, built in round 2). When the airlock notes a rules version
+  under which a hand-down's root no longer gives at least the handed power
+  (the row is gone, its `handDown` is off, or it was narrowed below what
+  was handed), it writes `HandDownEnded` for that hand-down in the same
+  step, before it reads the next entry. So a root that is removed and later
+  restored revives nothing, and the giver hands down again. Narrowing then
+  restoring can't revive part of a power either: narrowing below the handed
+  power ends the hand-down whole.
 - **Deciding a receiver's use is one lookup.** At a request's position, the
   receiver holds what a `HandedDown` entry earlier in the log gave it, as
-  long as no take-back of that entry comes before the request and the
-  giver's root still holds in the newest rules version before the request.
-  The use must fall within both what was handed down and what the giver's
-  root gives at that version, so narrowing the root row narrows every
-  hand-down from it at once.
+  long as neither a take-back nor a `HandDownEnded` for that entry comes
+  before the request. "Ended" is positional, like everything else, so a
+  restart and a replay read it back from the log, and the airlock needs no
+  history of old rules versions. *For airlock-39:* the end is written in
+  the same step that notes the version, and a restart resumes from a rules
+  entry whose ends weren't all written.
 - **A take-back names the one `HandedDown` entry it ends**, by entry id, and
   only that entry's giver may write it. A giver who handed down twice takes
   back each one separately.
-- **Proposed for round 2 (infra-57, not Nick's ruling): an ended hand-down
-  stays ended.** If a root row is removed and later comes back, its
-  hand-downs don't revive; the giver hands them down again. Otherwise a
-  power the people in the mission watched end would quietly come back with
-  a table edit made for some other reason. The airlock already folds rules
-  versions in log order, so "this root lapsed at version N" can be worked
-  out during that fold rather than stored (infra-57). A reviewer should
-  check that this holds across an airlock restart: it does only if the
-  airlock rebuilds from every rules version since the hand-down, not just
-  the newest.
 
 **The commander stays a field**: exactly one, an agent. Crossings go out
 through one agent (the crossing design), and `HoldsRole` rows are additive,
@@ -279,7 +296,8 @@ These rows need a new rules-file format, which deploys as its own window.
 A person's power is used only by a command the station reads straight from
 the conversation, by content, never through the model. The command carries
 the exact content id the person chose, as a call-settings choice does, so a
-bare "yes" leaves no field for the loop to swap. It goes through the same
+bare "yes" leaves no field for the loop to swap. The airlock reads that id
+from the person's own event body, not from the request. It goes through the same
 three steps as the operator's request: the airlock decides it, and the
 station writes `ToolsChanged` from the allow.
 
@@ -306,6 +324,25 @@ on, and the table can't express it otherwise, since no row means no power.
 It uses the power only through its own proposal, which the
 airlock decides like a person's request, against the same pinned sets.
 
+**The proposal carries no identity.** The model writes the proposal, and
+the model is the thing that obeys planted text, so an id it carried would
+be an id the model chose. The airlock resolves the agent from the station's
+admission entry for the proposing trajectory, which names the agent that
+runs it, and reads it by entry id through `entryOn`, as the person's path
+reads the person's event. It never uses the process user: loops run as
+pooled `loop-<n>` users, so a row naming one would grant the power to
+whichever trajectory drew that user next. A role naming an agent covers
+every trajectory that agent runs in the mission. Until the station's
+admission names the agent, no agent can use the power, and only the
+operator writes a change.
+
+**The agent proposes through a given tool.** A model can only propose
+through a tool it was given, so the change-tools tool is a given tool, and
+it must itself be in a pinned set. Nick's "off by default" then holds
+twice: the agent needs a row or a hand-down, and a pinned set containing
+the tool. On a build where no given tool runs (agent_loop without TEL), the
+agent half is dormant.
+
 **The risk is accepted, not removed, and it is named here.** An agent that
 holds the power will use it when something in the conversation asks it
 to, including text a participant planted. Putting its id on the wire names
@@ -320,17 +357,13 @@ risk:
 - the record names the agent and the root of its power, so the person who
   gave it is answerable from the log.
 
-Two things for round 2: how the airlock knows the proposing agent's
-`ActorId` (round 0 had a new `Reach` case carrying it, since nothing today
-says who is asking), and whether that id is read from the proposing
-trajectory's own chain rather than asserted.
-
 ## Records
 
-Each `ToolsChanged` names the acting holder (`PersonName`, an agent's
-`ActorId`, or the operator), the root its power came from (its table rows,
-and the `HandedDown` entry if it was handed down),
-the rules version it was decided under, the pinned id, and the reach. "Who
+Each `ToolsChanged` names the allow it was copied from. The allow names the
+acting holder (`PersonName`, an agent's `ActorId`, or the operator), the
+root its power came from (its table rows, and the `HandedDown` entry if it
+was handed down), the rules version it was decided under, the pinned id,
+and the reach. "Who
 changed this mission's tools, and on whose authority" is then answered from
 the log even after the table changes. The record is a pointer to what the
 airlock decided, never a story a later reader trusts instead of re-deciding:
@@ -352,16 +385,16 @@ replay folds the rules version and the entry, not the record's claims.
    Catalogue pins in the rules table, with the `couldEverFetch` check on
    pinning. An operator command in docking_station's `bin/` asks for a
    pinned set, the airlock decides it, and the station writes
-   `ToolsChanged` from the allow. flight_rules gives followers the entry,
-   docking_station folds it and stamps new starts, trajectory_runner routes
-   it, agent_loop offers it after its
-   `_answerTo` fix, and the drivers send past calls without the removed
-   definitions.
+   `ToolsChanged` from the allow. flight_rules gives followers the entry
+   and holds `openAt` and `toolsAt`, docking_station stamps new starts,
+   trajectory_runner routes, and agent_loop offers the tools after its
+   `_answerTo` fix. **Release gate:** `ToolsChanged` ships only once every
+   live model driver can send a past call whose tool is gone.
 3. **Roles**: the new rules-file format, `HoldsRole` and `RoleMay`,
-   `HandedDown` and its take-back, and the airlock deciding a person's
-   request and an agent's proposal. An
-   agent's half can ship before people's commands, since it needs only the
-   agent's own proposal.
+   `HandedDown`, its take-back and `HandDownEnded`, and the airlock
+   deciding a person's request and an agent's proposal. The agent half
+   needs the station's admission to name the agent, and a pinned set
+   containing the change-tools tool.
 4. **People's commands**, once the station records what a person said
    (shared with crossing okays). Roles do nothing live until this lands, so
    3 and 4 ship together.
