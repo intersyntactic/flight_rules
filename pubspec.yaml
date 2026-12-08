@@ -19,12 +19,6 @@ dependencies:
   is_web_address_vocabulary: ^0.3.0
   is_web_request_vocabulary: ^0.7.0
 
-dependency_overrides:
-  is_tool_definition_vocabulary:
-    git:
-      url: https://github.com/intersyntactic/tool_definition_vocabulary
-      ref: 387ea92b60ed195285aa4f8df0e1183b60dea126
-
 dev_dependencies:
   is_tool_expression_vocabulary: ^0.2.0
   lints: ^6.1.0
