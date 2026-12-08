@@ -2,7 +2,7 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
-    show OneActionTool, ToolName;
+    show OneActionTool, ProposalCheck, ToolName;
 
 import 'read_strictly.dart';
 
@@ -89,11 +89,14 @@ final class TrajectoryMakeup {
 
   /// [json] read back, strictly: a key it does not know, or a part that is
   /// not what it names, throws a [FormatException] naming the part. Every
-  /// key is required.
+  /// key is required. Each given tool's proposal goes to [check], and a tool
+  /// it refuses is refused as not a one-action tool; [ProposalCheck.none]
+  /// is for a reader that checks each tool itself.
   static TrajectoryMakeup fromJson(
-    JsonObject json, [
+    JsonObject json, {
+    required ProposalCheck check,
     String field = 'trajectoryMakeup',
-  ]) {
+  }) {
     exactly(field, json, const {
       'programsNetwork',
       'programsItMayRun',
@@ -124,7 +127,7 @@ final class TrajectoryMakeup {
     final (tools, toolsBreak) = _toolsByName([
       for (final (i, tool) in json.list('givenTools').indexed)
         switch (JsonObject.parse(tool)) {
-              final object? => OneActionTool.parse(object),
+              final object? => OneActionTool.parse(object, check: check),
               null => null,
             } ??
             (throw refused('$field.givenTools[$i]', 'not a one-action tool')),

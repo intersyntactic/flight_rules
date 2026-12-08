@@ -59,13 +59,10 @@ sealed class WhereFetchesReadFrom {
         );
       case _FromKind.pathsMatching:
         exactly(field, json, const {'kind', 'origin', 'patterns'});
-        return FromPathsMatching.of(
-              decodeOrigin(json.raw('origin'), '$field.origin'),
-              [
-                for (final (i, pattern) in json.objects('patterns').indexed)
-                  _pathPatternFromJson(pattern, '$field.patterns[$i]'),
-              ],
-            ) ??
+        return FromPathsMatching.of(decodeOrigin(json.value('origin')), [
+              for (final (i, pattern) in json.objects('patterns').indexed)
+                _pathPatternFromJson(pattern, '$field.patterns[$i]'),
+            ]) ??
             (throw refused('$field.patterns', 'names no pattern'));
     }
   }
@@ -244,8 +241,8 @@ sealed class WhereWebRequestsGo {
       case _WhereKind.ownReplyEndpoint:
         exactly(field, json, const {'kind', 'onOneOf'});
         return ToOwnReplyEndpoint.of([
-              for (final (i, origin) in json.list('onOneOf').indexed)
-                decodeOrigin(origin, '$field.onOneOf[$i]'),
+              for (final origin in json.value('onOneOf').asList())
+                decodeOrigin(origin),
             ]) ??
             (throw refused('$field.onOneOf', 'names no origin'));
     }
@@ -352,8 +349,8 @@ enum _WhereKind { addressesUnder, ownReplyEndpoint }
 AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
   exactly(field, json, const {'origin', 'pathPrefix'});
   return AddressPrefix.of(
-    decodeOrigin(json.raw('origin'), '$field.origin'),
-    decodePathPrefix(json.raw('pathPrefix'), '$field.pathPrefix'),
+    decodeOrigin(json.value('origin')),
+    decodePathPrefix(json.value('pathPrefix')),
   );
 }
 

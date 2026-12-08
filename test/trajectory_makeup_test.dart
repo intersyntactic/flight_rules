@@ -3,27 +3,20 @@ import 'dart:convert';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
-import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
-    show Fetch, Input, OneActionTool, ToolName;
+    show OneActionTool, ProposalCheck, ToolName;
 import 'package:test/test.dart';
+
+import 'one_action_tools.dart';
 
 void main() {
   final git = ProgramName.parse('git')!;
   final pandoc = ProgramName.parse('pandoc')!;
-  final graph = Origin.parse('https://graph.microsoft.com')!;
-  final bot = SignIn.parse('teams-bot')!;
   OneActionTool tool(
     String name, {
     String path = '/v1.0/drives/d/items/F/children',
-  }) => OneActionTool.of(
-    name: ToolName.of(name),
-    description: 'Lists the case folder.',
-    input: Input.none,
-    action: Fetch(graph, WebPath.parse(path)!, bot),
-  );
+  }) => graphFetchTool(name, path: path);
   final readReport = tool('read_report', path: '/v1.0/drives/d/items/F/report');
   final listFolder = tool('list_folder');
   TrajectoryMakeup? makeup({
@@ -44,6 +37,7 @@ void main() {
 
   test('a makeup reads back as it was written', () {
     final back = TrajectoryMakeup.fromJson(
+      check: ProposalCheck.none,
       JsonObject.decode(jsonEncode(rules.toJson())),
     );
     expect(back.programsNetwork, ProgramsNetwork.noNetworkOfTheirOwn);
@@ -61,6 +55,38 @@ void main() {
     );
   });
 
+  group("each given tool's proposal goes to the check", () {
+    final json = JsonObject.decode(jsonEncode(rules.toJson()));
+
+    test('and a tool it refuses refuses the makeup', () {
+      expect(
+        () => TrajectoryMakeup.fromJson(
+          json,
+          check: ProposalCheck((program, input) => false),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'trajectoryMakeup.givenTools[0]: not a one-action tool',
+          ),
+        ),
+      );
+    });
+
+    test('which sees each program the tools propose', () {
+      final seen = <String>[];
+      TrajectoryMakeup.fromJson(
+        json,
+        check: ProposalCheck((program, input) {
+          seen.add(program.value);
+          return true;
+        }),
+      );
+      expect(seen, ['fetch', 'fetch']);
+    });
+  });
+
   test('the given tools keep the order they are listed in', () {
     final reversed = makeup(tools: [listFolder, readReport])!;
     expect(reversed.givenTools.keys, [
@@ -69,6 +95,7 @@ void main() {
     ]);
     expect(
       TrajectoryMakeup.fromJson(
+        check: ProposalCheck.none,
         JsonObject.decode(jsonEncode(reversed.toJson())),
       ).givenTools.keys,
       [ToolName.of('list_folder'), ToolName.of('read_report')],
@@ -88,6 +115,7 @@ void main() {
     expect(written, contains('"read_report"'));
     expect(
       () => TrajectoryMakeup.fromJson(
+        check: ProposalCheck.none,
         JsonObject.decode(
           written.replaceFirst('"read_report"', '"read report"'),
         ),
@@ -124,6 +152,7 @@ void main() {
       final json = anything.toJson();
       expect(json.string('programsItMayRun'), 'anyProgram');
       final back = TrajectoryMakeup.fromJson(
+        check: ProposalCheck.none,
         JsonObject.decode(jsonEncode(json)),
       );
       expect(back.programsItMayRun, const AnyProgram());
@@ -135,6 +164,7 @@ void main() {
       for (final word in ['any', 'all', 'AnyProgram', '']) {
         expect(
           () => TrajectoryMakeup.fromJson(
+            check: ProposalCheck.none,
             JsonObject.decode(jsonEncode({...good, 'programsItMayRun': word})),
           ),
           throwsA(
@@ -214,7 +244,10 @@ void main() {
       },
     ]) {
       expect(
-        () => TrajectoryMakeup.fromJson(JsonObject.decode(jsonEncode(json))),
+        () => TrajectoryMakeup.fromJson(
+          check: ProposalCheck.none,
+          JsonObject.decode(jsonEncode(json)),
+        ),
         throwsFormatException,
         reason: '$json',
       );
