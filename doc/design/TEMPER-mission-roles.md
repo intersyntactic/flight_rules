@@ -1,12 +1,115 @@
-# TEMPER — mission-roles.md  ⏳ STRIKE IN PROGRESS
+# TEMPER — mission-roles.md, round 1
 
-**Overall verdict:** _pending: 2 of 4 families returned (Maxwell RECAST, Carnot RECAST). Noether dark (idle timeout, 300s with no bytes, rc 7). Tesla still running at 20:00 AEDT 8 Dec._
-**Struck:** dt-1796719710. Bundle: `mission-roles.md`, plus `rules-table.md` as context. Landed so far: Maxwell, Carnot.
+**Overall verdict: RECAST.** Three families struck, all RECAST: Maxwell
+(Claude), Carnot (GPT), Tesla (Grok). Noether (DeepSeek) was dark (idle
+timeout, 300s with no bytes, rc 7). No family voted DISSOLVE. Two adversary
+families seated, so the verdict stands as a real strike, not a provisional one.
+**Struck:** dt-1796719710, 8 Dec 19:48 to 20:00 AEDT. Bundle: `mission-roles.md`,
+plus `rules-table.md` as context.
 
-The Carnot and Tesla strikes land in `/tmp/dt-1796719710-carnot-output.json` and
-`/tmp/dt-1796719710-tesla.md`. Append each one here when it lands, then
-synthesize. Each section below was written when its family returned, in arrival
-order, not as a ranking.
+The three strikes agree more than they differ. Each one says the design spent
+its machinery on delegation (chains, a least fixed point, hand-down entries)
+and left the plain parts unsettled: where a mission's tools live as one fact,
+who may write that fact, and what a tool change switches on. The family
+sections below are verbatim, in the order they arrived.
+
+## Synthesis: every flaw, and what happens to it
+
+Each flaw is either folded into `mission-roles.md` or named as a call for Nick
+with its cost. "All three" means Maxwell, Carnot and Tesla each raised it.
+
+### Folded
+
+1. **One mission-scoped entry is the fact, not N trajectory copies** (all
+   three). A change of tools is one logbook entry for the mission: the whole
+   given-tools set, its content id, the acting holder, the rules version it
+   was decided under, and a closed `reach` field. Each trajectory works out
+   its tools by folding that entry at its log position. The station's
+   one-entry-per-trajectory fan-out goes, along with its torn states: a crash
+   mid-fan-out, a start admitted between two copies, and a "future starts
+   only" change in a mission with no open trajectory, which had nowhere to be
+   recorded. trajectory_runner's router learns to route one mission entry to
+   the trajectories its reach covers. That is the coupling to cut.
+   *Rejected alternative (Maxwell): the given tools as a rules-table row.*
+   Rows only add: two rows for the same `where` union. Given tools replace
+   the whole set, so as a row they'd need a rule against two rows, and every
+   per-mission change would become an operator table edit and a window
+   deploy. The entry keeps the table's discipline (sole writer, content id,
+   folded by position) without the union problem.
+2. **The new kind has a sole writer** (Tesla). Only the docking station's user
+   may write a change-of-tools entry, the same sender-table lock a rules
+   version and a settings choice have.
+3. **Catalogue sets are immutable content ids pinned in the reviewed table**
+   (all three). A power names content ids, never a mutable label. The check is
+   that the entry's bytes hash to a pinned id, and nothing reads the
+   catalogue at decision time. This answers open question 2.
+4. **One authorization time** (Carnot). A change is decided against the newest
+   rules entry before its proposal in logbook order, the wording
+   `rules-table.md` already uses ("Newest"), not "when it acts, against the
+   live version".
+5. **"A tool adds no reach" is reworded** (Tesla; checked against
+   `rules-table.md:493`, "Tools stay frozen while their grants go live"). A
+   tool widens nothing the airlock allows, but it can put an allowance into
+   use that no tool used before, such as an any-address fetch row. The
+   operator's pin of a catalogue set is the review of that. Tesla's further
+   claim, that a tool change gets past `couldEverFetch`, doesn't hold:
+   `RulesVersion.couldEverFetch` guards the withdrawal direction only. A new
+   set's fetch tools get the same check when the set is pinned.
+6. **Role rows are `InMission` only** (Tesla). `Anywhere` can't be written for
+   `HoldsRole` or `RoleMay`, so one row can't retune every mission's tools.
+7. **The commander stays a field: exactly one, an agent** (Carnot, Tesla).
+   Crossings go out through one agent, and additive `HoldsRole` rows can name
+   several holders. The field stays until crossings have a closed case for
+   which agent sends. Task 86 is no longer folded into this design.
+8. **A person's command carries the exact content id from their own event**
+   (Tesla). That is the settings-choice shape. A bare "yes" leaves nothing for
+   the loop to swap.
+9. **Stage 1 is stated honestly** (Maxwell, Tesla). It unblocks 26HA039 only on
+   an agent_loop build that runs given tools. The first step checks what the
+   deployed build runs. If it runs none until TEL publishes, ending the
+   mission is the fix this week.
+10. **Removing a tool needs a history rule for the drivers** (Tesla, from open
+    question 7). A past call is sent in a form that doesn't need the removed
+    tool's definition. A driver that can't do that refuses the removal rather
+    than breaking a weeks-old trajectory.
+11. **Kept as they were** (all three): whole sets, never differences, folded by
+    position; programs and network fixed at admission, which the entry's type
+    can't name; agent_loop's `_answerTo` fix first, right regardless; a new
+    rules format as its own window.
+
+### Nick's calls (each reverses part of an 8 Dec decision, so the strike can't settle it)
+
+12. **Hand-down: drop it for now?** Tesla says delete it, Carnot says defer it
+    until a workflow needs it, Maxwell says one hop at most. Two of three
+    drop it. Without hand-down, narrowing is a new rules version, and the
+    least fixed point, chain records and take-back all go. Decision 4's
+    ceiling holds trivially. *Cost:* in-mission delegation waits until it
+    has a named use. *Proposed:* drop it, and record one hop from a table
+    root as the shape it takes if it returns.
+13. **Agents: no standing power to change tools?** Carnot and Tesla: an agent
+    that holds a power will use it when text in the conversation asks, so
+    putting its id on the wire names the deputy without stopping it. The
+    choice is between accepting that an agent acts on its own judgement and
+    can be talked into a change, or giving agents no tool-changing power.
+    *Cost of the second:* decision 1's "held by agents" covers only the
+    commander's crossings, not tools. *Proposed:* the second.
+14. **Free tool sets: only through the catalogue?** Tesla says delete
+    `ChangesToolsFreely`: its payload is bytes the table never hashed, and
+    once a provider has seen them, removal doesn't scrub them. Carnot keeps
+    it for people, never for agents. *Proposed:* a free set is one the
+    operator pins into the catalogue, so "written freely" means written
+    without a fixed template, never unreviewed. A person writing one from the
+    conversation waits for people's commands (stage 4) and needs the same
+    pin.
+15. **Reach's default.** Tesla wants it to be the commanding trajectory only.
+    Nick ruled every open trajectory (decision 2). *Proposed:* keep Nick's
+    default. `SetsToolReach` goes; reach is a closed field on the entry,
+    chosen by whoever writes it.
+
+### Next
+
+Fold 1 to 11 into `mission-roles.md` now. Put 12 to 15 to Nick through
+infra-57, then fold his answers and run round 2.
 
 ---
 
@@ -71,3 +174,47 @@ order, not as a ranking.
 - Specify delegation lifecycle explicitly: whether withdrawn grants revive when roots return, whether revocation permanently kills a grant and its descendants, and which grant entry each revocation targets.
 - Preserve commander uniqueness separately. Defer general delegation until a concrete workflow needs it; direct reviewed holder permissions already support people and agents.
 - Dijkstra: "Simplicity is prerequisite for reliability." Reduce the irreversible authority surface first. Adding guards around ambient authority increases review entropy without removing its producer.
+
+---
+
+## Tesla, the Arc-Prophet's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The logbook can carry a new kit; the authority graph you hung on it will shake apart the first time a live, additive, weeks-long mission is asked to both grant and revoke.
+
+**Producer first:** The ceiling walk, the self-grant refusal, take-back, and the recorded chain all guard one harm: a live mission's tools change on authority the operator's table does not still grant, and the model then aims every later turn at that kit. The producer is the hand-down entry, re-read as its own source of power inside a table whose rule (rules-table, "The idea in one paragraph") is that rows only add. Delete hand-down. A holder's power is the one live row the operator wrote, and "less" is a narrower row in that same table, with a second `(role, where)` record unreadable at parse. The walk, the tombstone, the chain snapshot, and the self-grant test then have nothing left to guard.
+
+The confused-deputy attribution guards a person with no power still changing tools. The producer is an agent that holds the power and will spend it because text in the mission asked. The agent id on the wire only names that producer. Delete it: an `Agent` id cannot hold these powers, and no agent-facing reach exists. What remains is a person's own command. That one stays, because conversation bytes arrive whatever the design does. Bind them as call settings already bind: the entry carries the exact set from the person's own event, so a bare assent has no field left to swap.
+
+`ChangesToolsFreely` guards unreviewed prompt bytes. Its producer is the power itself: description and schema text the model reads, written by the same holder. A reviewer who is that holder does not move the producer. Delete the power. A set absent from the catalogue exists only after the operator pins its content id in the reviewed table.
+
+The catalogue-name check guards a role's reach growing when a name is edited, and a change entry wearing a name its bytes do not match. The producer is resolving a mutable name at act time. Pin content ids in the row and let the allow be equality with the bytes already in the entry. No catalogue read on the decision path.
+
+`SetsToolReach` and the default "all open trajectories" guard a kit rewrite of threads that never asked. The producer is the station's fan-out default. Delete the power and the default. Reach is a closed field on the one change entry.
+
+The entry type that cannot carry programs or network already makes that widening unwritable. No check added there. The positional whole-set fold is sound. The sender lock is not optional: an authority-bearing kind with no sole writer is the producer of a change the airlock never allowed, and untrusted log writers do not go away.
+
+**Fatal flaws:**
+- Make power-beyond-the-table impossible: drop hand-down entries from "Handing down, and the ceiling," and make a second `RoleMay` for the same `(role, where)` fail at parse. As specified, the least-fixed-point walk is a check over a graph the entries themselves sustain, and "rows only add" unions a `handDown: false` row with a `handDown: true` row into the wider power. Take-back is one sentence with no fold, while every earlier hand-down "reads back by position." At 3am the tombstone is a later entry, one folder unions the old grant, and a cycle whose root row is gone still hums.
+- "A tool adds no reach" ("What may change while a mission runs") is the wrong frame, and it is the beam. The airlock's grant set stays put; the set of proposals that grant will allow grows to every new tool's actions. Fetch and web rows are live, often `Anywhere`, and the any-address rows already exist for the one-person box (rules-table, "allows"). Tools were the freeze that kept those grants dormant ("Tools stay frozen while their grants go live"). A catalogue swap lights them. The operator command `couldEverFetch` only sees the tools present at rules-write time, so a kit applied next week walks through a grant the withdrawal check never met.
+- `ChangesToolsFreely` ("Powers") cannot have a ceiling inside a reviewed table. Its payload is bytes the table has not hashed. Open question 9's reviewer is the same holder. Once that text has reached a provider that requires historical tool definitions to replay a past call (open question 7), removal does not scrub it: the containment action either leaves the payload in the prompt or bricks a trajectory that has been open for weeks. That is the blast the others will file as provider noise.
+- One change written once per open trajectory ("Everything is a logbook entry") tears. `SetsToolReach` plus "future starts only" means there is no single "mission's current tools" to stamp into the next admission, yet new starts are defined as that stamp, with no change entry of their own. A start that lands mid-fan-out takes a torn kit. Authority was decided once and then copied N times by a second writer. One mission-scoped entry, with the reach field inside it, is the fact; readers apply it by log position. The router's one-entry-one-trajectory preference is the coupling to cut.
+- `where` may be `Anywhere` ("Roles in the rules table") in the same breath that says a role belongs to one mission. One `HoldsRole` then retunes every mission's kit. `Anywhere` is unrepresentable for these two row kinds.
+- Replacing the commander field with additive `HoldsRole` rows ("Roles in the rules table," open question 4) drops the invariant rules-table states outright: exactly one commander, and it is an agent, because every crossing goes out through that agent. Two rows, two commanders, and no rule for which id a crossing records. The field stays until that power is a closed case of its own.
+- "By content" for a person's command ("Who acts: the confused deputy") leaves the payload out of the person's event. The parent design already watched a bare assent bind whatever the loop had swapped in. The same swap here writes the kit.
+- The new log kinds (tool change, and any hand-down that survived) never meet the sender table. Rules versions and settings choices are writable only by the docking station's user (rules-table, "When rules change" and "Binding call settings"). An authority entry with a quieter writer becomes the tools `agent_loop` offers, and the chain recorded inside it is the actor's own story if any later reader trusts the snapshot instead of re-folding the live row.
+
+**What holds:**
+- A change entry that carries the whole set, folded by log position from admission, so a replay cannot consult "whatever the catalogue says now."
+- Programs, needs, and network stay admission-fixed, and the change entry's type cannot name them.
+- `_answerTo` must answer a past call from the log's proposal and outcome. That fix stands even if no kit ever changes.
+- Step 1, the operator command from the reviewed catalogue, is the real unblock for mission 4436d2ab. The checked_json 0.6 limit is already named: until an evaluator is published, a new kit does nothing live on that build.
+- A new rules format as its own window, readers first, matches the format rule the table already runs on.
+- People remain `PersonName`. A bare account still keys nothing.
+
+**If RECAST, what to fold back:**
+- Recast mission-roles.md around one mission-scoped logbook entry: full `GivenTools`, content id, acting holder, rules-version id, and a closed reach (`this trajectory`, a named list, or `starts after this entry`). Sole writer is the docking station's user, the same lock as a rules version. The station does not fan the decision out into N trajectory entries. A later start stamps that entry's set. Default reach is the commanding trajectory only.
+- `RoleMay` and `HoldsRole`, when they come, are people-only, `InMission` only, one record per `(role, where)` or the file is unreadable, and the power names catalogue content ids pinned in the reviewed table. No `ChangesToolsFreely`, no `SetsToolReach`, no hand-down, no agent holder, no chain walk. Narrowing is a new rules version. The commander field is untouched until crossings have a sealed "which agent sends" case.
+- A person's command is a station-written entry carrying the exact content id from that person's event, the settings-choice shape. Strike the sentence that a tool adds no reach; say plainly that a new tool lights whatever live grant will cover its proposals, and that an operator catalogue pin is the review of that lighting.
+- Keep the `_answerTo` fix, the type split inside `TrajectoryMakeup`, and the format window. Leave open questions 3, 4, 5, and 9 closed by deletion, and 2 closed as content ids in the table. Question 6 stays a one-line rule: a proposal already allowed still runs; a call not yet proposed is judged against the tools at its own log position. Question 7 becomes an explicit history rule for the drivers: a past call is sent in a form that does not require the removed tool's definition to still be in the live set, and if a driver cannot do that, that driver refuses removal rather than killing the trajectory.
