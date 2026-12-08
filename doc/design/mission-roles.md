@@ -187,16 +187,25 @@ once, for the mission:
     fixes this first; it's right even without changes of tools.
   - A call whose action is already proposed stands: the airlock decides it on
     the rules, and a proposal it allowed still runs. A call not yet proposed
-    is judged against `toolsAt` at the model response's own log position,
-    including a response that came back across a change and each call in a
-    response with several; a removed tool answers "X was taken away".
+    runs only if its tool is in **both** `toolsAt` at the request's position
+    and `toolsAt` at the response's position (agent-loop-4c): what the model
+    was shown, minus anything removed since. That covers a response that
+    came back across a change, either way. A removed tool answers "X was
+    taken away", and a tool added after the request was sent can't run,
+    since the model never saw its definition and could only have guessed
+    the name. Each call in a response with several is judged the same way.
   - **Removing a tool is not a security boundary** (named tradeoff; owner:
     the operator). The airlock decides calls on grants, not tools, so a
     removed tool's request is still allowed if a grant covers it: the rules
     table's "a tool adds no reach", read the other way. To deny an action,
     withdraw the grant. agent_loop is the only place "X was taken away" is
-    enforced, so a stale or restarted loop could propose a removed tool's
-    action once, and the airlock allows it only if a grant still covers it.
+    enforced, and it is exact: a restarted loop reads its whole backlog,
+    changes included, before it decides anything, and judging by position
+    gives the live run's answer. The one window is designed in: a response
+    judged at a position before a change uses the old tools, so its action
+    may be proposed after the change has landed. That is at most one
+    response's calls per change, and the airlock allows them only if a
+    grant still covers them.
   - A summary offers the tools as of its own place.
 - **The model drivers send a past call without its tool's definition.** Once
   X is removed, the request no longer defines X, but history holds calls to
@@ -207,7 +216,14 @@ once, for the mission:
   "Order of work" with a detector: each live driver runs against a fixture
   whose history calls a dropped tool, against its real provider, before
   the gate counts as passed. Which providers need it is for the drivers to
-  check (chat-gpt-driver-c4 for OpenAI).
+  check. chat-gpt-driver-c4 expects OpenAI's Responses API to accept a past
+  `function_call` whose tool isn't in `tools` (it checks only that call ids
+  pair up). But it hasn't tested this against the plan's backend, which is
+  a different server. The fallback that works whatever the provider allows:
+  for a dropped name only, send each past call and its result as plain text
+  ("I called X with …", then the result). A tool still defined keeps the
+  structured form, so prompt caching doesn't change. Each fixture is a
+  real call on Nick's plan, so it waits for his OK (call 6).
 - **A tool name never changes its bytes within one trajectory.** A
   replacement set that reused `fetch` with a new body would make the
   provider bind old calls to the new tool. So a change is refused if any
@@ -525,6 +541,8 @@ Round 3 raised two more, open:
    of copies, the folds, the bytes store, the name rule, `couldEverFetch`
    over `toolsAt`, the driver gate and the removal tradeoff, and nothing
    about roles. *Proposed:* strike stage 2's sections before building it.
+   The driver gate's fixtures are real calls on Nick's plan, one small
+   request per driver, and need his OK too.
 
 ## Open questions
 
