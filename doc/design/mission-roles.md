@@ -51,7 +51,8 @@ out under "Nick's calls" and not assumed anywhere else in this doc.
 - **Power**: something a holder may do to a running mission.
 - **Role**: a name the rules table gives a bundle of powers within a
   mission.
-- **Holder**: a person from the people list, named by `PersonName`.
+- **Holder**: a person from the people list, named by `PersonName`, or an
+  agent, named by its `agent:` `ActorId`.
 
 ## What a tool change switches on
 
@@ -206,8 +207,8 @@ Two new row kinds, keyed by `where`, which for these rows is `InMission`
 only. `Anywhere` can't be written for them, so one row can't retune every
 mission's tools.
 
-- `HoldsRole(holder, where, role)`: `holder` (a `PersonName`) holds `role`
-  in the mission `where` names.
+- `HoldsRole(holder, where, role)`: `holder` (`Person(PersonName)` or
+  `Agent(ActorId)`) holds `role` in the mission `where` names.
 - `RoleMay(role, where, power)`: in that mission, a holder of `role` holds
   `power`.
 
@@ -249,13 +250,39 @@ which it can't do today. That is the same prerequisite the hops-left design
 already has, not a second one. This is the same plumbing a crossing's okay
 needs: a record of what a person said (task 82).
 
-No agent is a holder (proposed; Nick's call 2). An agent that held a power
-would use it when text in the conversation asked, and an id on the wire
-would only name the deputy, not stop it.
+## An agent acts by its own proposal, and its giver owns the risk
+
+An agent may hold a power to change tools (Nick, 20:47 8 Dec: "it is up to
+the mission commander / people given the admin role, to make that
+decision"). **Off by default** (Nick, 20:48: "default is off of course"):
+an agent holds no such power unless a person with the authority turns it
+on, and the table can't express it otherwise, since no row means no power.
+It uses the power only through its own proposal, which the
+airlock decides like a person's request, against the same pinned sets.
+
+**The risk is accepted, not removed, and it is named here.** An agent that
+holds the power will use it when something in the conversation asks it
+to, including text a participant planted. Putting its id on the wire names
+the deputy; it doesn't stop it. Whoever gives an agent the power accepts
+that: the operator by writing a `HoldsRole(Agent(...))` row, or a role
+holder by handing the power down if call 1 keeps hand-down. What bounds the
+risk:
+
+- the agent can only give pinned catalogue sets its power names, so planted
+  text can pick among reviewed sets but never write tool text;
+- every set's grants were reviewed when it was pinned;
+- the record names the agent and the root of its power, so the person who
+  gave it is answerable from the log.
+
+Two things for round 2: how the airlock knows the proposing agent's
+`ActorId` (round 0 had a new `Reach` case carrying it, since nothing today
+says who is asking), and whether that id is read from the proposing
+trajectory's own chain rather than asserted.
 
 ## Records
 
-Each `ToolsChanged` names the acting holder (`PersonName`, or the operator),
+Each `ToolsChanged` names the acting holder (`PersonName`, an agent's
+`ActorId`, or the operator), the root its power came from,
 the rules version it was decided under, the pinned id, and the reach. "Who
 changed this mission's tools, and on whose authority" is then answered from
 the log even after the table changes. The record is a pointer to what the
@@ -283,8 +310,10 @@ replay folds the rules version and the entry, not the record's claims.
    it, agent_loop offers it after its
    `_answerTo` fix, and the drivers send past calls without the removed
    definitions.
-3. **Roles for people**: the new rules-file format, `HoldsRole` and
-   `RoleMay`, and the airlock deciding a person's change.
+3. **Roles**: the new rules-file format, `HoldsRole` and `RoleMay`, and
+   the airlock deciding a person's request and an agent's proposal. An
+   agent's half can ship before people's commands, since it needs only the
+   agent's own proposal.
 4. **People's commands**, once the station records what a person said
    (shared with crossing okays). Roles do nothing live until this lands, so
    3 and 4 ship together.
@@ -300,11 +329,11 @@ The doc above assumes the proposed answer.
    *Cost:* in-mission delegation waits until it has a named use.
    *Proposed:* drop it now. If it returns, it is one hop from a table root,
    and a handed-down power can't be handed on.
-2. **Agents hold no tool-changing power.** Either agents act on their own
-   judgement and can be talked into a change by anything in the
-   conversation, or they hold no such power. *Cost:* decision 1's "held by
-   agents" then covers the commander's crossings, not tools. *Proposed:* no
-   agent holder.
+2. **Agents may hold tool-changing power. Decided: yes** (Nick, 20:47 8
+   Dec, through infra-57; he turned down the proposal to forbid it). The
+   people who give the power own the risk, and the table's ceiling bounds
+   it, and it is off by default (20:48). Folded above, under "An agent acts
+   by its own proposal".
 3. **Free sets go through the catalogue.** "Written freely" means written
    without a fixed template, then pinned by the operator, never given
    unreviewed. *Cost:* a new set waits for an operator pin. *Proposed:* yes.
