@@ -234,9 +234,19 @@ the conversation, by content, never through the model. The command carries
 the exact content id the person chose, as a call-settings choice does, so a
 bare "yes" leaves no field for the loop to swap. It goes through the same
 three steps as the operator's request: the airlock decides it, and the
-station writes `ToolsChanged` from the allow. Which identity the airlock
-checks against the role row (the person's sign-in, or the station's record
-of their event) is for round 2. This is the same plumbing a crossing's okay
+station writes `ToolsChanged` from the allow.
+
+**Whose identity the airlock checks** is the person's, read from their own
+event and never from a name the request asserts. The request names the
+person's admitted event by id, the same id an `event-admitted-to-mission`
+entry carries (`airlock.dart:1072`). The airlock checks through `entryOn`
+(`entry_index.dart:87`) that the event belongs to this trajectory and is the
+right kind, then reads who spoke from that event's body and checks
+`HoldsRole(PersonName)` against it. Neither the station's identity as writer
+nor a bot account's sign-in counts (airlock-39). This needs each module's
+translator to mark a person apart from a bot, from the platform's own flag,
+which it can't do today. That is the same prerequisite the hops-left design
+already has, not a second one. This is the same plumbing a crossing's okay
 needs: a record of what a person said (task 82).
 
 No agent is a holder (proposed; Nick's call 2). An agent that held a power
