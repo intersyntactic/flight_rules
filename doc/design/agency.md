@@ -59,10 +59,32 @@ The same applies to every row kind, not just call settings, which is
 property 4 for free: a fetch or reply grant written `inAgency: enspyr` can't
 reach a Hart thread.
 
-**Open: should the containment cover reply sign-ins too?** A Hart thread
-replied to as Enspyr's Teams bot is the same kind of leak as a Hart call made
-on the personal Claude. I'd make an agency list both its model sign-ins and
-its reply sign-ins. Nick's call.
+### Every sign-in, not just models
+
+A Hart thread replied to as Enspyr's Teams bot is the same leak as a Hart
+call made on the personal Claude, and `cam-graph` is the only key to Hart's
+SharePoint, so "an Enspyr row can't name `cam-graph`" is the actual data
+wall. The containment covers every sign-in a row names: model, reply, fetch
+and web request. (infra-57 is putting this to Nick; I agree.)
+
+Model sign-ins (`ModelSignInName`, is_model_vocabulary) and the others
+(`SignIn`, is_sign_in_vocabulary) are two types from two stores, and a name
+can't be trusted to mean the same credential in both. So an agency lists two
+fields, `modelSignIns` and `signIns`, each parsed into its own type, under one
+rule: a row may name only what its agency lists.
+
+### Crossings stay inside their agency
+
+A crossing row (`MissionsReached`) sends from one mission to another. A
+crossing may reach only missions in its own row's agency: `anyMission` means
+any mission in this agency, and `{mission: address}` must be one of them.
+
+This one can't be checked when the table is read, since the target address
+doesn't carry its tenant. It is checked when the crossing is made:
+`reaches` takes the target mission's recorded signer and is true only when
+that signer is in the row's agency. That is the only place the rule is
+checked, not a second one; a target with no recorded signer (a mission that
+never opened) is reached by no row.
 
 ## What keys an agency
 
@@ -101,16 +123,28 @@ version's agencies. Missing from every agency means no row covers it and
 there is no starting model: not admitted.
 
 The identity of a mission is fixed when the mission starts, from the log, not
-from each new event. The docking station records the `signedBy` of the event
-that opened the mission; a later event on that mission signed by another
+from each new event.
+
+The translator carries it. The relay records the raw activity; the gate has
+already checked its tenant and hands it into the projection, so the module's
+translator puts the `SignedTenancy` on the translated event, beside its
+address. The docking station never reads the raw activity for it. A mission
+opens at its first admitted event (`SaidStartsTrajectory` with a new
+mission), and the station records that event's signer as the mission's; a later event on that mission signed by another
 tenant is refused, never re-homed. This matches the mission-roles design's
 "identity always from the log" and fails closed.
 
-**Unchecked, and it matters: Teams shared channels.** A channel shared across
-tenants may carry the poster's tenant rather than the host's in
-`channelData.tenant.id`. I haven't seen a real shared-channel activity. The
-fail-closed rule above means the worst case is a refused event, not a leak,
-but someone should look at one before Hart uses a shared channel.
+**The agency is the host's tenant, never the poster's.** An agency answers
+"whose deployment is this?", which is the host's question. Keying on the
+activity's tenant is right only if, in a channel shared across tenants, the
+activity carries the host's tenant. **Assumed, not measured:** Microsoft's
+docs read `channelData.tenant?.id` in their shared-channel samples without
+saying which tenant it is, and CAM has never been in a shared channel.
+Settling it takes one live post by an external-tenant user in a shared
+channel with the bot installed. Until then, Hart uses no shared channel. If it
+turns out to be the poster's tenant, the fail-closed rule refuses the guest's
+event (their tenant isn't the mission's), so the worst case is a refused
+message, not a leak.
 
 ## The single-person box
 
@@ -120,9 +154,12 @@ With no box-wide default it needs an agency that matches any signer:
 
     {"name": "mine", "signedBy": "any", "startingModel": …, "modelSignIns": […]}
 
-At most one `any` agency. A signer listed by a named agency always belongs to
-that agency, never to `any`, so adding an `any` agency can't pull Hart onto
-the personal account. The `any` agency also covers an event with no signer
+An `any` agency is allowed only when it is the only agency in the table; the
+table refuses `any` beside a named one. Beside named agencies it would fail
+open: a third tenant added to the relay's allowlist without its own agency
+would fall into `any`, onto the personal account, and the allowlist would be
+the only thing between a new client's matter and that account (infra-57's
+catch). The `any` agency also covers an event with no signer
 (teams_gate's `anyTenant` mode, as teams-module-7e pointed out), and only it
 does; past an allowlisting gate a Teams event always has its tenant.
 
@@ -131,10 +168,21 @@ when its signer is in an agency, and a mission's makeup is looked up as
 today. That is docking-station-6e's call; I'd expect it to shrink their
 config.
 
-**Open: a trajectory with no conversation** (`at == null`). Today `anywhere`
-covers it and it gets the box's starting model. With no box-wide model, only
-an `any` agency could start one. Is there anything that starts trajectories
-without a conversation now? If not, it isn't admitted.
+**A trajectory with no conversation can't exist.** Nothing starts one today:
+the docking station's only start is `SaidStartsTrajectory`, made for a
+translated message-said event, which always carries its address
+(docking_station main ee1ef78, `lib/src/decide.dart`). So `at` stops being
+nullable: `Where.covers` and `signInsCallsCouldGoAs` take a
+`TrajectoryAddress`, and `anywhere` no longer has a no-conversation case to
+cover.
+
+## What the table's guarantee assumes
+
+The pooled workers (agent-loop users, the claude-code driver's spares and
+live sessions, suits reused through `suit-wipe@`) are split by agency. Today
+they are shared, and anything a worker keeps between assignments crosses the
+wall whatever the rules say. infra-57 is proposing the split to Nick; it is
+infra's and the trajectory runner's, not the table's.
 
 ## What each repo does
 
