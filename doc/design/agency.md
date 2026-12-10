@@ -150,16 +150,26 @@ message, not a leak.
 
 docking-station-6e raised Nick's 3 Dec ask: a box that trusts everything
 (survey: `~/.claude/projects/-Users-nick-git-experiments-lg-oled-tv-clean/survey/2026-12-03-single-person-setup.md`).
-With no box-wide default it needs an agency that matches any signer:
+With no box-wide default it needs an agency that matches any signer. A table
+has either one such agency or one or more agencies keyed by signer, never
+both, and that is its shape, not a check. In the file they are two keys, and
+a file with both, or neither, is refused:
 
-    {"name": "mine", "signedBy": "any", "startingModel": …, "modelSignIns": […]}
+    "agencies": [{"name": "hart", "signedBy": {"teamsTenant": "…"}, …}, …]
+    "anySigner": {"name": "mine", "startingModel": …, "modelSignIns": […], "signIns": […]}
 
-An `any` agency is allowed only when it is the only agency in the table; the
-table refuses `any` beside a named one. Beside named agencies it would fail
-open: a third tenant added to the relay's allowlist without its own agency
-would fall into `any`, onto the personal account, and the allowlist would be
-the only thing between a new client's matter and that account (infra-57's
-catch). The `any` agency also covers an event with no signer
+In code, a sealed `Agencies` with two cases, `AgenciesBySigner` (a non-empty
+list) and `AnySignerAgency` (one agency), so a table mixing them can't be
+built: the file's reader is the one place a mix is refused, and the docking
+station's admission switches on the two cases. The any-signer agency still
+has a name, so rows write `inAgency` the same way in both shapes
+(docking-station-6e's suggestion).
+
+Beside named agencies an any-signer agency would fail open: a third tenant
+added to the relay's allowlist without its own agency would fall into it,
+onto the personal account, and the allowlist would be the only thing between
+a new client's matter and that account (infra-57's catch). The any-signer
+agency also covers an event with no signer
 (teams_gate's `anyTenant` mode, as teams-module-7e pointed out), and only it
 does; past an allowlisting gate a Teams event always has its tenant.
 
