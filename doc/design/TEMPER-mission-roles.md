@@ -755,3 +755,37 @@ One request shape that can say "operator" can be produced on a path that starts 
 - Stage 2, "What a tool change switches on": delete "these tools, under the grants they will meet" as the meaning of a pin. Pins stay "these bytes, this id." Fetch-bearing sets are operator-command only; `couldEverFetch` for open trajectories reads `toolsAt`. The operator command prints the mission's current fetch rows beside the set it is about to write.
 - Stage 3, "Handing down": replace the in-memory ended mark and the checkpoint dependency with `handDownLiveAt` next to `toolsAt`. Take-back stays a written entry.
 - Stage 3, "Roles" and "An agent acts": `ChangesToolsTo` does not carry fetch tools and does not carry a model-chosen reach. Reach lives on the role row and on the hand-down, set by the root. The operator path is its own log kind in every stage, so a bad change can be undone without a `HoldsRole` row, and removing a role does not itself write a `ToolsChanged`.
+
+
+## Round 4  ⏳ STRIKE IN PROGRESS
+
+**Struck:** dt-1796968590 on mission-roles.md + rules-table.md at 7a034ce (Nick: strike before stage 2, 16:56 11 Dec). Landed so far, in arrival order: Maxwell.
+
+## MaxwellMergeSlam's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** Stage 2 builds its most expensive machinery (the driver release gate, the response-across-a-change window, the name-bytes rule) to serve open trajectories, and its name-bytes rule checks today's tools when the hazard lives in the whole history.
+
+**Producer first:** Three checks guard outcomes a different reach would stop producing. (1) The driver gate and its plain-text fallback guard "a provider rejects or misbinds a past call to a tool no longer defined". (2) The two-position rule in agent_loop guards "a response computed under old tools runs a removed tool". (3) The name-bytes refusal guards "the provider binds an old call to a new tool body". The producer of all three is one choice: a change reaches trajectories that are already open (`OpenAndLater`, `These`), so a single trajectory's history spans two tool sets. That producer is ours, and it can be removed for stage 2. If stage 2's operator change ships with `LaterOnly` as its only reach, no trajectory's tools ever change after its start. Then the driver gate, its fixtures on Nick's plan, the window, and the name rule are all unnecessary for stage 2. They return only when open-trajectory reach ships, and they can ship with it. The station-stops-on-a-foreign-target check guards an airlock bug, and the airlock is a separate program whose output crosses a trust boundary, so that check stays.
+
+**Fatal flaws:**
+- **Make "one trajectory's history spans two tool sets" impossible in stage 2: ship the operator's change with `LaterOnly` only. Then the driver release gate, the dropped-name fixtures, the response-window tradeoff and the name-bytes rule become unnecessary until open reach ships.** (Wrong option-frame; "Order of work" 2, "agent_loop folds its own history", "The model drivers".) Call 4 settled the *default* reach between "every open trajectory" and "the commanding trajectory only". It never priced the reach that needs none of the in-flight machinery. Stage 2's own motivating case, 26HA039, is out of scope by the doc's own item 1. So stage 2 is buying general machinery, and the cheap version can come first: new tools for new threads. `OpenAndLater` and `These` then land as a stage 2b with the gate, measured on the real providers. This also gets the first `ToolsChanged` into production without waiting on every driver's fixture.
+- **The name-bytes rule checks the wrong set: it reads `toolsAt` (tools now), but the hazard is any call in history.** (Broken invariant; "A tool name never changes its bytes within one trajectory".) Take X, given and called, then dropped by a change, then re-added with different bytes by a later change. At the re-add, X isn't in `toolsAt`, so the rule passes. The trajectory's history now holds calls to old-X answered against new-X's definition, which is exactly the misbinding the rule exists to stop. The invariant the doc states ("never changes its bytes within one trajectory") is right. The check it names doesn't enforce it. Fold: a trajectory fold `namesEverGiven(trajectory, position)` (every name with its bytes across the stamp and every routed change), and the refusal reads that. Or simpler: a dropped name can never be re-added to the same trajectory.
+- **The airlock trusts the sender table unverified, and the design makes that load-bearing for a new principal.** (Unstated assumption, named but not closed; "Deciding a change", step 1.) The doc names it as an open airlock task. But stage 2's `OperatorAsks` is the only principal in stage 2, and a misconfigured sender table makes any writer an operator. Fold: make that airlock startup check a stage 2 prerequisite in "Order of work", not an open task beside it.
+- **Today's agency decision: one stack per agency** (Nick, 11 Dec). Each stack has its own rules table, catalogue store and pins, so a catalogue set reviewed in one stack is not pinned in another. Not a flaw, but "Where the catalogue's bytes live" (Open question 1) now has a per-stack answer, and the doc should say pins never cross stacks.
+
+**What holds:**
+- One whole-set `ToolsChanged` per allow, copied by the station in allow order onto its one chain. Exact position, no difference-folding, replay-safe.
+- The sealed request whose kind is the attestation. No identity read from a body the model wrote.
+- Folds as pure functions in flight_rules, shared by the station, the runner, agent_loop and the airlock.
+- Pinning as the review, with no unpinned bytes ever reaching a model.
+- Fixed-at-admission programs, by the entry's type.
+- One-hop hand-down by type, and `handDownLiveAt` as a pure function of the log.
+- The `_answerTo` fix (right on its own).
+
+**If RECAST, what to fold back:**
+- Split stage 2: 2a is the operator's change with `LaterOnly` only, with no driver gate and no window. 2b adds open reach with the gate and fixtures.
+- Replace the name rule's `toolsAt` read with a fold over every name the trajectory was ever given, or forbid re-adding a dropped name.
+- Move the airlock's sender-table startup check into stage 2's prerequisites.
+- Say catalogue pins are per stack.
