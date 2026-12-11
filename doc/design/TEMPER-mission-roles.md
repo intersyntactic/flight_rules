@@ -757,9 +757,50 @@ One request shape that can say "operator" can be produced on a path that starts 
 - Stage 3, "Roles" and "An agent acts": `ChangesToolsTo` does not carry fetch tools and does not carry a model-chosen reach. Reach lives on the role row and on the hand-down, set by the root. The operator path is its own log kind in every stage, so a bad change can be undone without a `HoldsRole` row, and removing a role does not itself write a `ToolsChanged`.
 
 
-## Round 4  ⏳ STRIKE IN PROGRESS
+## Round 4
 
-**Struck:** dt-1796968590 on mission-roles.md + rules-table.md at 7a034ce (Nick: strike before stage 2, 16:56 11 Dec). Landed so far, in arrival order: Maxwell.
+**Overall verdict:** RECAST (3 of 3 seated). Past the three-round budget, struck at Nick's call 6 (16:56 11 Dec).
+**Struck:** dt-1796968590 on mission-roles.md + rules-table.md at 7a034ce. Seated: Maxwell, Noether, Carnot. Tesla dark (Grok Build balance, HTTP 402).
+
+### Per-family verdicts
+
+| Family | Verdict | One-line |
+|---|---|---|
+| Maxwell (Claude) | RECAST | Stage 2 builds in-flight machinery it could defer; the name rule reads today's tools, not history |
+| Noether (DeepSeek) | RECAST | The name rule is checked before the copy position exists; the sender table is load-bearing and unverified |
+| Carnot (GPT) | RECAST | Reused names give old calls new bodies; stage 2's pins need a format change the doc says it doesn't need |
+
+### Fatal flaws (deduped, most severe first)
+
+1. **A tool name can get a new body inside one trajectory** (all three). Two paths lead there. (a) History: X is given and called, dropped, then re-added with new bytes. The rule reads `toolsAt`, where a dropped X is absent, so it passes, and old calls bind to the new X (Maxwell, Carnot). (b) Race: the airlock allows A, then B, before the station copies A. Both checks read the same `toolsAt`, so conflicting bodies land in correct allow order (Noether, Carnot). **Fold, which makes this impossible:** within a stack, a tool name has one body forever. `write_rules_version` refuses to pin a set in which a name's bytes differ from those of any set ever pinned in that stack, so a new body needs a new name. The bytes come only from pins, so no trajectory can ever see two bodies under one name. The per-trajectory refusal and the race both go away. This is Carnot's "immutable callable identity", with the identity being the name.
+2. **Stage 2 needs a new rules format** (Carnot; checked: the table reader accepts only `format`, `startingModel`, `people`, `rules`, `rules_table.dart:992`). Catalogue pins in the rules table are a new format, and a new format is a window that ends open missions (`rules-table.md`, the one-shape rule). **Fold, Nick's call:** (a) pins become their own logbook kind, a catalogue version, written by a sender-locked command like a rules version. That's additive, readers learn it first, and no window is needed. Or (b) stage 2 takes the window. I'd take (a): it also keeps the operator's reviewed tool catalogue apart from the grants table.
+3. **The sender table is unverified, and stage 2 makes it the whole attestation** (all three). With `OperatorAsks` as stage 2's only principal, a misconfigured table makes any writer the operator. **Fold:** the airlock's startup check of the sender table becomes a stage 2 prerequisite, failing closed, not an open task beside it.
+4. **Stage 2 builds in-flight machinery it could defer** (Maxwell). The driver release gate, the dropped-name fixtures on Nick's plan, the response-across-a-change window, and the name rule all exist only because a change reaches trajectories already open. **Fold, Nick's call:** split stage 2. 2a is the operator's change at `LaterOnly` only: new tools for new threads, with no driver gate. 2b adds `OpenAndLater` and `These`, with the gate. Fold 1 already removes the name rule from both.
+5. **Call 5 is still open, so a pin's review has no lasting meaning** (Noether, Carnot). Before stage 2 ships, Nick decides call 5. If (b), the list of pinned sets each grant would let out becomes part of what `write_rules_version` prints for review.
+6. **Readers before writers** (Carnot). Every reader of `ToolsChanged` (trajectory_runner, agent_loop, the airlock) ships reading the kind before the station writes one. The order of work should say so.
+7. **Replay writes a second allow** (Noether). **Checked, false for the existing path:** after catching up, the airlock decides only proposals not already answered in the log (`airlock.dart:648`, `:727`). Fold one line: the three request kinds join that `answered` set.
+8. **Stage 3's prerequisites** (Noether): the station naming the agent, and the translators marking a person apart from a bot. The doc already says stage 3 can't act until they land. It should name owners: docking-station-6e, and each module's session.
+
+Considered and set aside: Noether's idea of making `ToolsChanged` a rules version. Rules versions are the operator's alone, and per-mission changes by people and agents would then need operator writes.
+
+### What holds
+
+Every seated family kept these:
+- One whole-set `ToolsChanged` per allow, copied in allow order.
+- Content ids over exact bytes, with `GivenToolsId` as its own type.
+- The mission and trajectory folds as pure functions.
+- Fixed-at-admission programs.
+- One-hop hand-down by type, and `handDownLiveAt`.
+- No unpinned bytes ever reach a model.
+- Removing a tool is not a security boundary, named and owned.
+
+### Disposition
+
+RECAST, and the design stays **un-tempered (provisional)**: four rounds, four RECASTs. That said, each round's findings have been narrower than the last, and none of this round's attacks the core: the copy order, the folds, the sealed request, the pins. Folds 1, 3, 6 and 7 are mechanical. Folds 2 and 4 are Nick's calls, and each makes stage 2 smaller. My recommendation: fold all eight. Then build stage 2a, the operator's `LaterOnly` change with catalogue versions and the sender-table check, without a fifth strike, since 2a carries none of the in-flight machinery. Strike again before 2b or stage 3.
+
+### Round 4 strikes, in arrival order
+
+(Maxwell's strike follows; then Noether, Carnot, and Tesla's dark seat.)
 
 ## MaxwellMergeSlam's Design Strike
 
@@ -789,3 +830,71 @@ One request shape that can say "operator" can be produced on a path that starts 
 - Replace the name rule's `toolsAt` read with a fold over every name the trajectory was ever given, or forbid re-adding a dropped name.
 - Move the airlock's sender-table startup check into stage 2's prerequisites.
 - Say catalogue pins are per stack.
+
+
+## NoetherNullPointer's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The design breaks the invariant that every permission change is ordered once by the rules version that authorizes it; it adds a second, asynchronously copied order (`ToolsChanged`) and then places the name-stability and idempotency checks in the airlock, where they cannot see the final position or the same request.
+
+**Producer first:**
+- The name-conflict check (“A tool name never changes its bytes within one trajectory”) exists to prevent a trajectory from holding two different tool definitions under one name. The harm is a provider binding old calls to new bytes, or the model seeing inconsistent tools. The producer is the airlock’s decision-time check using `toolsAt` at the request position, while the actual reached set is fixed at the station’s copy position; new starts and earlier pending changes are invisible to it. This producer can be removed: enforce the conflict check at the station when it writes `ToolsChanged`, where `openAt` and the prior entries are final. Then the airlock check is unnecessary.
+- The station’s `DecidedSoFar` allow-id dedup exists to prevent a replayed allow from applying an older set. The harm is duplicate `ToolsChanged` or duplicate `HandedDown` entries, leaving orphaned powers. The producer is the airlock re-deciding a request after restart and writing a new allow with a new id; the station dedups by allow id, not by the request the allow answers. This producer can be removed: make the airlock idempotent per request, or have the station dedup by the request id. Then the allow-id check is unnecessary.
+- The sender-table lock exists to attest the principal (`OperatorAsks`, `PersonAsks`, `AgentProposes`). The harm is a lower principal changing tools by writing an entry the airlock reads as operator. The producer is the airlock trusting the logbook sender table without verifying it at startup (`airlock-39`), which the design says is an open task. This producer can be removed: verify the sender table at startup and fail closed; make it a prerequisite.
+- The content-id rehash and cross-mission target checks guard against corrupt bytes or a wrong-mission allow. Their producers are bugs in the airlock or writer; they cannot be structurally removed entirely, so they stay as fail-closed second lines.
+
+**Fatal flaws:**
+- **Broken invariant / race: name-stability is checked before the effect position exists.** In “A tool name never changes its bytes within one trajectory”, the airlock checks `toolsAt` for every trajectory the change reaches. But `OpenAndLater` reaches trajectories that start between the request and the station’s copy, and earlier allowed changes may not yet be copied. The airlock cannot see the final reached set or their current tools. The check must move to the station’s `ToolsChanged` write, or the allow must carry a precondition the station validates.
+- **Non-idempotency / missing failure mode: one effect per request is not conserved.** The airlock replays from the start on restart (`bin/airlock_service.dart:80`). It can re-decide a request and write a second allow with a new allow id. The station dedups by allow id (`DecidedSoFar` keeps allow ids), so it writes a second `ToolsChanged` or `HandedDown`. For hand-downs, a take-back names one entry, leaving the duplicate live. This breaks the claim that a replayed allow cannot apply an older set.
+- **Unverified trust boundary made load-bearing.** The design says the airlock trusts the sender table without checking it, and verifying at startup is an open airlock task. The entire principal-attestation scheme (`OperatorAsks`, `PersonAsks`, `AgentProposes`) rests on this. A misconfigured table or wrong logbook turns `PersonAsks` into `OperatorAsks` with nothing to catch it. A design cannot ship a trust boundary on an open task.
+- **Security hole left open by call 5.** A grant added after a pin meets the pinned sets unreviewed. The proposed fix (b) is only proposed, not designed. Until `write_rules_version` lists, for every new or widened grant, the pinned sets whose tools it would let out, a pinned set reviewed as safe can become dangerous. The claim that “every set was reviewed against the grants of its day” does not bound the risk.
+- **Stage 3 is not buildable as specified.** The agent half needs the station’s admission to name the agent; the design says no station decision names an agent today. The person-command half needs translators to mark a person apart from a bot; the design says they cannot today. Stage 3/4 cannot ship until those prerequisites land. The design should stage them out or fold the prerequisites in with owners.
+
+**What holds:**
+- The decision to keep `GivenTools` as its own type and refuse unpinned bytes to a model.
+- The content-id-over-exact-bytes rule and the `GivenToolsId` type separation.
+- The separation of mission folds (`openAt`, `startToolsAt`) from trajectory folds (`toolsAt`).
+- The one-hop hand-down type with no `handDown` field on handed-down powers, and the `handDownLiveAt` pure function.
+- The release gate for model drivers and the fail-closed stops for cross-mission targets and id mismatches.
+- The choice to make `reach` a required closed set with no absent case.
+
+**If RECAST, what to fold back:**
+- Move the name-stability check to the station’s `ToolsChanged` write, or make the airlock’s allow conditional on a final-position validation. State the invariant over the write position: for every trajectory in `openAt` or named by `These`, any tool name present in both its current tools and the new set must have identical bytes.
+- Make allow creation idempotent by request id. The station should dedup by the request the allow answers, not just the allow id, or the airlock should check for an existing allow before writing. This prevents duplicate `ToolsChanged` and `HandedDown` entries.
+- Make sender-table verification a hard prerequisite in the design, not an open task. The airlock must verify the sender table at startup and fail closed.
+- Design call 5’s check: `write_rules_version` must list, for every new or widened grant, the pinned sets whose tools it would let out. Until then, the security model is incomplete.
+- Stage the agent and person command halves explicitly blocked on their missing prerequisites, or fold those prerequisites into the plan with owners.
+- Consider whether `ToolsChanged` should be a rules-table version instead of a parallel log kind, to reuse the existing ordering and idempotency. If not, document why the second ordering is necessary and how it conserves the same invariants.
+
+## CarnotCodeCarver's Design Strike
+
+**Verdict:** RECAST
+
+**Summary:** The event model can hold, but the name invariant and authorization boundary are not yet sound. No real engine matches the Carnot cycle; a reviewer's job is to say how far short we are. Here, asynchronous decisions generate entropy that ordered copying alone cannot remove. Dijkstra: "Simplicity is prerequisite for reliability."
+
+**Producer first:** The harms are historical calls acquiring different meanings, unauthorized holders changing tools, and open missions becoming unreadable during deployment. Tool replacement triggers the first; our reuse of provider-visible names produces it. Remove that producer with immutable callable identities. Misconfiguration triggers the second; our decoder treating an entry kind as authenticated authorship produces it. That coupling can be removed with logbook-authenticated provenance. A deployment triggers the third; our writer emitting shapes existing readers cannot understand produces it, so reader-first deployment must be explicit. Catalogue bytes still cross a trust boundary: their integrity and operator authorization checks remain necessary. Delegation and replay checks also remain necessary because the requested powers and durable effects cannot simply be deleted.
+
+**Fatal flaws:**
+- Make historical calls acquire a different tool body impossible: derive each provider-visible callable name from an immutable definition identity, using a distinct display label if needed; then the current-set name-reuse refusals become unnecessary. Today the claimed lifetime invariant is checked only against toolsAt: give X₁, drop X, then give X₂ passes because X is absent. The old calls remain.
+- Ordered copying does not serialize validation. The airlock can allow A and then B before the station copies A. Both validations can observe the same toolsAt; conflicting definitions then land in perfectly correct allow order. The queue establishes effect order, not the state against which later allows were checked. Immutable callable identities dissolve this particular conflict; any remaining state-dependent admission rule needs one explicit authoritative transition point.
+- Entry kind is being promoted into principal identity without an authenticated binding visible to the reader. The document explicitly admits that a wrong sender table or wrong logbook can turn an ordinary request into operator authority. Remove that coupling by consuming logbook-authenticated writer provenance bound to the expected logbook. If the existing architecture must retain sender-table attestation, its verification is a stage-2 prerequisite, not an open neighboring task.
+- Stage 2's deployment claim contradicts the bundled format contract. Catalogue pins enter the reviewed table, but rules-table.md says each format has a fixed set of row kinds and new kinds require a new format. Explain an existing compatible representation or specify the format and migration. Likewise, every durable ToolsChanged consumer must understand the new entry before writing begins; the driver fixture gate covers only provider behavior.
+- Pin review has no durable meaning under grant expansion until call 5 is settled. The producer is the rules-version publication step that activates previously dormant tools. The proposed expansion report must be part of the concrete reviewed publication artifact, covering applicable mission scopes and redirect behavior. A historical pin alone cannot substantiate the current review claim.
+
+**What holds:**
+- Whole replacement sets, canonical bytes, content identities, and one durable effect per allow make replay and attribution tractable.
+- Keeping programs fixed and stating that tool removal does not revoke grants correctly separates presentation from authority.
+- One-hop delegation and permanent termination after root narrowing avoid recursive delegation and accidental revival.
+- Testing dropped-tool history against every actual backend before release is the right compatibility gate.
+
+**If RECAST, what to fold back:**
+- Adopt immutable callable identities and define their treatment in structured history, summaries, and provider requests.
+- Write one state-transition specification distinguishing request, authorization, committed effect, and trajectory observation; test concurrent allows and starts against it.
+- Close the authenticated-principal dependency before enabling OperatorAsks.
+- Resolve the stage-2 schema and reader rollout contract, then settle call 5 and strike that bounded stage before building roles.
+
+
+## Tesla (Grok): dark
+
+Not seated: Grok Build usage balance exhausted (HTTP 402).
