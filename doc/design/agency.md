@@ -1,7 +1,16 @@
-# Agencies: a scope above missions (draft)
+# Agencies: a scope above missions (dissolved)
 
-DRAFT, 10 Dec 2026. Not yet struck. Coordinated from flight_rules; infra-57
-brought Nick's approval of the idea (17:32, 10 Dec).
+DISSOLVED, 11 Dec 2026. Round 1 of the temper (`TEMPER-agency.md`, RECAST
+3/3) led to a simpler frame, which Nick chose: one stack per agency on syd,
+each with its own Teams relay (own endpoint, bot app id and logbook), rules
+table, credentials and workers. The rules table needs no agency scope: each
+stack's box-wide `startingModel` is its agency's. What keeps agencies apart:
+
+- each multi-person stack lets in an explicit `addressesLetIn` list, never by
+  tenant or "any", so a shared channel's first poster decides nothing;
+- one relay per stack, never routing by tenant.
+
+Both are infra's. The draft below is kept as the record of what was weighed.
 
 ## What Nick asked for
 
