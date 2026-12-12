@@ -1,3 +1,7 @@
+## 0.25.0
+
+- **Breaking:** depends on is_conversation_vocabulary ^0.10.0, whose `GrantedReplyKey.parse` reads only 64 lower-case hex digits. This package doesn't read a granted reply key, so neither the rules-file format nor any refusal changes.
+
 ## 0.24.0
 
 - **Breaking:** depends on is_conversation_vocabulary ^0.9.0. Its `ReplyText` and `GrantedReplyKey` print their length, not their text. This package uses only `AddressInExternalSystem` from it, which is unchanged, so neither the rules-file format nor any refusal changes.
