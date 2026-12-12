@@ -216,14 +216,18 @@ once, for the mission:
   "Order of work" with a detector: each live driver runs against a fixture
   whose history calls a dropped tool, against its real provider, before
   the gate counts as passed. Which providers need it is for the drivers to
-  check. chat-gpt-driver-c4 expects OpenAI's Responses API to accept a past
-  `function_call` whose tool isn't in `tools` (it checks only that call ids
-  pair up). But it hasn't tested this against the plan's backend, which is
-  a different server. The fallback that works whatever the provider allows:
-  for a dropped name only, send each past call and its result as plain text
-  ("I called X with …", then the result). A tool still defined keeps the
-  structured form, so prompt caching doesn't change. Each fixture is a
-  real call on Nick's plan, so it waits for his OK (call 6).
+  check. **chat_gpt_driver passed** against the real ChatGPT-plan backend
+  (Nick's OK; infra-57 on enspyr-syd, 05:19:12Z 12 Dec, gpt-6.2-sol, sign-in
+  cam-chatgpt). The request offered only `get_time`, history held a call to
+  `add` and its result, and the model answered from it (`ran`, "42"), so this
+  driver needs no fallback. Two limits: the live driver is v0.3.11, whose
+  request shape infra-57 checked by reading, not by capturing the upstream
+  body; and the past call had no reasoning item, which a real history
+  usually has. The claude-code driver's fixture is still to run. The
+  fallback, for any driver that fails: for a dropped name only, send each
+  past call and its result as plain text ("I called X with …", then the
+  result). A tool still defined keeps the structured form, so prompt
+  caching doesn't change.
 - **A tool name never changes its bytes within one trajectory.** A
   replacement set that reused `fetch` with a new body would make the
   provider bind old calls to the new tool. So a change is refused if any
