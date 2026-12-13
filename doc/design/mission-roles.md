@@ -1,11 +1,12 @@
 # Mission roles: who may change a running mission's tools
 
-Status: design, not built. **Un-tempered (provisional).** All three rounds
+Status: design, not built. **Un-tempered (provisional).** All four rounds
 of /design-temper returned RECAST (`TEMPER-mission-roles.md`), and this is
-the fold of all three. Round 3's fold hasn't been struck; don't build from
-it until Nick decides call 6 (below). Trust boundary: it changes what the airlock trusts. Lead:
-flight_rules. Owners: flight_rules (role rows and catalogue pins in the
-rules table), the airlock (decides each change), docking_station (writes the
+the fold of all four. Round 4 struck round 3's fold at Nick's call 6; its
+findings were narrower than any round before, and none touched the core.
+Trust boundary: it changes what the airlock trusts. Lead:
+flight_rules. Owners: flight_rules (role rows in the rules table, and the
+catalogue version), the airlock (decides each change), docking_station (writes the
 change entry and stamps new starts), trajectory_runner (routes one mission
 entry to the trajectories it reaches), agent_loop (offers the model the tools
 its history says it has now; it already finds the makeup there,
@@ -49,8 +50,12 @@ a change reaches every open trajectory by default.
   every holder repeats.
 - **Makeup**: given tools plus `programsItMayRun`, `programsItNeeds` and
   `programsNetwork` (`TrajectoryMakeup`).
-- **Catalogue set**: a `GivenTools` whose content id (is_content_id) the
-  operator has pinned in the reviewed rules table.
+- **Catalogue version**: a logbook entry of its own kind, written only by
+  the operator's catalogue command, holding every set the operator has
+  pinned, whole, each as its content id (is_content_id) and its bytes. It
+  is not part of the rules table (Nick's call 7), so pinning a set never
+  changes the rules format.
+- **Catalogue set**: a `GivenTools` in the newest catalogue version.
 - **Power**: something a holder may do to a running mission.
 - **Role**: a name the rules table gives a bundle of powers within a
   mission.
@@ -71,9 +76,10 @@ a mission runs ends that freeze, so it has to be reviewed:
 
 - **The operator's pin of a catalogue set is that review, as of its day.**
   Pinning a set says "these bytes, this id", reviewed against the grants
-  the table holds then. When a set is pinned, `write_rules_version` runs
-  `RulesVersion.couldEverFetch` over the set's fetch tools, so a pinned set
-  can't carry a fetch tool that no grant could ever let out. The check it
+  the table holds then. When a set is pinned, `write_catalogue_version`
+  runs `RulesVersion.couldEverFetch` over the set's fetch tools against the
+  newest rules version, so a pinned set can't carry a fetch tool that no
+  grant could ever let out. The check `write_rules_version`
   already runs for open trajectories reads each trajectory's tools from
   `toolsAt`, not from its admission, since the tools now move.
 - **A grant added after a pin meets the pinned sets unreviewed** (Nick's call
@@ -228,19 +234,25 @@ once, for the mission:
   past call and its result as plain text ("I called X with …", then the
   result). A tool still defined keeps the structured form, so prompt
   caching doesn't change.
-- **A tool name never changes its bytes within one trajectory.** A
+- **A tool name has one body for the whole logbook lifetime.** A
   replacement set that reused `fetch` with a new body would make the
-  provider bind old calls to the new tool. So a change is refused if any
-  trajectory it reaches already has a tool of that name with different
-  bytes (the airlock checks with `toolsAt`). A name is kept byte for byte,
-  or dropped. The driver gate then covers only dropped names.
+  provider bind old calls to the new tool. Checking each change against the
+  trajectories it reaches can't hold this: a name dropped and later re-added
+  is absent from `toolsAt` at the re-add, and two allows decided before
+  either is copied both check the same tools (round 4). So the rule lives
+  where every set's bytes come from: `write_catalogue_version` refuses a set
+  in which a name's bytes differ from that name's in any catalogue version
+  written before it in this logbook. A new body needs a new name. Every set
+  a model can be given is pinned, so no trajectory can ever see two bodies
+  under one name, and no change needs checking for it. The driver gate
+  covers only dropped names.
 
 ## Deciding a change
 
 **The airlock decides; the station writes only what the airlock allowed.**
 The station has never read the content of a rules version ("its content is
 the airlock's to read", `run.dart`), and checking a pin or a role would put
-the operator's reviewed table in its trust role. So a change goes:
+the operator's reviewed table and catalogue in its trust role. So a change goes:
 
 1. A request to change tools reaches the log. **The request is a sealed
    type**, and the airlock reads the principal from the case, never from a
@@ -250,10 +262,14 @@ the operator's reviewed table in its trust role. So a change goes:
    the kind is the attestation. The logbook's sender table lets only one
    user write it, and that holds for every reader by construction. **The
    dependency** (airlock-39): the airlock trusts the sender table without
-   checking it. Verifying it at startup is an open airlock task that this
-   design makes load-bearing. If the table were misconfigured, or the
-   airlock reached the wrong logbook, a `PersonAsks` would read as an
-   `OperatorAsks` with nothing to catch it. The cases:
+   checking it. If the table were misconfigured, or the airlock reached
+   the wrong logbook, a `PersonAsks` would read as an `OperatorAsks` with
+   nothing to catch it, and in stage 2 the operator is the only principal.
+   So the airlock verifying the sender table at startup, and failing closed,
+   is a prerequisite of stage 2 (round 4), not an open task beside it. The
+   three kinds join the airlock's `answered` set like any proposal, so a
+   replay after catching up decides only what has no answer yet
+   (`airlock.dart:648`, `:727`). The cases:
    - `OperatorAsks`: written only by the operator command's own logbook
      user (a tool in docking_station's `bin/`, beside
      `close_trajectory.dart`), a sender-table lock like a rules version's.
@@ -296,12 +312,10 @@ point, never a read of config at decision time.
 
 The change is allowed when:
 
-- the set it names is pinned in that rules version. Pinned sets live in a
-  store keyed by `GivenToolsId`; the airlock fetches the bytes for the id
-  and re-hashes them, so the allow carries bytes the table's pin
-  authorizes. Nothing reads the catalogue's *list* at decision time: an
-  id-to-bytes fetch that re-hashes is a lookup, not a choice;
-- no trajectory it reaches has a tool of the same name with other bytes;
+- the set it names is in the newest catalogue version before its request,
+  by the same "newest before" rule as rules versions. The catalogue version
+  carries the bytes, so the airlock re-hashes them from the log and the
+  allow carries bytes the pin authorizes; no store outside the log is read;
 - its principal is the operator, or holds a power covering that set and
   that reach in that mission (stage 3).
 
@@ -493,11 +507,14 @@ replay folds the rules version and the entry, not the record's claims.
    tools, whatever this design does. That is a window question for Nick.
    Before it, the fixes for 26HA039 are ending the mission or a change made
    by hand on 0.17.1; this design's machinery won't be built in time.
-2. **The operator's change, no roles.** `GivenTools` in
+2. **The operator's change, no roles.** Prerequisites: the airlock verifies
+   the sender table at startup and fails closed; every reader of the new
+   kinds (the airlock, trajectory_runner, agent_loop) ships reading them
+   before anything writes one. `GivenTools` in
    is_tool_definition_vocabulary 0.12.0, with `TrajectoryMakeup` holding it.
-   Catalogue pins in the rules table, the store of pinned bytes keyed by
-   `GivenToolsId`, and `couldEverFetch` on pinning and over `toolsAt`. The
-   operator command in docking_station's `bin/` writes `OperatorAsks`
+   The catalogue version kind and `write_catalogue_version` (sender-locked
+   to its own user; `couldEverFetch` and the one-body-per-name rule on
+   pinning), and `couldEverFetch` over `toolsAt`. The operator command in docking_station's `bin/` writes `OperatorAsks`
    under its own logbook user, the airlock decides it, and the station
    copies `ToolsChanged` from the allow in allow order. flight_rules gives
    followers the entry and holds `openAt`, `startToolsAt` and `toolsAt`,
@@ -510,8 +527,10 @@ replay folds the rules version and the entry, not the record's claims.
    `HoldsRole` and `RoleMay`, `HandedDown` and its take-back,
    `handDownLiveAt`, and the airlock
    deciding a person's request and an agent's proposal. The agent half
-   needs the station's admission to name the agent, and a pinned set
-   containing the change-tools tool.
+   needs the station's admission to name the agent (docking-station-6e),
+   and a pinned set containing the change-tools tool. The person half
+   needs each module's translator to mark a person apart from a bot (each
+   module's session).
 4. **People's commands**, once the station records what a person said
    (shared with crossing okays). Roles do nothing live until this lands, so
    3 and 4 ship together.
@@ -533,34 +552,45 @@ the answers.
    by its own proposal".
 3. **Free sets go through the catalogue. Decided: yes** (Nick, 20:55 8
    Dec). A freely written set has no fixed template, and the operator pins
-   its content id in the reviewed table before any model sees it. Unpinned
+   it in a catalogue version before any model sees it. Unpinned
    bytes never reach a provider.
 4. **Reach's default. Decided: every open trajectory**, as `OpenAndLater`
    (settled by 20:53 8 Dec, through infra-57). Tesla wanted the commanding
    trajectory only.
 
-Round 3 raised two more, open:
+Round 3 raised two more:
 
 5. **A pinned set meets grants added after its pin.** A broad grant reviewed
    alone can switch on a fetch tool in a set pinned earlier. (a) Only the
    operator may give a set with a fetch tool; this leaves roles little to
    give, since most tools are fetches. (b) `write_rules_version` lists, for
    every new or widened grant, the pinned sets whose tools it would let
-   out, so the operator sees both halves together. (c) Accept it.
-   *Proposed:* (b).
-6. **A fourth strike, and when.** The temper allows three rounds, and round
-   3 was RECAST, so this fold hasn't been struck. Strike it again before
-   stage 2 is built, or only before stage 3? Stage 2 touches the ordering
-   of copies, the folds, the bytes store, the name rule, `couldEverFetch`
-   over `toolsAt`, the driver gate and the removal tradeoff, and nothing
-   about roles. *Proposed:* strike stage 2's sections before building it.
-   The driver gate's fixtures are real calls on Nick's plan, one small
-   request per driver, and need his OK too.
+   out, so the operator sees both halves together; with catalogue
+   versions, it reads the newest one. (c) Accept it. *Proposed:* (b).
+   Open; round 4 asks that it be settled before stage 2 ships.
+6. **A fourth strike. Decided: yes, before stage 2** (Nick, 16:56 11 Dec).
+   Round 4 ran (RECAST 3 of 3), and its findings are folded above. Nick
+   approved the driver fixture for chat_gpt_driver, which passed.
+
+Round 4 raised two more:
+
+7. **Where catalogue pins live. Decided: their own logbook kind** (Nick,
+   13:28 13 Dec, "a"). In the rules table they would have been a new rules
+   format, a window that ends open missions; as a catalogue version they
+   are additive, and the reviewed tool catalogue stays apart from the
+   grants.
+8. **Split stage 2.** 2a: the operator's change at `LaterOnly` only, so no
+   trajectory's history ever spans two sets, with no driver gate and no
+   response-across-a-change window. 2b: `OpenAndLater` and `These`, with
+   the gate. *Proposed:* split, and build 2a after this fold without a
+   fifth strike, since 2a carries none of the in-flight machinery; strike
+   again before 2b or stage 3. Open.
 
 ## Open questions
 
-1. Where the catalogue's bytes live (infra, beside flight-rules.json?). The
-   table pins their ids either way.
+1. Where the catalogue's source files live in infra, for
+   `write_catalogue_version` to read. Each agency stack has its own
+   logbook, so its own catalogue; a pin never crosses stacks.
 2. Can a role row expire with time, or only with a new rules version?
 3. Adding tools could ride is_model_vocabulary's `NamedToolsDefined`
    (`model_turn.dart:225`), which defines tools mid-conversation and keeps
