@@ -520,9 +520,14 @@ replay folds the rules version and the entry, not the record's claims.
    followers the entry and holds `openAt`, `startToolsAt` and `toolsAt`,
    docking_station stamps new starts, trajectory_runner routes, and
    agent_loop offers the tools after its `_answerTo` fix. Needs no new rules
-   format, so open missions survive it. **Release gate:** `ToolsChanged`
-   ships only once every live model driver has passed the dropped-name
-   fixture against its provider.
+   format, so open missions survive it. It ships in two parts (call 8):
+   - **2a**: reach `LaterOnly` only. A change reaches only trajectories
+     started after it, so no history spans two sets, and 2a needs neither
+     the driver gate nor the response-across-a-change window.
+   - **2b**: reach `OpenAndLater` and `These`, after a fifth strike.
+     **Release gate:** a `ToolsChanged` that reaches an open trajectory
+     ships only once every live model driver has passed the dropped-name
+     fixture against its provider.
 3. **Roles**: the new rules-file format (a window that ends open missions),
    `HoldsRole` and `RoleMay`, `HandedDown` and its take-back,
    `handDownLiveAt`, and the airlock
@@ -579,12 +584,14 @@ Round 4 raised two more:
    format, a window that ends open missions; as a catalogue version they
    are additive, and the reviewed tool catalogue stays apart from the
    grants.
-8. **Split stage 2.** 2a: the operator's change at `LaterOnly` only, so no
+8. **Split stage 2. Decided: split** (Nick, 01:16 14 Dec, "LaterOnly, yes
+   split"). 2a: the operator's change at `LaterOnly` only, so no
    trajectory's history ever spans two sets, with no driver gate and no
    response-across-a-change window. 2b: `OpenAndLater` and `These`, with
-   the gate. *Proposed:* split, and build 2a after this fold without a
-   fifth strike, since 2a carries none of the in-flight machinery; strike
-   again before 2b or stage 3. Open.
+   the gate. 2a is built after this fold without a fifth strike, since it
+   carries none of the in-flight machinery; a strike comes before 2b or
+   stage 3. Call 4's default (`OpenAndLater`) takes effect with 2b; in 2a
+   `LaterOnly` is the only reach.
 
 ## Open questions
 
