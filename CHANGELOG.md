@@ -1,6 +1,7 @@
 ## 0.25.0
 
-- **Breaking:** depends on is_conversation_vocabulary ^0.10.0, whose `GrantedReplyKey.parse` reads only 64 lower-case hex digits. This package doesn't read a granted reply key, so neither the rules-file format nor any refusal changes.
+- **Breaking:** depends on is_conversation_vocabulary ^0.11.0. An address in a rules file (`inMission`, `atTrajectoryAddress`) is read only from one of its five sources (`teams`, `slack`, `whatsapp`, `whatsapp-linked`, `github`); any other source, such as `test:chat`, is refused as `not an address`. The rules-file format is otherwise unchanged. This package reads no granted reply key and calls none of its decoders, so their changes in 0.10 and 0.11 don't reach it.
+- **Breaking:** depends on is_web_request_vocabulary ^0.8.0, which only adds `CreationReadingRule`.
 
 ## 0.24.0
 
