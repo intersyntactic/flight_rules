@@ -23,6 +23,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
         ResponseBodyRule,
         encodeResponseBodyRule;
 
+import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
 import 'read_strictly.dart';
 
@@ -507,35 +508,16 @@ sealed class Rule {
 
   final Where where;
 
-  _RuleKind get _kind;
+  /// [json] read back as a row.
+  static Rule fromJson(JsonObject json, String field) => _fromJson(json, field);
 
-  /// [json] read back as a row of a table written in [format]: a kind that
-  /// format can't hold is refused, as a reader on that format would. The
-  /// format is required, so no reader can skip the check by leaving it out.
-  static Rule fromJson(
-    JsonObject json,
-    String field,
-    RulesTableFormat format,
-  ) => _fromJson(json, field, format);
-
-  static Rule _fromJson(
-    JsonObject json,
-    String field,
-    RulesTableFormat format,
-  ) {
+  static Rule _fromJson(JsonObject json, String field) {
     final allows = json.object('allows');
     final kind = oneOf(
       _RuleKind.values,
       allows.string('kind'),
       '$field.allows.kind',
     );
-    if (!format._holds(kind)) {
-      // Both names are this package's own enum values, never the file's text.
-      throw refused(
-        '$field.allows.kind',
-        '${kind.name} is not in format ${format.name}',
-      );
-    }
     exactly(field, json, switch (kind) {
       _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
       _RuleKind.sendToMission => const {
@@ -660,7 +642,6 @@ final class MayChooseCallSettings extends Rule {
     required this.effort,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.chooseCallSettings;
 
   final Who who;
@@ -710,7 +691,6 @@ final class MaySendToMission extends Rule {
     required this.needsFirst,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.sendToMission;
 
   final Who who;
@@ -750,7 +730,6 @@ final class MayFetch extends Rule {
     required this.grant,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.fetch;
 
   final GrantToFetch grant;
@@ -774,7 +753,6 @@ final class MayMakeWebRequests extends Rule {
     required this.grant,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.makeWebRequests;
 
   final GrantToMakeWebRequests grant;
@@ -801,7 +779,6 @@ final class MayReplyThroughDriver extends Rule {
     required this.goesAs,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.replyThroughDriver;
 
   /// The account the reply is sent as. A reply is always sent as someone,
@@ -841,7 +818,6 @@ final class MayFollowRedirect extends Rule {
     required this.to,
   }) : super(name, where);
 
-  @override
   _RuleKind get _kind => _RuleKind.followRedirect;
 
   /// The sites a fetch may be sent on to.
@@ -878,7 +854,6 @@ final class MayFetchFromAnyAddress extends Rule {
   /// [GrantToFetch.keeps].
   final ResponseBodyRule keeps;
 
-  @override
   _RuleKind get _kind => _RuleKind.fetchFromAnyAddress;
 
   @override
@@ -906,7 +881,6 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   /// [GrantToMakeWebRequests.keeps].
   final ResponseBodyRule keeps;
 
-  @override
   _RuleKind get _kind => _RuleKind.makeWebRequestsToAnyAddress;
 
   @override
@@ -931,35 +905,13 @@ enum _RuleKind {
   makeWebRequestsToAnyAddress,
 }
 
-/// The formats a rules table is written in. A reader learns a format before
-/// any writer moves to it, so an entry names the one it was written in. Each
-/// format holds a fixed set of row kinds, so a table written in one never
-/// carries a kind its readers can't read.
+/// The format a rules table is written in, named on every table. A reader
+/// reads only its own format and refuses any other, so a table written for
+/// another reader is never half read.
 enum RulesTableFormat {
-  /// Call-settings, send-to-mission, fetch and web-request rows.
-  v1,
-
-  /// Also reply-through-driver rows.
-  v2,
-
-  /// Also follow-redirect rows.
-  v3,
-
-  /// Fetch and web-request rows, named-site and any-address alike, each
-  /// saying what of a response it keeps. Only this format holds them, so a
-  /// table written before rows carried `keeps` is refused, never read as
-  /// keeping the whole body.
-  v4;
-
-  bool _holds(_RuleKind kind) => switch (kind) {
-    _RuleKind.chooseCallSettings || _RuleKind.sendToMission => true,
-    _RuleKind.replyThroughDriver => index >= v2.index,
-    _RuleKind.followRedirect => index >= v3.index,
-    _RuleKind.fetch ||
-    _RuleKind.makeWebRequests ||
-    _RuleKind.fetchFromAnyAddress ||
-    _RuleKind.makeWebRequestsToAnyAddress => index >= v4.index,
-  };
+  /// Every fetch and web-request row says what of a response it keeps, and
+  /// the table holds the words posted when a trajectory's hops run out.
+  v4,
 }
 
 /// One version of the live rules: the model calls start on, the people
@@ -969,16 +921,27 @@ enum RulesTableFormat {
 /// No two rows share a name, and every person a row names is on [people].
 /// None can be built otherwise.
 final class RulesTable {
-  RulesTable._(this.startingModel, this.people, this._rowsByName);
+  RulesTable._(
+    this.startingModel,
+    this.askWhetherToGoOn,
+    this.people,
+    this._rowsByName,
+  );
 
   /// The table, or null when two of [rules] share a name or one names a
   /// person not on [people].
   static RulesTable? of({
     required ModelAndSignIn startingModel,
+    required AskWhetherToGoOnText askWhetherToGoOn,
     required PersonAccounts people,
     required Iterable<Rule> rules,
   }) => switch (_indexRows(people, rules)) {
-    (final rows, null) => RulesTable._(startingModel, people, rows),
+    (final rows, null) => RulesTable._(
+      startingModel,
+      askWhetherToGoOn,
+      people,
+      rows,
+    ),
     (_, _?) => null,
   };
 
@@ -1018,12 +981,14 @@ final class RulesTable {
       _fromJson(json, field);
 
   static RulesTable _fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'format', 'startingModel', 'people', 'rules'});
-    final format = oneOf(
-      RulesTableFormat.values,
-      json.string('format'),
-      '$field.format',
-    );
+    exactly(field, json, const {
+      'format',
+      'startingModel',
+      'askWhetherToGoOn',
+      'people',
+      'rules',
+    });
+    oneOf(RulesTableFormat.values, json.string('format'), '$field.format');
     exactly('$field.startingModel', json.object('startingModel'), const {
       'signIn',
       'model',
@@ -1035,20 +1000,31 @@ final class RulesTable {
       // Its message comes from another package and may repeat what it read.
       throw refused('$field.startingModel', 'not a model and sign-in');
     }
+    final askWhetherToGoOn =
+        AskWhetherToGoOnText.parse(json.string('askWhetherToGoOn')) ??
+        (throw refused(
+          '$field.askWhetherToGoOn',
+          'not plain text holding ${AskWhetherToGoOnText.placeholder} once, '
+              'at most ${AskWhetherToGoOnText.maxLength} long',
+        ));
     final people = PersonAccounts.fromJson(json.object('people'));
     final (rows, why) = _indexRows(people, [
       for (final (i, row) in json.objects('rules').indexed)
-        Rule.fromJson(row, '$field.rules[$i]', format),
+        Rule.fromJson(row, '$field.rules[$i]'),
     ]);
     if (why case (:final part, :final what)?) {
       throw refused('$field.rules$part', what);
     }
-    return RulesTable._(startingModel, people, rows);
+    return RulesTable._(startingModel, askWhetherToGoOn, people, rows);
   }
 
   /// The model and sign-in a trajectory's calls go as when no one has
   /// chosen otherwise, granted by whoever wrote the table.
   final ModelAndSignIn startingModel;
+
+  /// The words posted to a trajectory's own conversation when its hops run
+  /// out, asking whether to go on.
+  final AskWhetherToGoOnText askWhetherToGoOn;
 
   /// Each person, with every account that is theirs.
   final PersonAccounts people;
@@ -1061,25 +1037,11 @@ final class RulesTable {
   /// The row named [name], or null when the table has none.
   Rule? rowNamed(RuleName name) => _rowsByName[name];
 
-  /// The oldest format that holds every row, which a reader must know to
-  /// read this table.
-  RulesTableFormat get oldestFormatHolding => RulesTableFormat.values
-      .firstWhere((format) => rules.every((rule) => format._holds(rule._kind)));
-
-  /// The table written in [format], or null when a row is of a kind that
-  /// format can't hold, so no table is ever named as a format its readers
-  /// can't read.
-  JsonObject? toJsonAs(RulesTableFormat format) =>
-      rules.every((rule) => format._holds(rule._kind))
-      ? _written(format)
-      : null;
-
-  /// The table written in [oldestFormatHolding].
-  JsonObject toJson() => _written(oldestFormatHolding);
-
-  JsonObject _written(RulesTableFormat format) => JsonObject.of({
-    'format': format.name,
+  /// The table as a rules file writes it.
+  JsonObject toJson() => JsonObject.of({
+    'format': RulesTableFormat.v4.name,
     'startingModel': startingModel.toJson(),
+    'askWhetherToGoOn': askWhetherToGoOn.toJson(),
     'people': people.toJson(),
     'rules': [for (final rule in rules) rule.toJson()],
   });

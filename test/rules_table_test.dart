@@ -13,6 +13,10 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody;
 import 'package:test/test.dart';
 
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
 void main() {
   AddressInExternalSystem address(String s) =>
       AddressInExternalSystem.parse(s)!;
@@ -61,6 +65,7 @@ void main() {
   );
 
   RulesTable table(Iterable<Rule> rules, {PersonAccounts? on}) => RulesTable.of(
+    askWhetherToGoOn: askWhetherToGoOn,
     startingModel: starting,
     people: on ?? people,
     rules: rules,
@@ -73,6 +78,7 @@ void main() {
       JsonObject.decode(
         jsonEncode({
           'format': 'v4',
+          'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': starting.toJson(),
           'people': people ?? {},
           'rules': rules,
@@ -82,6 +88,61 @@ void main() {
   Matcher refusedNaming(String field) => throwsA(
     isA<FormatException>().having((e) => e.message, 'message', contains(field)),
   );
+
+  group('the words posted when hops run out', () {
+    test('read back as written, filled with the rounds', () {
+      final back = readBack(table([]));
+      expect(back.askWhetherToGoOn, askWhetherToGoOn);
+      expect(
+        back.askWhetherToGoOn.fill(10),
+        "We've gone 10 rounds without a person. Should we keep going?",
+      );
+      expect(back.toJson().string('askWhetherToGoOn'), askWhetherToGoOnWords);
+    });
+
+    test('are required', () {
+      final without = JsonObject.decode(
+        jsonEncode({
+          'format': 'v4',
+          'startingModel': starting.toJson(),
+          'people': <String, Object?>{},
+          'rules': <Object?>[],
+        }),
+      );
+      expect(
+        () => RulesTable.fromJson(without),
+        refusedNaming('askWhetherToGoOn'),
+      );
+    });
+
+    test(
+      'are refused without {rounds} exactly once, naming only the field',
+      () {
+        for (final words in [
+          'Should we keep going?',
+          '{rounds} or {rounds}?',
+          'Gone {rounds} {rounds}',
+          '  {rounds}  ',
+        ]) {
+          final json = tableJson([]).withFields({'askWhetherToGoOn': words});
+          expect(
+            () => RulesTable.fromJson(json),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('rulesTable.askWhetherToGoOn'),
+                  isNot(contains(words)),
+                ),
+              ),
+            ),
+            reason: words,
+          );
+        }
+      },
+    );
+  });
 
   group('who', () {
     test('anyone is any person on the list, never an unlisted account', () {
@@ -229,6 +290,7 @@ void main() {
     test('never has two rows of one name', () {
       expect(
         RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
           startingModel: starting,
           people: people,
           rules: [choose('same'), choose('same')],
@@ -246,6 +308,7 @@ void main() {
     test('names no person who is not on the list, even one who must okay', () {
       expect(
         RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
           startingModel: starting,
           people: people,
           rules: [choose('ghost', who: Person(person('ghost')))],
@@ -254,6 +317,7 @@ void main() {
       );
       expect(
         RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
           startingModel: starting,
           people: people,
           rules: [

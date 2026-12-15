@@ -21,6 +21,9 @@ it, and nothing decides which row wins.
 
 ```dart
 final table = RulesTable.of(
+  askWhetherToGoOn: AskWhetherToGoOnText.parse(
+    "We've gone {rounds} rounds without a person. Should we keep going?",
+  )!,
   startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
   people: PersonAccounts.of({hart: {hartOnSlack, hartOnTeams}}),
   rules: [
@@ -197,13 +200,12 @@ as a bot leased to another.
   needs, as a folder listing keeps `value`'s `name`, `size`,
   `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
   so Graph's `@microsoft.graph.downloadUrl` never can.
-- Formats: `v1` holds the call-settings and send-to-mission kinds, `v2`
-  adds `replyThroughDriver`, `v3` adds `followRedirect`, and `v4` adds
-  `fetch`, `makeWebRequests`, `fetchFromAnyAddress` and
-  `makeWebRequestsToAnyAddress`, each carrying `keeps`. Only `v4` holds
-  those four, so a table written before they carried `keeps` is refused,
-  never read as keeping the whole body. A reader refuses a kind its table's
-  format doesn't hold.
+- Format: every table is `v4`, and a reader refuses any other. In `v4`
+  every grant row carries `keeps`, and the table carries
+  `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
+  conversation when its hops run out, holding `{rounds}` exactly once (at
+  most 1000 characters, no other brace, no control character but
+  newline). Its refusal names the field, never the words.
 - `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
   while each trajectory's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's

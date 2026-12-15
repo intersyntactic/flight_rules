@@ -187,28 +187,14 @@ match over the rows, not a logbook read.
   safe. The command refusing unreadable versions, and the sender table
   letting only the docking station write the kind, keep this from happening
   by accident.
-- **Each rules entry names its format, and the command writes only a format
-  every live reader knows.** Reading its own write back can't catch a
-  reader that is behind: a docking station that writes format 2 while the
-  airlock reads only format 1 would turn every action off until the airlock
-  is upgraded. So the command takes a setting for which format it writes,
-  defaulting to the oldest format every live reader knows, as decisions do
-  with `decisionFormat`. Readers learn a format first; writers move to it
-  after. Each format holds a fixed set of row kinds (`v1` call settings
-  and send-to-mission, `v2` also `replyThroughDriver`, `v3` also
-  `followRedirect`, `v4` also `fetch`, `makeWebRequests`,
-  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`), so the command
-  writes with `toJsonAs(format)`, which refuses a table holding a kind
-  that format can't, and a reader refuses such a table too. A new kind
-  always comes with a new format, so the format a table names is enough to
-  know who can read it.
-- **`v4` is the exception: it moved four kinds, not added one.** Each grant
-  row now says what of a response it `keeps`, and a row that didn't would
-  be read as keeping the whole body, so only `v4` holds them and a reader
-  refuses one in an older format. A reader that knows `v4` therefore can't
-  read a `v3` table that has a grant row, and the order above doesn't
-  hold. The `v4` readers and a rewritten flight-rules.json deploy in one
-  step, as a window of their own.
+- **Each rules entry names its format, and a reader reads only its own.**
+  A log is read only by the lifetime that wrote it, so a new format comes
+  with a fresh logbook: the rules version in the new format is written
+  first, then the readers that know it start. A reader refuses any other
+  format whole, so a table written for another reader is never half read.
+  `v4` is the only format: every grant row says what of a response it
+  `keeps`, and the table holds `askWhetherToGoOn`, the words posted when a
+  trajectory's hops run out.
 
 ### allows
 
@@ -406,6 +392,7 @@ that carries a value, so no value can be read as a keyword:
 ```json
 {
   "format": "v4",
+  "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
   "rules": [

@@ -1,11 +1,12 @@
 ## 0.27.0
 
-Every grant row says what of a response it keeps. Rules-file format `v4`; it deploys as a window of its own, with flight-rules.json rewritten in the same step.
+Rules-file format `v4`, for r4's fresh logbook lifetime: every grant row says what of a response it keeps, the table holds the words posted when hops run out, and a reader reads `v4` only. The `v4` rules version is written before any `v4` reader starts.
 
 - **Breaking:** `GrantToFetch`, `GrantToMakeWebRequests`, `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` take a required `keeps`, is_web_request_vocabulary's `ResponseBodyRule`: `KeepsWholeBody`, or `KeepsJsonFields`, an allowlist of a JSON body's fields. On the wire it is `"keeps": {"rule": "wholeBody"}` or `{"rule": "jsonFields", "fields": {…}}`, beside a grant's `from` or `to` and `goesAs`, and beside an any-address row's `kind`. It is required, so no row keeps a whole body without saying so. It is the wall against Microsoft Graph's pre-signed download links that holds even if Graph ignores `$select`: no name holding `@` can be kept.
 - **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` also answer `keeps`, the granting row's rule, for the airlock to copy whole into the granted request. `GrantedRequest.under` refuses a rule that doesn't pair with what the request proposed to keep.
-- **Breaking:** rules-file format `v4`. Only it holds `fetch`, `makeWebRequests`, `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`, so a `v1` to `v3` table holding one is refused, never read as keeping the whole body. A table of only call-settings, send-to-mission, driver and follow-redirect rows is still written in the oldest format that holds it.
-- Two grants that differ only in `keeps` are different grants.
+- **Breaking:** `RulesTable` holds a required `askWhetherToGoOn`, an `AskWhetherToGoOnText`: the plain-text words posted to a trajectory's own conversation when its hops run out, holding `{rounds}` exactly once, which `fill(rounds)` replaces. `AskWhetherToGoOnText.parse` returns null for text without it once, with another brace, with a control character other than newline, with nothing besides it, or over 1000 characters. A table without valid words is refused at `rulesTable.askWhetherToGoOn`, never repeating them.
+- **Breaking:** a reader reads format `v4` only, and refuses any other at `rulesTable.format`; every table is written as `v4`. `RulesTableFormat` has only `v4`, and `oldestFormatHolding`, `toJsonAs` and `Rule.fromJson`'s format argument are gone.
+- `keeps` is read through checked_json, so its refusals name the field's whole path, and compared with is_web_request_vocabulary's own `==`. Two grants that differ only in `keeps` are different grants.
 
 ## 0.26.0
 

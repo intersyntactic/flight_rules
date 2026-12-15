@@ -20,6 +20,10 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
         ResponseBodyRule;
 import 'package:test/test.dart';
 
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
   final teamSite = Origin.parse('https://contoso.sharepoint.com')!;
@@ -59,6 +63,7 @@ void main() {
   }) =>
       MayFollowRedirect(name: row(name), where: where, to: redirectsTo(sites));
   RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
+    askWhetherToGoOn: askWhetherToGoOn,
     startingModel: startingModel,
     people: PersonAccounts.of({}),
     rules: rules,
@@ -67,9 +72,10 @@ void main() {
       RulesVersion(entry, tableOf(rules)!);
   RulesTable readBack(RulesTable table) =>
       RulesTable.fromJson(JsonObject.decode(jsonEncode(table.toJson())));
-  JsonObject tableJson(String format, List<Object?> rules) => JsonObject.decode(
+  JsonObject tableJson(List<Object?> rules) => JsonObject.decode(
     jsonEncode({
-      'format': format,
+      'format': 'v4',
+      'askWhetherToGoOn': askWhetherToGoOnWords,
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
       'rules': rules,
@@ -257,25 +263,16 @@ void main() {
         redirectsTo([teamSite, oneDrive]).sites,
       );
       expect(jsonEncode(back.toJson()), jsonEncode(rules.rules.toJson()));
-      // The table also holds a fetch row, which only v4 holds.
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v4);
-      expect(rules.rules.toJsonAs(RulesTableFormat.v3), isNull);
-      final redirectOnly = versionOf([
-        redirect('to-sites', [teamSite, oneDrive]),
-      ]);
-      expect(redirectOnly.rules.oldestFormatHolding, RulesTableFormat.v3);
-      expect(redirectOnly.rules.toJsonAs(RulesTableFormat.v2), isNull);
     });
 
     group('is refused when it', () {
-      JsonObject withTo(Object? to, {String format = 'v3'}) =>
-          tableJson(format, [
-            {
-              'name': 'r',
-              'where': 'anywhere',
-              'allows': {'kind': 'followRedirect', 'to': to},
-            },
-          ]);
+      JsonObject withTo(Object? to) => tableJson([
+        {
+          'name': 'r',
+          'where': 'anywhere',
+          'allows': {'kind': 'followRedirect', 'to': to},
+        },
+      ]);
 
       test('names no site', () {
         expect(
@@ -312,15 +309,6 @@ void main() {
         expect(
           () => RulesTable.fromJson(withTo('https://contoso.sharepoint.com')),
           refusedNaming('rules[0].allows.to'),
-        );
-      });
-
-      test('is written in a format before v3', () {
-        expect(
-          () => RulesTable.fromJson(
-            withTo(['https://contoso.sharepoint.com'], format: 'v2'),
-          ),
-          refusedNaming('followRedirect is not in format v2'),
         );
       });
     });
@@ -475,12 +463,11 @@ void main() {
       expect(granted?.redirects, RedirectsStayUnder(prefix));
     });
 
-    test('reads back as written, needs v4, and has only kind and keeps', () {
+    test('reads back as written, and has only kind and keeps', () {
       expect(
         jsonEncode(readBack(rules.rules).toJson()),
         jsonEncode(rules.rules.toJson()),
       );
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v4);
       const wholeBody = {'rule': 'wholeBody'};
       for (final kind in [
         'fetchFromAnyAddress',
@@ -488,7 +475,7 @@ void main() {
       ]) {
         expect(
           () => RulesTable.fromJson(
-            tableJson('v4', [
+            tableJson([
               {
                 'name': 'r',
                 'where': 'anywhere',
@@ -505,7 +492,7 @@ void main() {
         );
         expect(
           () => RulesTable.fromJson(
-            tableJson('v4', [
+            tableJson([
               {
                 'name': 'r',
                 'where': 'anywhere',
@@ -516,21 +503,6 @@ void main() {
           refusedNaming('keeps'),
           reason: '$kind with no keeps',
         );
-        for (final older in ['v2', 'v3']) {
-          expect(
-            () => RulesTable.fromJson(
-              tableJson(older, [
-                {
-                  'name': 'r',
-                  'where': 'anywhere',
-                  'allows': {'kind': kind, 'keeps': wholeBody},
-                },
-              ]),
-            ),
-            refusedNaming('is not in format $older'),
-            reason: '$kind in $older',
-          );
-        }
       }
     });
   });

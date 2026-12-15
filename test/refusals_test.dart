@@ -19,8 +19,13 @@ import 'one_action_tools.dart';
 /// that no refusal may repeat.
 const secret = 'plantedsecret';
 
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
 void main() {
   final table = RulesTable.of(
+    askWhetherToGoOn: askWhetherToGoOn,
     startingModel: ModelAndSignIn(
       signIn: ModelSignInName.parse('claude-team')!,
       model: ModelName.parse('claude-sonnet-5-5')!,
@@ -121,6 +126,7 @@ void main() {
       expect(
         () => RulesTable.fromJson(
           tableJson.withFields({
+            'askWhetherToGoOn': askWhetherToGoOnWords,
             'startingModel': {'signIn': '$secret!', 'model': secret},
           }),
         ),

@@ -31,6 +31,10 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         RepliesWithPinnedBodyFields;
 import 'package:test/test.dart';
 
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
   final docs = Origin.parse('https://docs.example.com')!;
@@ -50,6 +54,7 @@ void main() {
   }) => RulesVersion(
     entry,
     RulesTable.of(
+      askWhetherToGoOn: askWhetherToGoOn,
       startingModel: startingModel,
       people: PersonAccounts.of({}),
       rules: [
@@ -824,6 +829,7 @@ void main() {
     RulesVersion replying(List<MayReplyThroughDriver> rows) => RulesVersion(
       entry,
       RulesTable.of(
+        askWhetherToGoOn: askWhetherToGoOn,
         startingModel: startingModel,
         people: PersonAccounts.of({}),
         rules: rows,
@@ -913,6 +919,7 @@ void main() {
       final both = RulesVersion(
         entry,
         RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
           startingModel: startingModel,
           people: PersonAccounts.of({}),
           rules: [row('family-replies'), ...webOnly.rules.rules],
@@ -980,7 +987,8 @@ void main() {
       expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
       JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
         jsonEncode({
-          'format': 'v2',
+          'format': 'v4',
+          'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': startingModel.toJson(),
           'people': <String, Object?>{},
           'rules': [
@@ -1017,61 +1025,27 @@ void main() {
     });
 
     group('and the format a table is written in', () {
-      final webReply = version(
-        webRequests: [
-          GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
-            GoesAsSignIn(bot),
-            keeps: const KeepsWholeBody(),
-          ),
-        ],
-      );
-
-      test('a table with a driver row needs v2, and one with no row, v1', () {
-        expect(anywhere.rules.oldestFormatHolding, RulesTableFormat.v2);
-        expect(anywhere.rules.toJson().string('format'), 'v2');
-        final empty = version();
-        expect(empty.rules.oldestFormatHolding, RulesTableFormat.v1);
-        expect(empty.rules.toJson().string('format'), 'v1');
+      test('every table is written as v4, with no row or with any', () {
+        expect(anywhere.rules.toJson().string('format'), 'v4');
+        expect(version().rules.toJson().string('format'), 'v4');
       });
 
-      test('a table with a driver row is never written as v1', () {
-        expect(anywhere.rules.toJsonAs(RulesTableFormat.v1), isNull);
-        expect(
-          anywhere.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
-          'v2',
-        );
-      });
-
-      test('a table with a grant row needs v4, as each says what it keeps', () {
-        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v4);
-        expect(webReply.rules.toJson().string('format'), 'v4');
-        for (final older in [
-          RulesTableFormat.v1,
-          RulesTableFormat.v2,
-          RulesTableFormat.v3,
-        ]) {
-          expect(webReply.rules.toJsonAs(older), isNull, reason: older.name);
-        }
-      });
-
-      test('a v1 table holding a driver row is refused, naming the row', () {
-        final asV1 = JsonObject.decode(
-          jsonEncode(anywhere.rules.toJsonAs(RulesTableFormat.v2)),
-        ).withFields({'format': 'v1'});
-        expect(
-          () => RulesTable.fromJson(asV1),
-          throwsA(
-            isA<FormatException>().having(
-              (e) => e.message,
-              'message',
-              contains(
-                'rulesTable.rules[0].allows.kind: replyThroughDriver is not '
-                'in format v1',
+      test('a table in any other format is refused, whatever its rows', () {
+        for (final other in ['v1', 'v2', 'v3', 'v5']) {
+          final asOther = JsonObject.decode(jsonEncode(anywhere.rules.toJson()))
+              .withFields({'format': other});
+          expect(
+            () => RulesTable.fromJson(asOther),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                contains('rulesTable.format'),
               ),
             ),
-          ),
-        );
+            reason: other,
+          );
+        }
       });
     });
   });
