@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:checked_json/checked_json.dart';
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
@@ -37,7 +35,7 @@ final class GrantToFetch {
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
-      keeps: readKeeps(json, field),
+      keeps: readKeeps(json),
     );
   }
 
@@ -53,10 +51,10 @@ final class GrantToFetch {
       other is GrantToFetch &&
       other.from == from &&
       other.goesAs == goesAs &&
-      sameKeeps(other.keeps, keeps);
+      other.keeps == keeps;
 
   @override
-  int get hashCode => Object.hash(from, goesAs, keepsHash(keeps));
+  int get hashCode => Object.hash(from, goesAs, keeps);
 
   JsonObject toJson() => JsonObject.of({
     'from': from._toJson(),
@@ -65,20 +63,10 @@ final class GrantToFetch {
   });
 }
 
-/// The required `keeps` of [json], refused under [field]. Its refusals name
-/// the field, never a name the rule holds.
-ResponseBodyRule readKeeps(JsonObject json, String field) =>
-    decodeResponseBodyRule(json.raw('keeps'), '$field.keeps');
-
-/// Whether [a] and [b] are one rule. A rule has one encoding (its names in
-/// order), and is_web_request_vocabulary gives it no equality of its own.
-bool sameKeeps(ResponseBodyRule a, ResponseBodyRule b) =>
-    jsonEncode(encodeResponseBodyRule(a)) ==
-    jsonEncode(encodeResponseBodyRule(b));
-
-/// A hash agreeing with [sameKeeps].
-int keepsHash(ResponseBodyRule rule) =>
-    jsonEncode(encodeResponseBodyRule(rule)).hashCode;
+/// The required `keeps` of [json]. Its refusals name the field's path,
+/// never a name the rule holds.
+ResponseBodyRule readKeeps(JsonObject json) =>
+    decodeResponseBodyRule(json.value('keeps'));
 
 /// Where fetches may read from: [FromAddressesUnder] a prefix the rules
 /// name, or [FromPathsMatching], only the paths the rules' patterns spell.
@@ -242,7 +230,7 @@ final class GrantToMakeWebRequests {
     return GrantToMakeWebRequests(
       WhereWebRequestsGo._fromJson(json.object('to'), '$field.to'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
-      keeps: readKeeps(json, field),
+      keeps: readKeeps(json),
     );
   }
 
@@ -258,10 +246,10 @@ final class GrantToMakeWebRequests {
       other is GrantToMakeWebRequests &&
       other.to == to &&
       other.goesAs == goesAs &&
-      sameKeeps(other.keeps, keeps);
+      other.keeps == keeps;
 
   @override
-  int get hashCode => Object.hash(to, goesAs, keepsHash(keeps));
+  int get hashCode => Object.hash(to, goesAs, keeps);
 
   JsonObject toJson() => JsonObject.of({
     'to': to._toJson(),

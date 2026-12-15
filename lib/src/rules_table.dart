@@ -630,14 +630,14 @@ sealed class Rule {
         return MayFetchFromAnyAddress(
           name: name,
           where: where,
-          keeps: readKeeps(allows, at),
+          keeps: readKeeps(allows),
         );
       case _RuleKind.makeWebRequestsToAnyAddress:
         exactly(at, allows, const {'kind', 'keeps'});
         return MayMakeWebRequestsToAnyAddress(
           name: name,
           where: where,
-          keeps: readKeeps(allows, at),
+          keeps: readKeeps(allows),
         );
     }
   }
