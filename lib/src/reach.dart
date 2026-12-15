@@ -12,6 +12,7 @@ import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
+import 'read_strictly.dart';
 import 'wire_helpers.dart';
 
 /// The requests a [MakesWebRequests] sends: at least one, and none a GET,
@@ -31,8 +32,8 @@ final class ChangingRequests {
   /// a grant gives one; then refused when it is a GET, which is a fetch, and
   /// refused when there are none. Throws a [FormatException] naming the part.
   static ChangingRequests fromJson(Object? input, [String field = 'requests']) {
-    if (input is! List<Object?>) throw FormatException('$field: not a list');
-    if (input.isEmpty) throw FormatException('$field: no requests');
+    if (input is! List<Object?>) throw refused(field, 'not a list');
+    if (input.isEmpty) throw refused(field, 'no requests');
     final requests = [
       for (final (i, json) in input.indexed)
         switch (at(
@@ -40,12 +41,12 @@ final class ChangingRequests {
           () => decodeProposedRequest(JsonValue.parse(json)),
         )) {
           ProposedRequest(:final method) when method.changing == null =>
-            throw FormatException('$field[$i].method: a GET is a fetch'),
+            throw refused('$field[$i].method', 'a GET is a fetch'),
           final request => request,
         },
     ];
     return ChangingRequests.of(requests) ??
-        (throw FormatException('$field: not requests that change anything'));
+        (throw refused(field, 'not requests that change anything'));
   }
 
   final List<ProposedRequest> requests;
@@ -120,7 +121,7 @@ final class ModelRequestEntryId {
       return ModelRequestEntryId(
         request:
             EntryId.parse(json.string('request')) ??
-            (throw FormatException('$field.request: not an entry id')),
+            (throw refused('$field.request', 'not an entry id')),
       );
     });
   }

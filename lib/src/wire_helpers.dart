@@ -1,6 +1,8 @@
 import 'package:checked_json/checked_json.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
+import 'read_strictly.dart';
+
 /// What [read] reads from an object at [field], a field of the wrong shape
 /// named by its dotted path from [field]: checked_json names it by its key
 /// alone.
@@ -8,8 +10,9 @@ T at<T>(String field, T Function() read) {
   try {
     return read();
   } on JsonFieldException catch (e) {
-    throw FormatException(
-      '${e.path.isEmpty ? field : '$field.${e.path}'}: not ${e.wanted}',
+    throw refused(
+      e.path.isEmpty ? field : '$field.${e.path}',
+      'not ${e.wanted}',
     );
   }
 }
@@ -17,7 +20,7 @@ T at<T>(String field, T Function() read) {
 /// [json] as an object at [field], for a value a codec hands over
 /// undecoded.
 JsonObject objectAt(String field, Object? json) =>
-    JsonObject.parse(json) ?? (throw FormatException('$field: not an object'));
+    JsonObject.parse(json) ?? (throw refused(field, 'not an object'));
 
 /// Throws when one of [keys] is written as null in [json]: a reader can't
 /// tell it from an absent key, so the writer never writes one. Only [keys]
@@ -25,7 +28,7 @@ JsonObject objectAt(String field, Object? json) =>
 void noNulls(String field, JsonObject json, Set<String> keys) {
   for (final key in keys) {
     if (json.has(key) && json.raw(key) == null) {
-      throw FormatException('$field.$key: null');
+      throw refused('$field.$key', 'null');
     }
   }
 }
@@ -34,7 +37,7 @@ void noNulls(String field, JsonObject json, Set<String> keys) {
 void exactlyKeys(String field, JsonObject json, Set<String> keys) {
   final unexpected = json.keys.where((k) => !keys.contains(k));
   if (unexpected.isNotEmpty) {
-    throw FormatException('$field: carries a key not expected here');
+    throw refused(field, 'carries a key not expected here');
   }
 }
 
@@ -48,15 +51,16 @@ T Function(Object? json, String field) namingField<T>(
     return fromJson(json);
   } on JsonFieldException catch (e) {
     final routed = json is JsonValue && !json.path.isEmpty;
-    throw FormatException(
-      '${routed
-          ? e.path
+    throw refused(
+      routed
+          ? '${e.path}'
           : e.path.isEmpty
           ? field
-          : '$field.${e.path}'}: not ${e.wanted}',
+          : '$field.${e.path}',
+      'not ${e.wanted}',
     );
   } on FormatException catch (e) {
-    throw FormatException('$field: ${e.message}');
+    throw refused(field, e.message);
   }
 };
 
