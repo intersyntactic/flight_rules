@@ -1,3 +1,7 @@
+## 0.26.0
+
+- **Breaking:** depends on is_web_request_vocabulary ^0.10.0, in step with is_airlock_api 0.42. This package uses only its redirect rules (`RedirectRule`, `FollowsNoRedirect`, `RedirectsStayUnder`, `RedirectsTo`), which are unchanged, and calls none of its decoders. The rules-file format and every refusal are unchanged.
+
 ## 0.25.0
 
 - **Breaking:** depends on is_conversation_vocabulary ^0.11.0. An address in a rules file (`inMission`, `atTrajectoryAddress`) is read only from one of its five sources (`teams`, `slack`, `whatsapp`, `whatsapp-linked`, `github`); any other source, such as `test:chat`, is refused as `not an address`. The rules-file format is otherwise unchanged. This package reads no granted reply key and calls none of its decoders, so their changes in 0.10 and 0.11 don't reach it.
