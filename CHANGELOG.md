@@ -1,6 +1,6 @@
 ## 0.27.0
 
-Rules-file format `v4`, for r4's fresh logbook lifetime: every grant row says what of a response it keeps, the table holds the words posted when hops run out, and a reader reads `v4` only. The `v4` rules version is written before any `v4` reader starts.
+Depends on is_web_request_vocabulary ^0.11.0. Rules-file format `v4`, for r4's fresh logbook lifetime: every grant row says what of a response it keeps, the table holds the words posted when hops run out, and a reader reads `v4` only. The `v4` rules version is written before any `v4` reader starts.
 
 - **Breaking:** `GrantToFetch`, `GrantToMakeWebRequests`, `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` take a required `keeps`, is_web_request_vocabulary's `ResponseBodyRule`: `KeepsWholeBody`, or `KeepsJsonFields`, an allowlist of a JSON body's fields. On the wire it is `"keeps": {"rule": "wholeBody"}` or `{"rule": "jsonFields", "fields": {…}}`, beside a grant's `from` or `to` and `goesAs`, and beside an any-address row's `kind`. It is required, so no row keeps a whole body without saying so. It is the wall against Microsoft Graph's pre-signed download links that holds even if Graph ignores `$select`: no name holding `@` can be kept.
 - **Breaking:** `fetchGrantFor` and `webRequestsGrantFor` also answer `keeps`, the granting row's rule, for the airlock to copy whole into the granted request. `GrantedRequest.under` refuses a rule that doesn't pair with what the request proposed to keep.
