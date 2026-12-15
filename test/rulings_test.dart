@@ -1,0 +1,134 @@
+import 'dart:convert';
+
+import 'package:is_flight_rules/is_flight_rules.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart'
+    show ModelSignInName;
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
+    show Args, ProgramName;
+import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
+    show RelativePath;
+import 'package:is_shapes/is_shapes.dart'
+    show DecidedBy, EntryId, PersonName, RuleName;
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:test/test.dart';
+
+void main() {
+  EntryId id(String c) => EntryId.parse(c * 64)!;
+  final rule = RuleName.parse('reads-news')!;
+  final origin = Origin.parse('https://graph.microsoft.com')!;
+  Object? wire(Object? json) => jsonDecode(jsonEncode(json));
+
+  final targets = <WhatAnActionChanges>[
+    const ChangesAtAnyOrigin(),
+    const ChangesAnything(),
+    ChangesAtOrigin(origin),
+    ChangesThroughProgram(ProgramName.parse('git')!),
+    ChangesFileAt(RelativePath.parse('notes/a.md')!),
+  ];
+
+  final reasons = <DenialReason>[
+    NoRowCovers(rules: id('a')),
+    GrantWithdrawn(rule, allowedBefore: id('b'), rules: id('c')),
+    const NoRulesEntry(),
+    UnreadableRules(entry: id('d')),
+    const RefusedByRules('outside the rules'),
+    MayHaveRunBefore(ChangesAtOrigin(origin), previous: id('e')),
+    WaitsOn(const ChangesAnything(), allow: id('f')),
+    HopsSpent(spentAt: id('a')),
+    NoModelDriverForSignIn(ModelSignInName.parse('claude-team')!),
+    const RedirectRuleDoesNotFit(),
+    const KeepRuleDoesNotFit(),
+    const ReplyDoesNotFitEndpoint(),
+    const NoDriverForReplyEndpoint(),
+    ModelRequestEntryMissing(id('b')),
+    ModelRequestEntryOfWrongKind(id('c')),
+    ModelRequestEntryUnreadable(id('d')),
+    ModelRequestTextDoesNotMatchHash(id('e'), TextOfModelRequest.request),
+    const RefusedByPerson('not now'),
+  ];
+
+  test('every denial reason reads back as written', () {
+    for (final reason in reasons) {
+      final json = wire(reason.toJson());
+      final back = DenialReason.fromJson(json, 'why');
+      expect(back.runtimeType, reason.runtimeType);
+      expect(jsonEncode(back.toJson()), jsonEncode(json));
+      expect(back.why, reason.why);
+    }
+    expect(const RefusedByPerson('no').by, DecidedBy.person);
+    expect(const NoRulesEntry().by, DecidedBy.rules);
+  });
+
+  test('every allowed-by reads back as written, and equal', () {
+    for (final by in <AllowedBy>[
+      const AllowedByPerson(),
+      AllowedByRow(rule, rules: id('a')),
+      AllowedByStartingModel(rules: id('b')),
+      AllowedByMakeup(admission: id('c')),
+    ]) {
+      expect(AllowedBy.fromJson(wire(by.toJson()), 'by'), by);
+    }
+  });
+
+  test('every target reads back as written, and equal', () {
+    for (final target in targets) {
+      expect(WhatAnActionChanges.fromJson(wire(target.toJson()), 't'), target);
+    }
+  });
+
+  test('every choice refusal reads back as written', () {
+    for (final reason in <ChoiceRefusal>[
+      ChooserIsOnNoList(rules: id('a')),
+      NoRowLetsPersonChoose(PersonName.parse('hart')!, rules: id('b')),
+      const NoRulesEntry(),
+      UnreadableRules(entry: id('c')),
+    ]) {
+      final json = wire(reason.toJson());
+      expect(
+        jsonEncode(ChoiceRefusal.fromJson(json, 'reason').toJson()),
+        jsonEncode(json),
+      );
+    }
+  });
+
+  test('a run changes its program and anything', () {
+    expect(
+      WhatAnActionChanges.of(Runs(ProgramName.parse('git')!, Args(const []))),
+      {
+        ChangesThroughProgram(ProgramName.parse('git')!),
+        const ChangesAnything(),
+      },
+    );
+  });
+
+  group('a reason is refused, naming only its own field', () {
+    for (final (name, raw) in [
+      ('an unknown case', 'tooLate'),
+      ('a bare case given a value', {'noRulesEntry': 1}),
+      (
+        'two cases',
+        {'noRowCovers': <String, Object?>{}, 'hopsSpent': <String, Object?>{}},
+      ),
+      ('words not a string', {'refusedByRules': 3}),
+      (
+        'a key it does not know',
+        {
+          'noRowCovers': {'rules': 'a' * 64, 'extra': 'secret-token'},
+        },
+      ),
+    ]) {
+      test(name, () {
+        expect(
+          () => DenialReason.fromJson(raw, 'why'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(startsWith('why'), isNot(contains('secret-token'))),
+            ),
+          ),
+        );
+      });
+    }
+  });
+}

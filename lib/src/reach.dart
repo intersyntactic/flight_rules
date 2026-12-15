@@ -36,7 +36,7 @@ final class ChangingRequests {
     if (input.isEmpty) throw refused(field, 'no requests');
     final requests = [
       for (final (i, json) in input.indexed)
-        switch (at(
+        switch (atField(
           '$field[$i]',
           () => decodeProposedRequest(JsonValue.parse(json)),
         )) {
@@ -68,7 +68,7 @@ final class WebFetch {
   /// into one is refused rather than dropped.
   static WebFetch fromJson(Object? input, [String field = 'fetch']) {
     final json = objectAt(field, input);
-    return at(field, () {
+    return atField(field, () {
       exactlyKeys(field, json, const {'origin', 'path', 'signIn', 'keep'});
       return WebFetch(
         decodeOriginAt(json.raw('origin'), '$field.origin'),
@@ -116,7 +116,7 @@ final class ModelRequestEntryId {
   /// [input] read back as [toJson] wrote it, refused under [field].
   static ModelRequestEntryId fromJson(Object? input, String field) {
     final json = objectAt(field, input);
-    return at(field, () {
+    return atField(field, () {
       exactlyKeys(field, json, const {'request'});
       return ModelRequestEntryId(
         request:

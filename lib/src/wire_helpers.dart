@@ -6,7 +6,7 @@ import 'read_strictly.dart';
 /// What [read] reads from an object at [field], a field of the wrong shape
 /// named by its dotted path from [field]: checked_json names it by its key
 /// alone.
-T at<T>(String field, T Function() read) {
+T atField<T>(String field, T Function() read) {
   try {
     return read();
   } on JsonFieldException catch (e) {
@@ -72,3 +72,42 @@ Origin decodeOriginAt(Object? json, String field) =>
 /// value; one that is not JSON is a [JsonFieldException] at its root.
 T Function(Object? json) fromPlain<T>(T Function(JsonValue json) fromJson) =>
     (json) => fromJson(JsonValue.parse(json));
+
+/// One case of a sealed type as the logbook names it: its [name] is the
+/// wire key, and a [bare] case is written as that word alone, carrying
+/// nothing.
+abstract interface class WireCase implements Enum {
+  bool get bare;
+}
+
+/// The one case of [cases] that [raw] names, a bare word or an object with
+/// exactly one key, and that key's value; a [FormatException] naming
+/// [field] otherwise. A path is only ever built from a case in [cases], so
+/// no refusal repeats what was read.
+(C, Object?) soleCase<C extends WireCase>(
+  Object? raw,
+  String field,
+  List<C> cases,
+) {
+  final byName = cases.asNameMap();
+  if (raw is String) {
+    return switch (byName[raw]) {
+      final C c when c.bare => (c, null),
+      _ => throw refused(field, 'not a case'),
+    };
+  }
+  final object = objectAt(field, raw);
+  if (object.keys.length != 1) {
+    throw refused(field, 'not one case');
+  }
+  return switch (byName[object.keys.single]) {
+    null => throw refused(field, 'not a case'),
+    // A bare case carries nothing, so as an object its value would be
+    // dropped on reading.
+    final C c when c.bare => throw refused(
+      '$field.${c.name}',
+      'carries no value, so is a bare word',
+    ),
+    final C c => (c, object.raw(c.name)),
+  };
+}
