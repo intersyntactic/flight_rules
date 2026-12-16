@@ -215,7 +215,7 @@ void main() {
         ToAddressesUnder(AddressPrefix.of(origin, prefix(raw)));
 
     test("when a prefix is on an origin a trajectory's own endpoint is on", () {
-      final own = ToOwnReplyEndpoint.of([teams])!;
+      final own = ToTrajectoryConversation.of([teams])!;
       expect(own.sharesAnAddressWith(under(teams, '/v3/')), isTrue);
       expect(under(teams, '/v3/').sharesAnAddressWith(own), isTrue);
       expect(own.sharesAnAddressWith(under(graph, '/')), isFalse);
@@ -223,13 +223,13 @@ void main() {
 
     test('when two own-endpoint targets name a common origin', () {
       expect(
-        ToOwnReplyEndpoint.of([teams, graph])!
-            .sharesAnAddressWith(ToOwnReplyEndpoint.of([graph])!),
+        ToTrajectoryConversation.of([teams, graph])!
+            .sharesAnAddressWith(ToTrajectoryConversation.of([graph])!),
         isTrue,
       );
       expect(
-        ToOwnReplyEndpoint.of([teams])!
-            .sharesAnAddressWith(ToOwnReplyEndpoint.of([graph])!),
+        ToTrajectoryConversation.of([teams])!
+            .sharesAnAddressWith(ToTrajectoryConversation.of([graph])!),
         isFalse,
       );
     });

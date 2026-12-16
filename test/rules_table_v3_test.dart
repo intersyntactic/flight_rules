@@ -372,7 +372,7 @@ void main() {
         null,
         leasedNow: const {},
         pooled: const {},
-        replyEndpoint: null,
+        postEndpoint: null,
         at: inFinance,
       );
       expect(granted?.row, row('request-anything'));
@@ -409,7 +409,7 @@ void main() {
           bot,
           leasedNow: const {},
           pooled: const {},
-          replyEndpoint: null,
+          postEndpoint: null,
           at: inFinance,
         ),
         isNull,
@@ -435,7 +435,7 @@ void main() {
           null,
           leasedNow: const {},
           pooled: const {},
-          replyEndpoint: null,
+          postEndpoint: null,
           at: inLegal,
         ),
         isNull,

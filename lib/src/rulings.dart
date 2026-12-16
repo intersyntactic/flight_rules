@@ -161,7 +161,7 @@ final class UnreadableRules extends DenialReason implements ChoiceRefusal {
 }
 
 /// The rules refused it for a reason none of the other cases names, such
-/// as a reply with nowhere granted to post to.
+/// as a post with nowhere granted to post to.
 final class RefusedByRules extends DenialReason {
   const RefusedByRules(this.why);
 
@@ -204,7 +204,7 @@ final class WaitsOn extends DenialReason {
       'once it has';
 }
 
-/// A reply refused because the trajectory's count of hops left is zero.
+/// A post refused because the trajectory's count of hops left is zero.
 /// [spentAt] is the entry where the count reached zero: the first entry
 /// recording 0 since the count was last above 0. A later entry that
 /// inherits 0 doesn't move it, so only a person's stamp, which lifts the
@@ -217,7 +217,7 @@ final class HopsSpent extends DenialReason {
   @override
   String get why =>
       'no hops left on this conversation; a person must speak before it '
-      'replies again';
+      'posts again';
 }
 
 /// The rules allowed it, but what they granted can't be bound to it or
@@ -255,21 +255,21 @@ final class KeepRuleDoesNotFit extends GrantDoesNotFit {
   String get why => 'a keep rule can not be granted to its request';
 }
 
-/// The reply, as its endpoint's writer drew it, can't be sent to that
+/// The post, as its endpoint's writer drew it, can't be sent to that
 /// endpoint, or the writer threw while drawing it.
-final class ReplyDoesNotFitEndpoint extends GrantDoesNotFit {
-  const ReplyDoesNotFitEndpoint();
+final class PostDoesNotFitEndpoint extends GrantDoesNotFit {
+  const PostDoesNotFitEndpoint();
 
   @override
-  String get why => 'the reply can not be sent to its endpoint as drawn';
+  String get why => 'the post can not be sent to its endpoint as drawn';
 }
 
-/// No driver sends a reply to the trajectory's endpoint.
-final class NoDriverForReplyEndpoint extends GrantDoesNotFit {
-  const NoDriverForReplyEndpoint();
+/// No driver sends a post to the trajectory's endpoint.
+final class NoDriverForPostEndpoint extends GrantDoesNotFit {
+  const NoDriverForPostEndpoint();
 
   @override
-  String get why => 'no driver sends a reply to this endpoint';
+  String get why => 'no driver sends a post to this endpoint';
 }
 
 /// What an action changes outside the station: what a trajectory may not
@@ -286,11 +286,11 @@ sealed class WhatAnActionChanges {
 
   /// What [reach] changes, as far as the reach alone says. A read and a
   /// model call change nothing. A start changes its program and, since a
-  /// program can change any file, [ChangesAnything]. A reply changes
-  /// nothing to block on: a reply is never sealed, so one that posted
+  /// program can change any file, [ChangesAnything]. A post changes
+  /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
   static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
-    Reads() || CallsTheModel() || RepliesToOwnConversation() => const {},
+    Reads() || CallsTheModel() || PostToTrajectoryConversation() => const {},
     Writes(:final file) => {ChangesFileAt(file.path)},
     Runs(:final program) => {
       ChangesThroughProgram(program),
@@ -572,8 +572,8 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
-  ReplyDoesNotFitEndpoint() => 'replyDoesNotFitEndpoint',
-  NoDriverForReplyEndpoint() => 'noDriverForReplyEndpoint',
+  PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
+  NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
   RefusedByRules(:final why) => {'refusedByRules': why},
   RefusedByPerson(:final why) => {'refusedByPerson': why},
 };
@@ -709,8 +709,8 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
-  (_DenialCase.replyDoesNotFitEndpoint, _) => const ReplyDoesNotFitEndpoint(),
-  (_DenialCase.noDriverForReplyEndpoint, _) => const NoDriverForReplyEndpoint(),
+  (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
+  (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
   (_DenialCase.noModelDriverForSignIn, final body) => atField(
     '$field.noModelDriverForSignIn',
     () {
@@ -820,8 +820,8 @@ enum _DenialCase implements WireCase {
   noRulesEntry(bare: true),
   redirectRuleDoesNotFit(bare: true),
   keepRuleDoesNotFit(bare: true),
-  replyDoesNotFitEndpoint(bare: true),
-  noDriverForReplyEndpoint(bare: true),
+  postDoesNotFitEndpoint(bare: true),
+  noDriverForPostEndpoint(bare: true),
   noModelDriverForSignIn(),
   noRowCovers(),
   grantWithdrawn(),

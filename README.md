@@ -78,7 +78,7 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayReplyThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
+  `MayPostThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
   and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
   act, and an any-address row names no sign-in, so it can't hand one to a
@@ -107,7 +107,7 @@ it and the version, so the logbook can say why something was allowed:
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the airlock's decision type, which
   this package can't name.
-- `fetchGrantFor`, `webRequestsGrantFor`, `replyGrantFor` and
+- `fetchGrantFor`, `webRequestsGrantFor`, `postGrantFor` and
   `couldEverFetch`, as below, each taking the trajectory's `at`.
 
 Whether a refusal is a withdrawal is the same lookup against an older
@@ -127,10 +127,10 @@ newest.fetchGrantFor(graph,
     researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.webRequestsGrantFor(teams, replyPath, researcher1,
+newest.webRequestsGrantFor(teams, postPath, researcher1,
     leasedNow: {teamsAgents: researcher1}, pooled: pooled,
-    replyEndpoint: startEntry.replyEndpoint, at: trajectoryAddress);
-    // the reply grant's row, while replyPath is under that endpoint
+    postEndpoint: startEntry.postEndpoint, at: trajectoryAddress);
+    // the post grant's row, while postPath is under that endpoint
 ```
 
 Each grant method returns the row that allowed the request and its version,
@@ -139,7 +139,7 @@ returns too the `redirects` the request may
 follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
 to the driver in the `GrantedRequest`. It is the grant's own limit carried
 whole, never one cut from the request's path: an addresses-under grant
-gives `RedirectsStayUnder` its own prefix; a reply grant, the endpoint's
+gives `RedirectsStayUnder` its own prefix; a post grant, the endpoint's
 own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
 unless `MayFollowRedirect` rows cover the trajectory, when it is one
 redirect to any of their sites. `fetchGrantFor` also answers
@@ -225,19 +225,19 @@ as a bot leased to another.
   most 1000 UTF-16 code units, so a character outside the Basic
   Multilingual Plane, such as most emoji, counts as two; no other brace, no
   control character but newline). Its refusal names the field, never the words.
-- `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
-  while each trajectory's conversation is its own, so a grant to reply names
+- `ToTrajectoryConversation`: one row covers every trajectory its `where` covers,
+  while each trajectory's conversation is its own, so a grant to post names
   the role, and the airlock passes in the endpoint from the trajectory's
   start entry. The endpoint comes from an inbound event, so the grant names
   the origins it may be on, and never none. The endpoint is
-  is_conversation_vocabulary's `ReplyEndpoint`. Under a
-  `RepliesUnderWebAddress`, as Teams takes replies, the grant lets through
+  is_conversation_vocabulary's `PostEndpoint`. Under a
+  `PostsUnderWebAddress`, as Teams takes posts, the grant lets through
   web requests under the endpoint's prefix. Under a
-  `RepliesWithPinnedBodyFields` it lets none through: the conversation is
+  `PostsWithPinnedBodyFields` it lets none through: the conversation is
   named in the request's body, which these rules never read. There,
-  `replyGrantFor` says only whether, and as whom, the trajectory may reply
-  at all, with the row that allowed it. Every reply grant names its `to`,
-  where the reply is sent, and the airlock sends there and nowhere else.
+  `postGrantFor` says only whether, and as whom, the trajectory may post
+  at all, with the row that allowed it. Every post grant names its `to`,
+  where the post is sent, and the airlock sends there and nowhere else.
   For a driver endpoint, `to` is built from the trajectory's own address.
   For a web endpoint it is the endpoint passed in, whose origin the rows
   checked.

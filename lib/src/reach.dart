@@ -1,6 +1,6 @@
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show ReplyContent;
+    show PostContent;
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart'
     show FileText;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
@@ -205,13 +205,13 @@ final class FetchesFromWeb extends Reach {
 /// Reaches the world: posts [content] to the conversation the trajectory
 /// was started from, and only there. It names no conversation and no
 /// sign-in, since the airlock grants the trajectory's own endpoint and the
-/// sign-in to reply as, so a grant to reply is never a grant to post
+/// sign-in to post as, so a grant to post is never a grant to post
 /// anywhere else. Holds the exact text and footer, so the decision is
 /// about what will be sent.
-final class RepliesToOwnConversation extends Reach {
-  const RepliesToOwnConversation(this.content);
+final class PostToTrajectoryConversation extends Reach {
+  const PostToTrajectoryConversation(this.content);
 
-  final ReplyContent content;
+  final PostContent content;
 }
 
 /// Reaches the model: [call] goes out with the texts its
