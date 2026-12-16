@@ -17,7 +17,16 @@ The design, and the reasons for it, are in
 
 Each row grants one thing, somewhere, under a name unique in the table.
 Rows only ever add, so an action is allowed exactly when some row covers
-it, and nothing decides which row wins.
+it, and nothing decides which row wins. No two fetch rows, nor two
+web-request rows, may be able to grant one request: for a trajectory both
+cover, going as the same sign-in (or both as nobody), to an address both
+reach. A table holding two such rows is refused and the refusal names
+both, even when they agree, so the order of rows never decides what a
+response keeps or where it may be redirected. An any-address row reaches
+every address under no sign-in, so it can't sit beside a row going as
+nobody for a trajectory it covers. A mission row and a trajectory row count
+as covering one trajectory, since the rules don't say which mission a
+trajectory's address is in.
 
 ```dart
 final table = RulesTable.of(
@@ -25,7 +34,9 @@ final table = RulesTable.of(
     "We've gone {rounds} rounds without a person. Should we keep going?",
   )!,
   startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
-  people: PersonAccounts.of({hart: {hartOnSlack, hartOnTeams}}),
+  people: PersonAccounts.of({
+    hart: {hartOnSlack, hartOnTeams},
+  }),
   rules: [
     MayChooseCallSettings(
       name: RuleName.parse('hart-claude-anything')!,
@@ -38,10 +49,15 @@ final table = RulesTable.of(
     MayFetch(
       name: RuleName.parse('finance-reads-ledger')!,
       where: InMission(financeChannel),
-      grant: GrantToFetch(FromAddressesUnder(ledgerApi), const GoesAsNobody()),
+      grant: GrantToFetch(
+        FromAddressesUnder(ledgerApi),
+        const GoesAsNobody(),
+        keeps: const KeepsWholeBody(),
+      ),
     ),
   ],
-); // null when two rows share a name, or a row names someone not on the list
+); // null when two rows share a name, a row names someone not on the
+// list, or two rows could grant one fetch or web request
 
 final newest = RulesVersion(rulesEntryId, table!);
 ```
@@ -171,8 +187,7 @@ as a bot leased to another.
   one site, each on https. Every such row covering a trajectory adds its
   sites, so no row is chosen over another, and with none a trajectory's
   pattern grants follow no redirect. A grant that follows redirects of its
-  own, such as a prefix grant, keeps them; which grant a fetch is under is
-  the first fetch row that covers it, as before. A fetch is never sent on
+  own, such as a prefix grant, keeps them. A fetch is never sent on
   to its own site, so a row listing only that site gives it nothing. The
   sites apply to fetches only, never to web requests.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
@@ -180,14 +195,17 @@ as a bot leased to another.
   may still follow a `MayFollowRedirect` row's sites; a web request never
   does), for one person's own
   box where they trust the agent with everything. They have no sign-in
-  column, so a request as someone still needs a row for its site, and a
-  row for that site answers before the any-address row does. A rules
+  column, so a request as someone still needs a row for its site. A rules
   version is a logbook entry, so the logbook shows whenever one is in force.
 - `keeps`: every fetch and web-request grant, and both any-address rows,
   says what of a response reaches the trajectory, as
   is_web_request_vocabulary's `ResponseBodyRule`: `{"rule": "wholeBody"}`,
   or `{"rule": "jsonFields", "fields": {…}}`, an allowlist of JSON fields at
-  any depth, each `true` or holding its own fields. A grant writes it as
+  any depth, each `true` or holding its own fields. A `jsonFields` rule
+  may add `"morePages": true`: the kept body then also says, as `true` or
+  `false` under `@morePages`, whether the site (Microsoft Graph, or any
+  OData service) wrote an `@odata.nextLink`. The link itself, a full
+  address that can carry a token, never comes back. A grant writes it as
   `"keeps"` beside `from` or `to` and `goesAs`, and an any-address row
   beside its `kind`. It is required, so no row keeps the whole body without
   saying so. `fetchGrantFor` and `webRequestsGrantFor` answer the row's
@@ -204,8 +222,9 @@ as a bot leased to another.
   every grant row carries `keeps`, and the table carries
   `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
   conversation when its hops run out, holding `{rounds}` exactly once (at
-  most 1000 characters, no other brace, no control character but
-  newline). Its refusal names the field, never the words.
+  most 1000 UTF-16 code units, so a character outside the Basic
+  Multilingual Plane, such as most emoji, counts as two; no other brace, no
+  control character but newline). Its refusal names the field, never the words.
 - `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
   while each trajectory's conversation is its own, so a grant to reply names
   the role, and the airlock passes in the endpoint from the trajectory's

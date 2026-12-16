@@ -235,8 +235,13 @@ Each kind of row is its own class, named for what it grants:
   request. A Graph `/content` read answers with a signed download on the
   drive's SharePoint site, and a team site and a OneDrive are different
   sites, so a row lists several. The row is keyed by `where` alone and
-  names no grant row: when two grant rows cover one fetch, nothing has to
-  decide whose redirect applies, and rows only add. A grant that follows
+  names no grant row, and rows only add. No two grant rows can cover one
+  fetch: a table holding two fetch rows, or two web-request rows, that
+  could grant one request (a trajectory both cover, the same `goesAs`, an
+  address both reach) is refused, even when they agree, so the order of
+  rows never decides what a response keeps or which redirect applies. An
+  any-address row reaches every address under no sign-in, so it can't sit
+  beside a row going as nobody whose `where` meets its own. A grant that follows
   redirects of its own keeps them and gains none, because the wire carries
   one redirect rule per request, and joining a signed same-prefix rule to
   an unsigned one would let an outside site pick a hop that goes out
@@ -380,7 +385,8 @@ rules:
     needs first: okay from hart
   - name: finance-reads-ledger
     where: in mission teams:19:finance@thread.v2
-    allows: fetch from addresses under https://ledger.example/api/, as nobody
+    allows: fetch from addresses under https://ledger.example/api/, as nobody,
+            keeping the whole body
 ```
 
 ## As the logbook entry holds it

@@ -167,7 +167,7 @@ void main() {
   );
   // One folder of a Graph drive, as documents_module reads it: the folder's
   // listing, and a file in it by name.
-  final folderGrant = GrantToFetch(
+  final listingGrant = GrantToFetch(
     FromPathsMatching.of(graph, [
       PathPattern.parse(
         '/v1.0/drives/b!d_1/items/01F/children',
@@ -178,10 +178,16 @@ void main() {
           )!,
         },
       )!,
-      PathPattern.parse('/v1.0/drives/b!d_1/items/01F:/{name}:/content')!,
     ])!,
     GoesAsSignIn(bot),
     keeps: listingFields,
+  );
+  final fileGrant = GrantToFetch(
+    FromPathsMatching.of(graph, [
+      PathPattern.parse('/v1.0/drives/b!d_1/items/01F:/{name}:/content')!,
+    ])!,
+    GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final toOwnReplies = GrantToMakeWebRequests(
     ToOwnReplyEndpoint.of([teams])!,
@@ -189,7 +195,7 @@ void main() {
     keeps: const KeepsWholeBody(),
   );
   final rules = version(
-    fetches: [fetchDrive, fetchDocs, folderGrant],
+    fetches: [fetchDrive, fetchDocs, listingGrant, fileGrant],
     webRequests: [toOwnReplies],
   );
 
@@ -233,11 +239,16 @@ void main() {
 
   test('the grant rows read back as they were written', () {
     final back = readBack(rules);
-    expect(fetchGrantsIn(back), [fetchDrive, fetchDocs, folderGrant]);
+    expect(fetchGrantsIn(back), [
+      fetchDrive,
+      fetchDocs,
+      listingGrant,
+      fileGrant,
+    ]);
     expect(requestGrantsIn(back), [toOwnReplies]);
     expect(
       [for (final rule in back.rules) rule.name.value],
-      ['fetch-0', 'fetch-1', 'fetch-2', 'request-0'],
+      ['fetch-0', 'fetch-1', 'fetch-2', 'fetch-3', 'request-0'],
     );
   });
 
@@ -1062,9 +1073,24 @@ void main() {
         at: null,
       );
       if (granted == null) return null;
-      expect(fetchGrantOf(rules, granted), folderGrant);
+      expect(fetchGrantOf(rules, granted), anyOf(listingGrant, fileGrant));
       return granted.redirects;
     }
+
+    test('keeps only the listing fields of a listing, and all of a file', () {
+      ResponseBodyRule? keeps(String raw) => rules
+          .fetchGrantFor(
+            graph,
+            path(raw),
+            bot,
+            leasedNow: const {},
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps;
+      expect(keeps('$folderAt/children?\$select=name,size'), listingFields);
+      expect(keeps('$folderAt:/a.docx:/content'), const KeepsWholeBody());
+    });
 
     test(
       "reads the folder's listing only with a \$select of chosen fields",

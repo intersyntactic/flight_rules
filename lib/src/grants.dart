@@ -95,6 +95,33 @@ sealed class WhereFetchesReadFrom {
   /// grant's own limit, carried whole, never one derived from the path.
   RedirectRule? redirectsFor(Origin site, WebPath path);
 
+  /// Whether some address is both here and in [other].
+  bool sharesAnAddressWith(WhereFetchesReadFrom other) => switch ((
+    this,
+    other,
+  )) {
+    (
+      FromAddressesUnder(prefix: final a),
+      FromAddressesUnder(prefix: final b),
+    ) =>
+      a.origin == b.origin && prefixesMeet(a.pathPrefix, b.pathPrefix),
+    (
+      FromAddressesUnder(:final prefix),
+      FromPathsMatching(:final origin, :final patterns),
+    ) ||
+    (
+      FromPathsMatching(:final origin, :final patterns),
+      FromAddressesUnder(:final prefix),
+    ) =>
+      prefix.origin == origin &&
+          patterns.any((pattern) => pattern.reachesUnder(prefix.pathPrefix)),
+    (
+      FromPathsMatching(origin: final o, patterns: final mine),
+      FromPathsMatching(origin: final p, patterns: final theirs),
+    ) =>
+      o == p && mine.any((pattern) => theirs.any(pattern.sharesAPathWith)),
+  };
+
   JsonObject _toJson();
 }
 
@@ -289,6 +316,24 @@ sealed class WhereWebRequestsGo {
     WebPath path,
     ReplyEndpoint? replyEndpoint,
   );
+
+  /// Whether some request could go both here and to [other]. A reply
+  /// endpoint is known only from the event that starts a trajectory, so one
+  /// on an origin a prefix is on counts as sharing an address with it.
+  bool sharesAnAddressWith(WhereWebRequestsGo other) => switch ((this, other)) {
+    (ToAddressesUnder(prefix: final a), ToAddressesUnder(prefix: final b)) =>
+      a.origin == b.origin && prefixesMeet(a.pathPrefix, b.pathPrefix),
+    (ToAddressesUnder(:final prefix), ToOwnReplyEndpoint(:final onOneOf)) ||
+    (
+      ToOwnReplyEndpoint(:final onOneOf),
+      ToAddressesUnder(:final prefix),
+    ) => onOneOf.contains(prefix.origin),
+    (
+      ToOwnReplyEndpoint(onOneOf: final mine),
+      ToOwnReplyEndpoint(onOneOf: final theirs),
+    ) =>
+      mine.any(theirs.contains),
+  };
 
   JsonObject _toJson();
 }

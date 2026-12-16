@@ -894,6 +894,54 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   });
 }
 
+/// Whether [a] and [b] could both grant one fetch, or one web request: for
+/// a trajectory both cover, going as the same [GoesAs], to an address both
+/// reach. An any-address row reaches every address under no sign-in. Rows
+/// going as different [GoesAs] never compete: a lookup tries a named
+/// sign-in before a pool's lease, whatever order the rows are in.
+bool _couldGrantOneRequest(Rule a, Rule b) =>
+    _couldCoverOneTrajectory(a.where, b.where) &&
+    switch ((a, b)) {
+      (MayFetch(grant: final x), MayFetch(grant: final y)) =>
+        x.goesAs == y.goesAs && x.from.sharesAnAddressWith(y.from),
+      (
+        MayMakeWebRequests(grant: final x),
+        MayMakeWebRequests(grant: final y),
+      ) =>
+        x.goesAs == y.goesAs && x.to.sharesAnAddressWith(y.to),
+      (MayFetch(:final grant), MayFetchFromAnyAddress()) ||
+      (
+        MayFetchFromAnyAddress(),
+        MayFetch(:final grant),
+      ) => grant.goesAs == const GoesAsNobody(),
+      (MayMakeWebRequests(:final grant), MayMakeWebRequestsToAnyAddress()) ||
+      (
+        MayMakeWebRequestsToAnyAddress(),
+        MayMakeWebRequests(:final grant),
+      ) => grant.goesAs == const GoesAsNobody(),
+      (MayFetchFromAnyAddress(), MayFetchFromAnyAddress()) ||
+      (
+        MayMakeWebRequestsToAnyAddress(),
+        MayMakeWebRequestsToAnyAddress(),
+      ) => true,
+      _ => false,
+    };
+
+/// Whether one trajectory could be covered by both [a] and [b]. Which
+/// mission a trajectory's own address is in isn't in the rules, so a
+/// mission and a trajectory address count as covering one.
+bool _couldCoverOneTrajectory(Where a, Where b) => switch ((a, b)) {
+  (Anywhere(), _) || (_, Anywhere()) => true,
+  (InMission(mission: final x), InMission(mission: final y)) => x == y,
+  (
+    AtTrajectoryAddress(address: final x),
+    AtTrajectoryAddress(address: final y),
+  ) =>
+    x == y,
+  (InMission(), AtTrajectoryAddress()) ||
+  (AtTrajectoryAddress(), InMission()) => true,
+};
+
 enum _RuleKind {
   chooseCallSettings,
   sendToMission,
@@ -918,8 +966,11 @@ enum RulesTableFormat {
 /// list, and the rows. Rows only ever add, so an action is allowed exactly
 /// when some row covers it, and nothing decides which row wins.
 ///
-/// No two rows share a name, and every person a row names is on [people].
-/// None can be built otherwise.
+/// No two rows share a name, every person a row names is on [people], and
+/// no two fetch rows, nor two web-request rows, could grant one request.
+/// None can be built otherwise, so at most one row answers a fetch or a web
+/// request, and the order of the rows never decides what it keeps or where
+/// it may be redirected.
 final class RulesTable {
   RulesTable._(
     this.startingModel,
@@ -928,8 +979,8 @@ final class RulesTable {
     this._rowsByName,
   );
 
-  /// The table, or null when two of [rules] share a name or one names a
-  /// person not on [people].
+  /// The table, or null when two of [rules] share a name, one names a
+  /// person not on [people], or two could grant one fetch or web request.
   static RulesTable? of({
     required ModelAndSignIn startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
@@ -965,6 +1016,19 @@ final class RulesTable {
           return (
             const {},
             (part: '[$i]', what: 'names someone not on the people list'),
+          );
+        }
+      }
+      for (final earlier in byName.values) {
+        if (_couldGrantOneRequest(earlier, rule)) {
+          return (
+            const {},
+            (
+              part: '[$i]',
+              what:
+                  'could grant a request row ${earlier.name.value} '
+                  'also grants',
+            ),
           );
         }
       }
@@ -1158,9 +1222,9 @@ final class RulesVersion {
   /// redirect, and [redirectRows] names those rows, so the record shows a
   /// redirect withdrawn when its row goes. A grant that follows redirects of
   /// its own keeps them, and [redirectRows] is empty. A
-  /// [MayFetchFromAnyAddress] row is looked at only after every [MayFetch]
-  /// row, so a fetch a named site's row grants carries that row's
-  /// redirects, and only for a fetch under no sign-in.
+  /// [MayFetchFromAnyAddress] row answers only a fetch under no sign-in. At
+  /// most one row answers any fetch, since a [RulesTable] holds no two that
+  /// could.
   ///
   /// [keeps] is the row's rule for what of the response comes back, which
   /// the airlock copies whole into the granted request. Whether it pairs
@@ -1318,9 +1382,9 @@ final class RulesVersion {
   /// post as a bot leased to another. When both match, the grant of the
   /// sign-in is returned, since it relies on no lease.
   ///
-  /// A [MayMakeWebRequestsToAnyAddress] row is looked at only after every
-  /// [MayMakeWebRequests] row, and only for a request under no sign-in, as
-  /// [fetchGrantFor] looks at its any-address rows. [keeps] is the row's
+  /// A [MayMakeWebRequestsToAnyAddress] row answers only a request under no
+  /// sign-in, and at most one row answers any request, as for
+  /// [fetchGrantFor]. [keeps] is the row's
   /// rule for what of the response comes back, as [fetchGrantFor] answers
   /// it.
   ({

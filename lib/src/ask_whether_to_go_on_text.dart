@@ -12,13 +12,18 @@ final class AskWhetherToGoOnText {
   /// What [fill] replaces with the rounds.
   static const placeholder = '{rounds}';
 
-  /// The longest text a rules file may hold, so every reply writer can post
-  /// a filled text whole.
+  /// The longest text a rules file may hold, in UTF-16 code units, as
+  /// [String.length] counts them: a character outside the Basic
+  /// Multilingual Plane, such as most emoji, counts as two. Counting units
+  /// only makes the limit stricter than one in characters, and a thousand
+  /// units is at most three thousand UTF-8 bytes, so every reply writer can
+  /// post a filled text whole.
   static const maxLength = 1000;
 
   /// [text] as the words to post, or null unless it holds [placeholder]
   /// exactly once and no other brace, holds something besides it, has no
-  /// control character but newline, and is at most [maxLength] long.
+  /// control character but newline, and is at most [maxLength] UTF-16 code
+  /// units long.
   static AskWhetherToGoOnText? parse(String text) {
     if (text.length > maxLength || _control.hasMatch(text)) return null;
     final parts = text.split(placeholder);

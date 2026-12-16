@@ -13,7 +13,11 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
         FollowsNoRedirect,
+        JsonFieldName,
+        JsonFieldsToKeep,
+        KeepsJsonFields,
         KeepsWholeBody,
+        KeptScalar,
         RedirectRule,
         RedirectsStayUnder,
         RedirectsTo,
@@ -315,16 +319,19 @@ void main() {
   });
 
   group('an any-address row', () {
+    final namesOnly = KeepsJsonFields(
+      JsonFieldsToKeep.of({JsonFieldName.parse('name')!: const KeptScalar()})!,
+    );
     final rules = versionOf([
       MayFetchFromAnyAddress(
         name: row('fetch-anything'),
         where: InMission(finance),
-        keeps: const KeepsWholeBody(),
+        keeps: namesOnly,
       ),
       MayMakeWebRequestsToAnyAddress(
         name: row('request-anything'),
         where: InMission(finance),
-        keeps: const KeepsWholeBody(),
+        keeps: namesOnly,
       ),
     ]);
     final inFinance = (address: finance, containingAddress: null);
@@ -344,6 +351,7 @@ void main() {
         );
         expect(granted?.row, row('fetch-anything'));
         expect(granted?.redirects, const FollowsNoRedirect());
+        expect(granted?.keeps, namesOnly);
         expect(
           rules.couldEverFetch(
             anySite,
@@ -369,6 +377,7 @@ void main() {
       );
       expect(granted?.row, row('request-anything'));
       expect(granted?.redirects, const FollowsNoRedirect());
+      expect(granted?.keeps, namesOnly);
     });
 
     test('never lets a request go as a sign-in', () {
@@ -433,34 +442,87 @@ void main() {
       );
     });
 
-    test("leaves a named site's grant to answer first, with its redirects", () {
-      final prefix = AddressPrefix.of(anySite, PathPrefix.parse('/')!);
-      final both = versionOf([
-        MayFetchFromAnyAddress(
-          name: row('fetch-anything'),
-          where: const Anywhere(),
-          keeps: const KeepsWholeBody(),
-        ),
-        MayFetch(
-          name: row('reads-news'),
-          where: const Anywhere(),
-          grant: GrantToFetch(
-            FromAddressesUnder(prefix),
-            const GoesAsNobody(),
+    group('beside a row of its own kind under no sign-in', () {
+      final prefix = AddressPrefix.of(anySite, PathPrefix.parse('/news/')!);
+      final pairs = {
+        'fetch': [
+          MayFetchFromAnyAddress(
+            name: row('fetch-anything'),
+            where: const Anywhere(),
             keeps: const KeepsWholeBody(),
           ),
-        ),
-      ]);
-      final granted = both.fetchGrantFor(
-        anySite,
-        anyPath,
-        null,
-        leasedNow: const {},
-        pooled: const {},
-        at: null,
-      );
-      expect(granted?.row, row('reads-news'));
-      expect(granted?.redirects, RedirectsStayUnder(prefix));
+          MayFetch(
+            name: row('reads-news'),
+            where: InMission(finance),
+            grant: GrantToFetch(
+              FromAddressesUnder(prefix),
+              const GoesAsNobody(),
+              keeps: namesOnly,
+            ),
+          ),
+        ],
+        'web request': [
+          MayMakeWebRequestsToAnyAddress(
+            name: row('request-anything'),
+            where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
+          ),
+          MayMakeWebRequests(
+            name: row('posts-news'),
+            where: InMission(finance),
+            grant: GrantToMakeWebRequests(
+              ToAddressesUnder(prefix),
+              const GoesAsNobody(),
+              keeps: namesOnly,
+            ),
+          ),
+        ],
+      };
+
+      for (final MapEntry(key: kind, value: both) in pairs.entries) {
+        test('is refused for a $kind, whichever row comes first', () {
+          expect(tableOf(both), isNull);
+          expect(tableOf(both.reversed), isNull);
+          final json = tableJson([for (final rule in both) rule.toJson()]);
+          expect(() => RulesTable.fromJson(json), refusedNaming('rules[1]'));
+          expect(
+            () => RulesTable.fromJson(json),
+            refusedNaming(both.first.name.value),
+          );
+        });
+      }
+
+      test('is not refused when the other row goes as someone', () {
+        expect(
+          tableOf([
+            pairs['fetch']!.first,
+            MayFetch(
+              name: row('reads-news-as-bot'),
+              where: const Anywhere(),
+              grant: GrantToFetch(
+                FromAddressesUnder(prefix),
+                GoesAsSignIn(bot),
+                keeps: namesOnly,
+              ),
+            ),
+          ]),
+          isNotNull,
+        );
+      });
+
+      test('is not refused when the rows cover no trajectory in common', () {
+        expect(
+          tableOf([
+            MayFetchFromAnyAddress(
+              name: row('fetch-anything'),
+              where: InMission(legal),
+              keeps: const KeepsWholeBody(),
+            ),
+            pairs['fetch']![1],
+          ]),
+          isNotNull,
+        );
+      });
     });
 
     test('reads back as written, and has only kind and keeps', () {
