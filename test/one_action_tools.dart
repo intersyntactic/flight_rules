@@ -1,5 +1,5 @@
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
-    show AirlockProgramName, Input, OneActionTool, ToolName;
+    show ActionName, Input, OneActionTool, ToolName;
 import 'package:is_tool_expression_vocabulary/is_tool_expression_vocabulary.dart'
     show Expression, Literal, RecordKey, RecordOf, Text;
 
@@ -14,8 +14,8 @@ OneActionTool graphFetchTool(
   name: ToolName.of(name),
   description: 'Lists the case folder.',
   input: Input.none,
-  program: AirlockProgramName.parse('fetch')!,
-  programInput: RecordOf(
+  action: ActionName.parse('fetch')!,
+  actionInput: RecordOf(
     entries: {
       RecordKey.of('origin'): _text('https://graph.microsoft.com'),
       RecordKey.of('path'): _text(path),
