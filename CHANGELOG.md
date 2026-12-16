@@ -1,3 +1,7 @@
+## 0.28.0
+
+- **Breaking:** depends on is_program_request_vocabulary ^0.5.0, where `ExecResult` is `RunResult`. This package uses neither name. The checks and the wire are unchanged.
+
 ## 0.27.0
 
 Depends on is_web_request_vocabulary ^0.11.0, is_conversation_vocabulary ^0.12.0 and is_tool_definition_vocabulary ^0.12.0. Rules-file format `v4`, for r4's fresh logbook lifetime: every grant row says what of a response it keeps, the table holds the words posted when hops run out, and a reader reads `v4` only. The `v4` rules version is written before any `v4` reader starts.
