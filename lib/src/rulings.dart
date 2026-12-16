@@ -1,0 +1,887 @@
+import 'package:checked_json/checked_json.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart'
+    show ModelSignInName;
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
+    show ProgramName;
+import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
+    show RelativePath;
+import 'package:is_shapes/is_shapes.dart'
+    show DecidedBy, EntryId, PersonName, RuleName;
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+
+import 'reach.dart';
+import 'read_strictly.dart';
+import 'wire_helpers.dart';
+
+/// What let an action through.
+sealed class AllowedBy {
+  const AllowedBy();
+
+  /// [raw] read back as [toJson] wrote it, refused under [field].
+  static AllowedBy fromJson(Object? raw, String field) =>
+      _allowedByFromJson(raw, field);
+
+  /// This as the logbook holds it.
+  Object? toJson() => _allowedByToJson(this);
+}
+
+/// What can let a program start: a row, the person, or the trajectory's
+/// makeup ([AllowedByMakeup]).
+sealed class AllowedRunBy extends AllowedBy {
+  const AllowedRunBy();
+}
+
+/// A row of the rules, or the person: what can let through any action but
+/// a model call, whose settings say what let it through.
+sealed class AllowedByRowOrPerson extends AllowedBy {
+  const AllowedByRowOrPerson();
+}
+
+/// The makeup recorded in the logbook entry [admission], the one that
+/// admitted the trajectory, which names the programs it may start.
+final class AllowedByMakeup extends AllowedRunBy {
+  const AllowedByMakeup({required this.admission});
+
+  final EntryId admission;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByMakeup && other.admission == admission;
+
+  @override
+  int get hashCode => admission.hashCode;
+}
+
+/// The row named [rule] of the rules version written as [rules].
+final class AllowedByRow extends AllowedByRowOrPerson implements AllowedRunBy {
+  const AllowedByRow(this.rule, {required this.rules});
+
+  final RuleName rule;
+  final EntryId rules;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByRow && other.rule == rule && other.rules == rules;
+
+  @override
+  int get hashCode => Object.hash(rule, rules);
+}
+
+/// The starting model of the rules version written as [rules]: granted by
+/// whoever wrote the rules, not by a row. Only a model call is allowed by
+/// it, through its [CallSettingsGranted].
+final class AllowedByStartingModel extends AllowedBy {
+  const AllowedByStartingModel({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByStartingModel && other.rules == rules;
+
+  @override
+  int get hashCode => rules.hashCode;
+}
+
+/// The person said yes.
+final class AllowedByPerson extends AllowedByRowOrPerson
+    implements AllowedRunBy {
+  const AllowedByPerson();
+
+  @override
+  bool operator ==(Object other) => other is AllowedByPerson;
+
+  @override
+  int get hashCode => (AllowedByPerson).hashCode;
+}
+
+/// Why an action was denied.
+sealed class DenialReason {
+  const DenialReason();
+
+  /// [raw] read back as [toJson] wrote it, refused under [field].
+  static DenialReason fromJson(Object? raw, String field) =>
+      _denialFromJson(raw, field);
+
+  /// This as the logbook holds it.
+  Object? toJson() => _denialToJson(this);
+
+  /// Why, in words, for the model.
+  String get why;
+
+  /// Whom it was denied by.
+  DecidedBy get by => DecidedBy.rules;
+}
+
+/// No row of the rules version written as [rules] covers the action.
+final class NoRowCovers extends DenialReason {
+  const NoRowCovers({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  String get why => 'no rule covers it';
+}
+
+/// The row [rule], which allowed an action of this kind in the decision
+/// written as [allowedBefore], no longer covers it in the rules version
+/// written as [rules].
+final class GrantWithdrawn extends DenialReason {
+  const GrantWithdrawn(
+    this.rule, {
+    required this.allowedBefore,
+    required this.rules,
+  });
+
+  final RuleName rule;
+  final EntryId allowedBefore;
+  final EntryId rules;
+
+  @override
+  String get why => 'rule ${rule.value} no longer covers it';
+}
+
+/// The trajectory has no rules version yet, so nothing is allowed.
+final class NoRulesEntry extends DenialReason implements ChoiceRefusal {
+  const NoRulesEntry();
+
+  @override
+  String get why => 'no rules for this trajectory yet';
+}
+
+/// The newest rules version, written as [entry], can't be read, so nothing
+/// is allowed until a readable one is written.
+final class UnreadableRules extends DenialReason implements ChoiceRefusal {
+  const UnreadableRules({required this.entry});
+
+  final EntryId entry;
+
+  @override
+  String get why => 'the rules can not be read';
+}
+
+/// The rules refused it for a reason none of the other cases names, such
+/// as a post with nowhere granted to post to.
+final class RefusedByRules extends DenialReason {
+  const RefusedByRules(this.why);
+
+  @override
+  final String why;
+}
+
+/// An earlier action on the trajectory that changed [target] stopped
+/// partway, in the outcome written as [previous], so it may have changed
+/// [target] already. Nothing else may change [target] on this trajectory
+/// until a person allows it.
+final class MayHaveRunBefore extends DenialReason {
+  const MayHaveRunBefore(this.target, {required this.previous});
+
+  final WhatAnActionChanges target;
+
+  /// The outcome that stopped partway.
+  final EntryId previous;
+
+  @override
+  String get why =>
+      'an earlier action on $target may have run partway, so a person must '
+      'allow this one';
+}
+
+/// An allow on the trajectory, written as [allow], would change [target]
+/// too and has no outcome yet. Ended by that allow's outcome, not by a
+/// person: the loop can propose this again once it has one.
+final class WaitsOn extends DenialReason {
+  const WaitsOn(this.target, {required this.allow});
+
+  final WhatAnActionChanges target;
+
+  /// The allow still in flight.
+  final EntryId allow;
+
+  @override
+  String get why =>
+      'an earlier action on $target has not finished; propose this again '
+      'once it has';
+}
+
+/// A post refused because the trajectory's count of hops left is zero.
+/// [spentAt] is the entry where the count reached zero: the first entry
+/// recording 0 since the count was last above 0. A later entry that
+/// inherits 0 doesn't move it, so only a person's stamp, which lifts the
+/// count, can lead to a new [spentAt].
+final class HopsSpent extends DenialReason {
+  const HopsSpent({required this.spentAt});
+
+  final EntryId spentAt;
+
+  @override
+  String get why =>
+      'no hops left on this conversation; a person must speak before it '
+      'posts again';
+}
+
+/// The rules allowed it, but what they granted can't be bound to it or
+/// sent, so nothing is. Each case's [why] is fixed text: it names nothing
+/// from the grant, since the model is told it.
+sealed class GrantDoesNotFit extends DenialReason {
+  const GrantDoesNotFit();
+}
+
+/// No model driver serves [signIn], the sign-in the granted settings go
+/// as. [signIn] is kept for the record, never told the model.
+final class NoModelDriverForSignIn extends GrantDoesNotFit {
+  const NoModelDriverForSignIn(this.signIn);
+
+  final ModelSignInName signIn;
+
+  @override
+  String get why => 'no model driver serves the sign-in it would go as';
+}
+
+/// A granted redirect rule can't be bound to its request or fetch.
+final class RedirectRuleDoesNotFit extends GrantDoesNotFit {
+  const RedirectRuleDoesNotFit();
+
+  @override
+  String get why => 'a redirect rule can not be granted to its request';
+}
+
+/// A granted keep rule can't be paired with what its request or fetch
+/// keeps of the body, such as only some fields of a body kept as bytes.
+final class KeepRuleDoesNotFit extends GrantDoesNotFit {
+  const KeepRuleDoesNotFit();
+
+  @override
+  String get why => 'a keep rule can not be granted to its request';
+}
+
+/// The post, as its endpoint's writer drew it, can't be sent to that
+/// endpoint, or the writer threw while drawing it.
+final class PostDoesNotFitEndpoint extends GrantDoesNotFit {
+  const PostDoesNotFitEndpoint();
+
+  @override
+  String get why => 'the post can not be sent to its endpoint as drawn';
+}
+
+/// No driver sends a post to the trajectory's endpoint.
+final class NoDriverForPostEndpoint extends GrantDoesNotFit {
+  const NoDriverForPostEndpoint();
+
+  @override
+  String get why => 'no driver sends a post to this endpoint';
+}
+
+/// What an action changes outside the station: what a trajectory may not
+/// change again without a person once an action on it stopped partway.
+sealed class WhatAnActionChanges {
+  const WhatAnActionChanges();
+
+  /// [raw] read back as [toJson] wrote it, refused under [field].
+  static WhatAnActionChanges fromJson(Object? raw, String field) =>
+      _whatAnActionChangesFromJson(raw, field);
+
+  /// This as the logbook holds it.
+  Object? toJson() => _whatAnActionChangesToJson(this);
+
+  /// What [reach] changes, as far as the reach alone says. A read and a
+  /// model call change nothing. A start changes its program and, since a
+  /// program can change any file, [ChangesAnything]. A post changes
+  /// nothing to block on: a post is never sealed, so one that posted
+  /// partway never stops the next.
+  static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
+    Reads() || CallsTheModel() || PostsToTrajectoryConversation() => const {},
+    Writes(:final file) => {ChangesFileAt(file.path)},
+    Runs(:final program) => {
+      ChangesThroughProgram(program),
+      const ChangesAnything(),
+    },
+    MakesWebRequests(:final requests) => {
+      for (final request in requests) ChangesAtOrigin(request.origin),
+    },
+    FetchesFromWeb(:final fetch) => {ChangesAtOrigin(fetch.origin)},
+  };
+
+  /// Whether this, a target an earlier action may have changed, blocks a
+  /// proposed action that would change [proposed]: when they're equal, when
+  /// either is [ChangesAnything], or when one is [ChangesAtAnyOrigin] and
+  /// the other changes at an origin.
+  ///
+  /// [ChangesAnything] meets every target both ways: a program's effects
+  /// aren't confined, since it can change any file or open any socket, so
+  /// a start overlaps every change, earlier or proposed.
+  bool blocks(WhatAnActionChanges proposed) => switch ((this, proposed)) {
+    (ChangesAnything(), _) || (_, ChangesAnything()) => true,
+    (ChangesAtAnyOrigin(), ChangesAtAnyOrigin() || ChangesAtOrigin()) ||
+    (ChangesAtOrigin(), ChangesAtAnyOrigin()) => true,
+    _ => this == proposed,
+  };
+}
+
+/// Anything sent to any origin, as a redirect to any public site may reach.
+final class ChangesAtAnyOrigin extends WhatAnActionChanges {
+  const ChangesAtAnyOrigin();
+
+  @override
+  bool operator ==(Object other) => other is ChangesAtAnyOrigin;
+
+  @override
+  int get hashCode => (ChangesAtAnyOrigin).hashCode;
+
+  @override
+  String toString() => 'any origin';
+}
+
+/// Anything at all, as a started program may change.
+final class ChangesAnything extends WhatAnActionChanges {
+  const ChangesAnything();
+
+  @override
+  bool operator ==(Object other) => other is ChangesAnything;
+
+  @override
+  int get hashCode => (ChangesAnything).hashCode;
+
+  @override
+  String toString() => 'anything';
+}
+
+/// Anything sent to [origin]: a GET is not assumed safe to repeat.
+final class ChangesAtOrigin extends WhatAnActionChanges {
+  const ChangesAtOrigin(this.origin);
+
+  final Origin origin;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesAtOrigin && other.origin == origin;
+
+  @override
+  int get hashCode => origin.hashCode;
+
+  @override
+  String toString() => origin.value.toString();
+}
+
+/// Whatever starting [program] changes.
+final class ChangesThroughProgram extends WhatAnActionChanges {
+  const ChangesThroughProgram(this.program);
+
+  final ProgramName program;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesThroughProgram && other.program == program;
+
+  @override
+  int get hashCode => program.hashCode;
+
+  @override
+  String toString() => program.value;
+}
+
+/// The file at [path], compared by its normal form, which [RelativePath]
+/// keeps, so two spellings of one path are one target. A link to it under
+/// another path is another target.
+final class ChangesFileAt extends WhatAnActionChanges {
+  const ChangesFileAt(this.path);
+
+  final RelativePath path;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesFileAt && other.path == path;
+
+  @override
+  int get hashCode => path.hashCode;
+
+  @override
+  String toString() => path.value;
+}
+
+/// The person refused it, or stopped the trajectory.
+final class RefusedByPerson extends DenialReason {
+  const RefusedByPerson(this.why);
+
+  @override
+  final String why;
+
+  @override
+  DecidedBy get by => DecidedBy.person;
+}
+
+/// Why the airlock refused a settings choice: [ChooserIsOnNoList],
+/// [NoRowLetsPersonChoose], or, as for any action, [NoRulesEntry] or
+/// [UnreadableRules].
+sealed class ChoiceRefusal {
+  const ChoiceRefusal();
+
+  /// [raw] read back as [toJson] wrote it, refused under [field].
+  static ChoiceRefusal fromJson(Object? raw, String field) =>
+      _choiceRefusalFromJson(raw, field);
+
+  /// This as the logbook holds it.
+  Object? toJson() => _choiceRefusalToJson(this);
+
+  /// Why, in words, for the person.
+  String get why;
+}
+
+/// The account that chose resolves to no one on the people list of the
+/// rules version written as [rules].
+final class ChooserIsOnNoList extends ChoiceRefusal {
+  const ChooserIsOnNoList({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  String get why => 'the account that chose is not on the people list';
+}
+
+/// No row of the rules version written as [rules] lets [person] choose
+/// these settings at this effort.
+final class NoRowLetsPersonChoose extends ChoiceRefusal {
+  const NoRowLetsPersonChoose(this.person, {required this.rules});
+
+  final PersonName person;
+  final EntryId rules;
+
+  @override
+  String get why => 'no rule lets ${person.value} choose these settings';
+}
+
+/// One of the two texts a [ModelRequestFromPieces] names.
+enum TextOfModelRequest { systemPrompt, request }
+
+/// A model call refused because an entry it names, [entry], is not as
+/// named. It names ids only, never what an entry holds.
+sealed class ModelRequestNotAsNamed extends DenialReason {
+  const ModelRequestNotAsNamed();
+
+  /// The request or piece entry that failed.
+  EntryId get entry;
+}
+
+/// [entry] is not in the logbook, or not on the call's trajectory.
+final class ModelRequestEntryMissing extends ModelRequestNotAsNamed {
+  const ModelRequestEntryMissing(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names is missing';
+}
+
+/// [entry] is not of the kind the model request needs there.
+final class ModelRequestEntryOfWrongKind extends ModelRequestNotAsNamed {
+  const ModelRequestEntryOfWrongKind(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names is not of its kind';
+}
+
+/// [entry] is of its kind, but its body can't be read as one.
+final class ModelRequestEntryUnreadable extends ModelRequestNotAsNamed {
+  const ModelRequestEntryUnreadable(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names can not be read';
+}
+
+/// The [text] that the request entry [entry] names doesn't join, from its
+/// pieces, to the sha256 it names.
+final class ModelRequestTextDoesNotMatchHash extends ModelRequestNotAsNamed {
+  const ModelRequestTextDoesNotMatchHash(this.entry, this.text);
+
+  @override
+  final EntryId entry;
+
+  final TextOfModelRequest text;
+
+  @override
+  String get why => 'a model request text does not match its hash';
+}
+
+/// [by] as the logbook holds it: a bare word for a case that carries
+/// nothing, a one-key object for one that carries a value.
+Object? _allowedByToJson(AllowedBy by) => switch (by) {
+  AllowedByRow(:final rule, :final rules) => {
+    'row': {'rule': rule.value, 'rules': rules.hex},
+  },
+  AllowedByStartingModel(:final rules) => {
+    'startingModel': {'rules': rules.hex},
+  },
+  AllowedByMakeup(:final admission) => {
+    'makeup': {'admission': admission.hex},
+  },
+  AllowedByPerson() => 'person',
+};
+
+/// [reason] as the logbook holds it, as [_allowedByToJson] writes a case.
+Object? _denialToJson(DenialReason reason) => switch (reason) {
+  NoRowCovers(:final rules) => {
+    'noRowCovers': {'rules': rules.hex},
+  },
+  GrantWithdrawn(:final rule, :final allowedBefore, :final rules) => {
+    'grantWithdrawn': {
+      'rule': rule.value,
+      'allowedBefore': allowedBefore.hex,
+      'rules': rules.hex,
+    },
+  },
+  NoRulesEntry() => 'noRulesEntry',
+  UnreadableRules(:final entry) => {
+    'unreadableRules': {'entry': entry.hex},
+  },
+  MayHaveRunBefore(:final target, :final previous) => {
+    'mayHaveRunBefore': {
+      'target': _whatAnActionChangesToJson(target),
+      'previous': previous.hex,
+    },
+  },
+  WaitsOn(:final target, :final allow) => {
+    'waitsOn': {
+      'target': _whatAnActionChangesToJson(target),
+      'allow': allow.hex,
+    },
+  },
+  HopsSpent(:final spentAt) => {
+    'hopsSpent': {'spentAt': spentAt.hex},
+  },
+  ModelRequestEntryMissing(:final entry) => {
+    'modelRequestEntryMissing': {'entry': entry.hex},
+  },
+  ModelRequestEntryOfWrongKind(:final entry) => {
+    'modelRequestEntryOfWrongKind': {'entry': entry.hex},
+  },
+  ModelRequestEntryUnreadable(:final entry) => {
+    'modelRequestEntryUnreadable': {'entry': entry.hex},
+  },
+  ModelRequestTextDoesNotMatchHash(:final entry, :final text) => {
+    'modelRequestTextDoesNotMatchHash': {'entry': entry.hex, 'text': text.name},
+  },
+  NoModelDriverForSignIn(:final signIn) => {
+    'noModelDriverForSignIn': {'signIn': signIn.name},
+  },
+  RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
+  KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
+  PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
+  NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
+  RefusedByRules(:final why) => {'refusedByRules': why},
+  RefusedByPerson(:final why) => {'refusedByPerson': why},
+};
+
+/// [target] as a bare word for a case that carries nothing, or a one-key
+/// object naming its case.
+Object? _whatAnActionChangesToJson(WhatAnActionChanges target) =>
+    switch (target) {
+      ChangesAtOrigin(:final origin) => {'origin': encodeOrigin(origin)},
+      ChangesThroughProgram(:final program) => {'program': program.value},
+      ChangesFileAt(:final path) => {'file': path.toJson()},
+      ChangesAtAnyOrigin() => 'anyOrigin',
+      ChangesAnything() => 'anything',
+    };
+
+/// [reason] as the logbook holds it: a bare word, or one key naming its
+/// case.
+Object? _choiceRefusalToJson(ChoiceRefusal reason) => switch (reason) {
+  ChooserIsOnNoList(:final rules) => {
+    'chooserIsOnNoList': {'rules': rules.hex},
+  },
+  NoRowLetsPersonChoose(:final person, :final rules) => {
+    'noRowLetsPersonChoose': {'person': person.value, 'rules': rules.hex},
+  },
+  NoRulesEntry() => 'noRulesEntry',
+  UnreadableRules(:final entry) => {
+    'unreadableRules': {'entry': entry.hex},
+  },
+};
+
+/// [raw] read back as [_choiceRefusalToJson] wrote it.
+ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
+    switch (soleCase(raw, field, _ChoiceRefusalCase.values)) {
+      (_ChoiceRefusalCase.noRulesEntry, _) => const NoRulesEntry(),
+      (_ChoiceRefusalCase.chooserIsOnNoList, final body) => atField(
+        '$field.chooserIsOnNoList',
+        () {
+          final at = '$field.chooserIsOnNoList';
+          final json = objectAt(at, body);
+          exactlyKeys(at, json, const {'rules'});
+          return ChooserIsOnNoList(rules: _entryId(json, 'rules', at));
+        },
+      ),
+      (_ChoiceRefusalCase.noRowLetsPersonChoose, final body) => atField(
+        '$field.noRowLetsPersonChoose',
+        () {
+          final at = '$field.noRowLetsPersonChoose';
+          final json = objectAt(at, body);
+          exactlyKeys(at, json, const {'person', 'rules'});
+          return NoRowLetsPersonChoose(
+            PersonName.parse(json.string('person')) ??
+                (throw refused('$at.person', 'not a person')),
+            rules: _entryId(json, 'rules', at),
+          );
+        },
+      ),
+      (_ChoiceRefusalCase.unreadableRules, final body) => atField(
+        '$field.unreadableRules',
+        () {
+          final at = '$field.unreadableRules';
+          final json = objectAt(at, body);
+          exactlyKeys(at, json, const {'entry'});
+          return UnreadableRules(entry: _entryId(json, 'entry', at));
+        },
+      ),
+    };
+
+/// The cases [_choiceRefusalFromJson] reads.
+enum _ChoiceRefusalCase implements WireCase {
+  noRulesEntry(bare: true),
+  chooserIsOnNoList(),
+  noRowLetsPersonChoose(),
+  unreadableRules();
+
+  const _ChoiceRefusalCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
+
+/// [call] as the logbook holds it: one key naming its case.
+
+/// The cases [_allowedByFromJson] reads.
+enum _AllowedByCase implements WireCase {
+  person(bare: true),
+  row(),
+  startingModel(),
+  makeup();
+
+  const _AllowedByCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
+
+/// [raw] read back as `_allowedByToJson` wrote it.
+AllowedBy _allowedByFromJson(Object? raw, String field) =>
+    switch (soleCase(raw, field, _AllowedByCase.values)) {
+      (_AllowedByCase.person, _) => const AllowedByPerson(),
+      (_AllowedByCase.row, final body) => atField('$field.row', () {
+        final json = objectAt('$field.row', body);
+        exactlyKeys('$field.row', json, const {'rule', 'rules'});
+        return AllowedByRow(
+          _ruleName(json, 'rule', '$field.row'),
+          rules: _entryId(json, 'rules', '$field.row'),
+        );
+      }),
+      (_AllowedByCase.startingModel, final body) => atField(
+        '$field.startingModel',
+        () {
+          final json = objectAt('$field.startingModel', body);
+          exactlyKeys('$field.startingModel', json, const {'rules'});
+          return AllowedByStartingModel(
+            rules: _entryId(json, 'rules', '$field.startingModel'),
+          );
+        },
+      ),
+      (_AllowedByCase.makeup, final body) => atField('$field.makeup', () {
+        final json = objectAt('$field.makeup', body);
+        exactlyKeys('$field.makeup', json, const {'admission'});
+        return AllowedByMakeup(
+          admission: _entryId(json, 'admission', '$field.makeup'),
+        );
+      }),
+    };
+
+/// [raw] read back as `_denialToJson` wrote it.
+DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
+  raw,
+  field,
+  _DenialCase.values,
+)) {
+  (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
+  (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
+  (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
+  (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
+  (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
+  (_DenialCase.noModelDriverForSignIn, final body) => atField(
+    '$field.noModelDriverForSignIn',
+    () {
+      final at = '$field.noModelDriverForSignIn';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'signIn'});
+      return NoModelDriverForSignIn(
+        ModelSignInName.parse(json.string('signIn')) ??
+            (throw refused('$at.signIn', 'not a model sign-in')),
+      );
+    },
+  ),
+  (_DenialCase.noRowCovers, final body) => atField('$field.noRowCovers', () {
+    final json = objectAt('$field.noRowCovers', body);
+    exactlyKeys('$field.noRowCovers', json, const {'rules'});
+    return NoRowCovers(rules: _entryId(json, 'rules', '$field.noRowCovers'));
+  }),
+  (_DenialCase.grantWithdrawn, final body) => atField(
+    '$field.grantWithdrawn',
+    () {
+      final at = '$field.grantWithdrawn';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'rule', 'allowedBefore', 'rules'});
+      return GrantWithdrawn(
+        _ruleName(json, 'rule', at),
+        allowedBefore: _entryId(json, 'allowedBefore', at),
+        rules: _entryId(json, 'rules', at),
+      );
+    },
+  ),
+  (_DenialCase.unreadableRules, final body) => atField(
+    '$field.unreadableRules',
+    () {
+      final json = objectAt('$field.unreadableRules', body);
+      exactlyKeys('$field.unreadableRules', json, const {'entry'});
+      return UnreadableRules(
+        entry: _entryId(json, 'entry', '$field.unreadableRules'),
+      );
+    },
+  ),
+  (_DenialCase.mayHaveRunBefore, final body) => atField(
+    '$field.mayHaveRunBefore',
+    () {
+      final at = '$field.mayHaveRunBefore';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'target', 'previous'});
+      return MayHaveRunBefore(
+        _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
+        previous: _entryId(json, 'previous', at),
+      );
+    },
+  ),
+  (_DenialCase.waitsOn, final body) => atField('$field.waitsOn', () {
+    final at = '$field.waitsOn';
+    final json = objectAt(at, body);
+    exactlyKeys(at, json, const {'target', 'allow'});
+    return WaitsOn(
+      _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
+      allow: _entryId(json, 'allow', at),
+    );
+  }),
+  (_DenialCase.hopsSpent, final body) => atField('$field.hopsSpent', () {
+    final json = objectAt('$field.hopsSpent', body);
+    exactlyKeys('$field.hopsSpent', json, const {'spentAt'});
+    return HopsSpent(spentAt: _entryId(json, 'spentAt', '$field.hopsSpent'));
+  }),
+  (_DenialCase.modelRequestEntryMissing, final body) =>
+    ModelRequestEntryMissing(
+      _modelRequestEntry(body, '$field.modelRequestEntryMissing'),
+    ),
+  (_DenialCase.modelRequestEntryOfWrongKind, final body) =>
+    ModelRequestEntryOfWrongKind(
+      _modelRequestEntry(body, '$field.modelRequestEntryOfWrongKind'),
+    ),
+  (_DenialCase.modelRequestEntryUnreadable, final body) =>
+    ModelRequestEntryUnreadable(
+      _modelRequestEntry(body, '$field.modelRequestEntryUnreadable'),
+    ),
+  (_DenialCase.modelRequestTextDoesNotMatchHash, final body) => atField(
+    '$field.modelRequestTextDoesNotMatchHash',
+    () {
+      final at = '$field.modelRequestTextDoesNotMatchHash';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'entry', 'text'});
+      return ModelRequestTextDoesNotMatchHash(
+        _entryId(json, 'entry', at),
+        TextOfModelRequest.values.asNameMap()[json.string('text')] ??
+            (throw refused('$at.text', 'not a text of a model request')),
+      );
+    },
+  ),
+  (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
+  (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
+  (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
+    throw refused(field, 'its words are not a string'),
+};
+
+/// The `entry` of a model request refusal's [body], at [at].
+EntryId _modelRequestEntry(Object? body, String at) => atField(at, () {
+  final json = objectAt(at, body);
+  exactlyKeys(at, json, const {'entry'});
+  return _entryId(json, 'entry', at);
+});
+
+/// The cases [_denialFromJson] reads.
+enum _DenialCase implements WireCase {
+  noRulesEntry(bare: true),
+  redirectRuleDoesNotFit(bare: true),
+  keepRuleDoesNotFit(bare: true),
+  postDoesNotFitEndpoint(bare: true),
+  noDriverForPostEndpoint(bare: true),
+  noModelDriverForSignIn(),
+  noRowCovers(),
+  grantWithdrawn(),
+  unreadableRules(),
+  mayHaveRunBefore(),
+  waitsOn(),
+  hopsSpent(),
+  modelRequestEntryMissing(),
+  modelRequestEntryOfWrongKind(),
+  modelRequestEntryUnreadable(),
+  modelRequestTextDoesNotMatchHash(),
+  refusedByRules(),
+  refusedByPerson();
+
+  const _DenialCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
+
+/// [raw] read back as `_whatAnActionChangesToJson` wrote it.
+WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
+    switch (soleCase(raw, field, _WhatAnActionChangesCase.values)) {
+      (_WhatAnActionChangesCase.anyOrigin, _) => const ChangesAtAnyOrigin(),
+      (_WhatAnActionChangesCase.anything, _) => const ChangesAnything(),
+      (_WhatAnActionChangesCase.origin, final value) => ChangesAtOrigin(
+        decodeOriginAt(value, '$field.origin'),
+      ),
+      (_WhatAnActionChangesCase.program, final String value) =>
+        ChangesThroughProgram(
+          ProgramName.parse(value) ??
+              (throw refused('$field.program', 'not a program')),
+        ),
+      (_WhatAnActionChangesCase.program, _) => throw refused(
+        '$field.program',
+        'not a string',
+      ),
+      (_WhatAnActionChangesCase.file, final value) => ChangesFileAt(
+        namingField(RelativePath.fromJson)(value, '$field.file'),
+      ),
+    };
+
+/// The cases [_whatAnActionChangesFromJson] reads.
+enum _WhatAnActionChangesCase implements WireCase {
+  anyOrigin(bare: true),
+  anything(bare: true),
+  origin(),
+  program(),
+  file();
+
+  const _WhatAnActionChangesCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
+
+EntryId _entryId(JsonObject json, String key, String field) =>
+    EntryId.parse(json.string(key)) ??
+    (throw refused('$field.$key', 'not an entry id'));
+
+RuleName _ruleName(JsonObject json, String key, String field) =>
+    RuleName.parse(json.string(key)) ??
+    (throw refused('$field.$key', 'not a rule name'));

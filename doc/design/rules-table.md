@@ -162,9 +162,9 @@ match over the rows, not a logbook read.
   `startingModel` can change between versions too.
 - **A call whose choice is withdrawn falls back and tells the person**
   (Nick, 28 Nov). It goes as the newest `startingModel`, recorded as
-  `FromStartingModel`. The airlock can't reply, so its decision records
-  that the choice was withdrawn. The program that posts the trajectory's
-  replies reads that and tells the person; whether that's the loop or the
+  `FromStartingModel`. The airlock can't post, so its decision records
+  that the choice was withdrawn. The program that writes the trajectory's
+  posts reads that and tells the person; whether that's the loop or the
   docking station is still to settle with them. The alternative, refusing
   the call until someone chooses again, was turned down: a trajectory that
   stalls until someone happens to look is worse than one that keeps going
@@ -215,15 +215,15 @@ Each kind of row is its own class, named for what it grants:
   `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
   is_tool_definition_vocabulary.
-- `MayReplyThroughDriver(goesAs)`: the trajectory may reply as the sign-in
+- `MayPostThroughDriver(goesAs)`: the trajectory may post as the sign-in
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's
-  `RepliesThroughDriverToAddress`). It covers only a reply whose endpoint's
-  address is the trajectory's own. `replyGrantFor` is the only place that
+  `PostsThroughDriverToAddress`). It covers only a post whose endpoint's
+  address is the trajectory's own. `postGrantFor` is the only place that
   check lives, and its answer names the destination, built from the
-  trajectory's address, so the airlock sends only where it was told. A reply is always sent as
+  trajectory's address, so the airlock sends only where it was told. A post is always sent as
   someone, so `goesAs` is a sign-in, never nobody. When two driver rows
-  cover a reply, the first in the table decides which account sends. A row
+  cover a post, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;
   that waits for a second driver.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
@@ -341,7 +341,7 @@ relative to it, so the rules reader prefixes `people.`.
      refused choice changes no call: calls keep going as the newest allowed
      choice, or `startingModel`.
 
-   The agent loop tells the person each choice's outcome as a reply:
+   The agent loop tells the person each choice's outcome as a post:
    allowed, refused, or later withdrawn (Nick, 1 Dec).
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
@@ -474,8 +474,8 @@ second function to match it.
   `webRequestsGrantFor` return the row's `RuleName` and the rules version
   rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
-- **`ToOwnReplyEndpoint` stays relative to the trajectory.** It names wherever
-  replies to the event that started the trajectory go, so one row covers
+- **`ToTrajectoryConversation` stays relative to the trajectory.** It names wherever the
+  trajectory posts into its own conversation, so one row covers
   every trajectory its `where` covers, each reaching its own endpoint.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and

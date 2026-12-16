@@ -4,10 +4,10 @@ import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
-        ReplyEndpoint,
-        RepliesThroughDriverToAddress,
-        RepliesUnderWebAddress,
-        RepliesWithPinnedBodyFields;
+        PostEndpoint,
+        PostsThroughDriverToAddress,
+        PostsUnderWebAddress,
+        PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
         FollowsNoRedirect,
@@ -286,8 +286,8 @@ final class GrantToMakeWebRequests {
 }
 
 /// Where web requests may go: [ToAddressesUnder] a prefix the rules name,
-/// or [ToOwnReplyEndpoint], wherever replies to the event that started the
-/// trajectory go.
+/// or [ToTrajectoryConversation], wherever the trajectory posts into its own
+/// conversation.
 sealed class WhereWebRequestsGo {
   const WhereWebRequestsGo();
 
@@ -298,9 +298,9 @@ sealed class WhereWebRequestsGo {
         return ToAddressesUnder(
           _addressPrefixFromJson(json.object('prefix'), '$field.prefix'),
         );
-      case _WhereKind.ownReplyEndpoint:
+      case _WhereKind.trajectoryConversation:
         exactly(field, json, const {'kind', 'onOneOf'});
-        return ToOwnReplyEndpoint.of([
+        return ToTrajectoryConversation.of([
               for (final origin in json.value('onOneOf').asList())
                 decodeOrigin(origin),
             ]) ??
@@ -314,23 +314,26 @@ sealed class WhereWebRequestsGo {
   RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
-    ReplyEndpoint? replyEndpoint,
+    PostEndpoint? postEndpoint,
   );
 
-  /// Whether some request could go both here and to [other]. A reply
+  /// Whether some request could go both here and to [other]. A post
   /// endpoint is known only from the event that starts a trajectory, so one
   /// on an origin a prefix is on counts as sharing an address with it.
   bool sharesAnAddressWith(WhereWebRequestsGo other) => switch ((this, other)) {
     (ToAddressesUnder(prefix: final a), ToAddressesUnder(prefix: final b)) =>
       a.origin == b.origin && prefixesMeet(a.pathPrefix, b.pathPrefix),
-    (ToAddressesUnder(:final prefix), ToOwnReplyEndpoint(:final onOneOf)) ||
     (
-      ToOwnReplyEndpoint(:final onOneOf),
+      ToAddressesUnder(:final prefix),
+      ToTrajectoryConversation(:final onOneOf),
+    ) ||
+    (
+      ToTrajectoryConversation(:final onOneOf),
       ToAddressesUnder(:final prefix),
     ) => onOneOf.contains(prefix.origin),
     (
-      ToOwnReplyEndpoint(onOneOf: final mine),
-      ToOwnReplyEndpoint(onOneOf: final theirs),
+      ToTrajectoryConversation(onOneOf: final mine),
+      ToTrajectoryConversation(onOneOf: final theirs),
     ) =>
       mine.any(theirs.contains),
   };
@@ -349,7 +352,7 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
   RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
-    ReplyEndpoint? replyEndpoint,
+    PostEndpoint? postEndpoint,
   ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
 
   @override
@@ -366,19 +369,19 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
   });
 }
 
-/// Requests go under the reply endpoint of the event that started the
+/// Requests go under the post endpoint of the event that started the
 /// trajectory, when that endpoint is on one of [onOneOf]. One row covers
 /// every trajectory its `where` covers, while each trajectory's conversation is its
 /// own, so a grant can't name the conversation. The
 /// endpoint comes from the inbound event, so the rules name the origins it
 /// may be on, never leaving them open.
-final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
-  const ToOwnReplyEndpoint._(this.onOneOf);
+final class ToTrajectoryConversation extends WhereWebRequestsGo {
+  const ToTrajectoryConversation._(this.onOneOf);
 
   /// The grant's destination, or null when [onOneOf] names no origin.
-  static ToOwnReplyEndpoint? of(Iterable<Origin> onOneOf) {
+  static ToTrajectoryConversation? of(Iterable<Origin> onOneOf) {
     final origins = Set<Origin>.unmodifiable(onOneOf);
-    return origins.isEmpty ? null : ToOwnReplyEndpoint._(origins);
+    return origins.isEmpty ? null : ToTrajectoryConversation._(origins);
   }
 
   final Set<Origin> onOneOf;
@@ -388,24 +391,24 @@ final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
   RedirectRule? redirectsFor(
     Origin site,
     WebPath path,
-    ReplyEndpoint? replyEndpoint,
-  ) => switch (replyEndpoint) {
-    RepliesUnderWebAddress(:final prefix)
-        when onOneOf.contains(replyEndpoint.origin) &&
-            replyEndpoint.admitsAddress(site, path) =>
+    PostEndpoint? postEndpoint,
+  ) => switch (postEndpoint) {
+    PostsUnderWebAddress(:final prefix)
+        when onOneOf.contains(postEndpoint.origin) &&
+            postEndpoint.admitsAddress(site, path) =>
       RedirectsStayUnder(prefix),
     // These endpoints name the conversation in the request's body, which
     // these rules never read, so no raw request to one is confined to it.
     // A driver endpoint takes no web request at all: its driver sends.
-    RepliesUnderWebAddress() ||
-    RepliesWithPinnedBodyFields() ||
-    RepliesThroughDriverToAddress() ||
+    PostsUnderWebAddress() ||
+    PostsWithPinnedBodyFields() ||
+    PostsThroughDriverToAddress() ||
     null => null,
   };
 
   @override
   bool operator ==(Object other) =>
-      other is ToOwnReplyEndpoint &&
+      other is ToTrajectoryConversation &&
       other.onOneOf.length == onOneOf.length &&
       other.onOneOf.containsAll(onOneOf);
 
@@ -414,13 +417,13 @@ final class ToOwnReplyEndpoint extends WhereWebRequestsGo {
 
   @override
   JsonObject _toJson() => JsonObject.of({
-    'kind': _WhereKind.ownReplyEndpoint.name,
+    'kind': _WhereKind.trajectoryConversation.name,
     'onOneOf': [for (final origin in onOneOf) encodeOrigin(origin)],
   });
 }
 
 /// The tag a [WhereWebRequestsGo] carries on the wire.
-enum _WhereKind { addressesUnder, ownReplyEndpoint }
+enum _WhereKind { addressesUnder, trajectoryConversation }
 
 /// [json] as an [AddressPrefix], read strictly: is_effects' reader skips a
 /// key it does not know.

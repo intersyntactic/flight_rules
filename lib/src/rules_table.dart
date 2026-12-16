@@ -2,11 +2,11 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
-        ReplyEndpoint,
-        RepliesUnderWebAddress,
-        RepliesThroughDriverToAddress,
-        RepliesWithPinnedBodyFields,
-        WebReplyEndpoint,
+        PostEndpoint,
+        PostsUnderWebAddress,
+        PostsThroughDriverToAddress,
+        PostsWithPinnedBodyFields,
+        WebPostEndpoint,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
@@ -35,11 +35,11 @@ typedef TrajectoryAddress = ({
   AddressInExternalSystem? containingAddress,
 });
 
-/// A reply the rules allow: [to] is where it is sent, [signIn] whom it is
+/// A post the rules allow: [to] is where it is sent, [signIn] whom it is
 /// sent as, and [row] and [version] what allowed it. What [to] is confined
-/// to is as [RulesVersion.replyGrantFor] says for each kind of endpoint.
-typedef ReplyGrant = ({
-  ReplyEndpoint to,
+/// to is as [RulesVersion.postGrantFor] says for each kind of endpoint.
+typedef PostGrant = ({
+  PostEndpoint to,
   SignIn signIn,
   RuleName row,
   EntryId version,
@@ -529,7 +529,7 @@ sealed class Rule {
       },
       _RuleKind.fetch ||
       _RuleKind.makeWebRequests ||
-      _RuleKind.replyThroughDriver ||
+      _RuleKind.postThroughDriver ||
       _RuleKind.followRedirect ||
       _RuleKind.fetchFromAnyAddress ||
       _RuleKind.makeWebRequestsToAnyAddress => const {
@@ -586,9 +586,9 @@ sealed class Rule {
           where: where,
           grant: grant(GrantToMakeWebRequests.fromJson),
         );
-      case _RuleKind.replyThroughDriver:
+      case _RuleKind.postThroughDriver:
         exactly(at, allows, const {'kind', 'goesAs'});
-        return MayReplyThroughDriver(
+        return MayPostThroughDriver(
           name: name,
           where: where,
           goesAs: decodeSignIn(allows.raw('goesAs'), '$at.goesAs'),
@@ -768,30 +768,28 @@ final class MayMakeWebRequests extends Rule {
   });
 }
 
-/// A trajectory may reply as [goesAs] through a driver that sends to an
+/// A trajectory may post as [goesAs] through a driver that sends to an
 /// address in its external system, such as a WhatsApp linked device. It
-/// covers only a reply to the trajectory's own conversation: the
+/// covers only a post to the trajectory's own conversation: the
 /// endpoint's address must be the one the trajectory is at.
-final class MayReplyThroughDriver extends Rule {
-  const MayReplyThroughDriver({
+final class MayPostThroughDriver extends Rule {
+  const MayPostThroughDriver({
     required RuleName name,
     required Where where,
     required this.goesAs,
   }) : super(name, where);
 
-  _RuleKind get _kind => _RuleKind.replyThroughDriver;
+  _RuleKind get _kind => _RuleKind.postThroughDriver;
 
-  /// The account the reply is sent as. A reply is always sent as someone,
+  /// The account the post is sent as. A post is always sent as someone,
   /// so the row names a sign-in, never nobody.
   final SignIn goesAs;
 
-  /// Whether the row lets a trajectory at [at] reply to [endpoint]. A
-  /// trajectory with no conversation has no address to reply to, so [at] is
+  /// Whether the row lets a trajectory at [at] post to [endpoint]. A
+  /// trajectory with no conversation has no address to post to, so [at] is
   /// never null here.
-  bool coversReply(
-    RepliesThroughDriverToAddress endpoint,
-    TrajectoryAddress at,
-  ) => endpoint.address == at.address && where.covers(at);
+  bool coversPost(PostsThroughDriverToAddress endpoint, TrajectoryAddress at) =>
+      endpoint.address == at.address && where.covers(at);
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -947,7 +945,7 @@ enum _RuleKind {
   sendToMission,
   fetch,
   makeWebRequests,
-  replyThroughDriver,
+  postThroughDriver,
   followRedirect,
   fetchFromAnyAddress,
   makeWebRequestsToAnyAddress,
@@ -1189,7 +1187,7 @@ final class RulesVersion {
       MaySendToMission() ||
       MayFetch() ||
       MayMakeWebRequests() ||
-      MayReplyThroughDriver() ||
+      MayPostThroughDriver() ||
       MayFollowRedirect() ||
       MayFetchFromAnyAddress() ||
       MayMakeWebRequestsToAnyAddress() ||
@@ -1350,7 +1348,7 @@ final class RulesVersion {
       MayChooseCallSettings() ||
       MaySendToMission() ||
       MayMakeWebRequests() ||
-      MayReplyThroughDriver() ||
+      MayPostThroughDriver() ||
       MayFollowRedirect() ||
       MayMakeWebRequestsToAnyAddress() => false,
     },
@@ -1366,12 +1364,12 @@ final class RulesVersion {
   /// the pool it came from; [pooled] is every sign-in ever added to any
   /// pool, whoever holds it, since a bot taken out of a pool must not
   /// become grantable by name while a lease on it may still run.
-  /// [replyEndpoint] is where replies to the event that started this
-  /// trajectory go, or null when no event did. A [ToOwnReplyEndpoint] grant
-  /// lets a request through only under a [RepliesUnderWebAddress] prefix;
-  /// for a [RepliesWithPinnedBodyFields] it lets none through, since the
+  /// [postEndpoint] is where the trajectory's posts go, taken from the
+  /// event that started it, or null when no event did. A [ToTrajectoryConversation] grant
+  /// lets a request through only under a [PostsUnderWebAddress] prefix;
+  /// for a [PostsWithPinnedBodyFields] it lets none through, since the
   /// conversation is named in the body, which these rules never read, so
-  /// such a reply leaves only as one the airlock builds from the endpoint.
+  /// such a post leaves only as one the airlock builds from the endpoint.
   ///
   /// A request under no sign-in matches only a [GoesAsNobody] grant, so a
   /// grant to reach a site anonymously never lets the trajectory make
@@ -1399,7 +1397,7 @@ final class RulesVersion {
     SignIn? signIn, {
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
-    required ReplyEndpoint? replyEndpoint,
+    required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
   }) {
     for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
@@ -1407,7 +1405,7 @@ final class RulesVersion {
         if (rule case MayMakeWebRequests(:final grant)
             when rule.where.covers(at)) {
           if (grant.goesAs != goesAs) continue;
-          if (grant.to.redirectsFor(site, path, replyEndpoint)
+          if (grant.to.redirectsFor(site, path, postEndpoint)
               case final redirects?) {
             return (
               row: rule.name,
@@ -1434,58 +1432,58 @@ final class RulesVersion {
     return null;
   }
 
-  /// Where and as whom a reply to [replyEndpoint] may go, for a trajectory
+  /// Where and as whom a post to [postEndpoint] may go, for a trajectory
   /// at [at]; null when it may not. The caller sends to the answer's `to`,
   /// never to an endpoint of its own. What `to` is confined to depends on
   /// the endpoint's kind, as below.
   ///
-  /// For a web endpoint: the sign-in a [ToOwnReplyEndpoint] row covering it
-  /// on [replyEndpoint]'s origin goes as, by name before by lease, as
+  /// For a web endpoint: the sign-in a [ToTrajectoryConversation] row covering it
+  /// on [postEndpoint]'s origin goes as, by name before by lease, as
   /// [webRequestsGrantFor] prefers, so every request the loop builds under
-  /// a [RepliesUnderWebAddress] goes as it is granted. For a
-  /// [RepliesWithPinnedBodyFields], whether and as whom the trajectory may
-  /// reply in its conversation at all, since this is the only lookup that
-  /// allows it. A reply grant under no sign-in is never chosen, since a
-  /// reply is posted as someone. `to` is [replyEndpoint] itself: the rows
+  /// a [PostsUnderWebAddress] goes as it is granted. For a
+  /// [PostsWithPinnedBodyFields], whether and as whom the trajectory may
+  /// post in its conversation at all, since this is the only lookup that
+  /// allows it. A post grant under no sign-in is never chosen, since a
+  /// post is sent as someone. `to` is [postEndpoint] itself: the rows
   /// check only its origin, since one row covers every conversation its
   /// `where` covers and so can't name one. Which conversation it is in rests
   /// on the caller passing the endpoint of the event that started the
   /// trajectory.
   ///
-  /// For a [RepliesThroughDriverToAddress]: the sign-in of the first
-  /// [MayReplyThroughDriver] row covering it, only when the endpoint's
+  /// For a [PostsThroughDriverToAddress]: the sign-in of the first
+  /// [MayPostThroughDriver] row covering it, only when the endpoint's
   /// address is the trajectory's own, and `to` is built from [at]'s own
-  /// address, not taken from the endpoint. Web reply rows never cover a
+  /// address, not taken from the endpoint. Web post rows never cover a
   /// driver endpoint, and driver rows never cover a web one.
   ///
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] and [pooled] are as
   /// [webRequestsGrantFor] takes them.
-  ReplyGrant? replyGrantFor({
-    required ReplyEndpoint replyEndpoint,
+  PostGrant? postGrantFor({
+    required PostEndpoint postEndpoint,
     required Map<BotPool, SignIn> leasedNow,
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
-  }) => switch (replyEndpoint) {
-    final WebReplyEndpoint web => _webReplyGrant(web, leasedNow, pooled, at),
-    final RepliesThroughDriverToAddress driver => _driverReplyGrant(
+  }) => switch (postEndpoint) {
+    final WebPostEndpoint web => _webPostGrant(web, leasedNow, pooled, at),
+    final PostsThroughDriverToAddress driver => _driverPostGrant(
       driver,
       pooled,
       at,
     ),
   };
 
-  ReplyGrant? _driverReplyGrant(
-    RepliesThroughDriverToAddress endpoint,
+  PostGrant? _driverPostGrant(
+    PostsThroughDriverToAddress endpoint,
     Set<SignIn> pooled,
     TrajectoryAddress? at,
   ) {
     if (at == null) return null;
     for (final rule in rules.rules) {
-      if (rule case MayReplyThroughDriver(:final goesAs)
-          when rule.coversReply(endpoint, at) && !pooled.contains(goesAs)) {
+      if (rule case MayPostThroughDriver(:final goesAs)
+          when rule.coversPost(endpoint, at) && !pooled.contains(goesAs)) {
         return (
-          to: RepliesThroughDriverToAddress(at.address),
+          to: PostsThroughDriverToAddress(at.address),
           signIn: goesAs,
           row: rule.name,
           version: entry,
@@ -1495,28 +1493,28 @@ final class RulesVersion {
     return null;
   }
 
-  ReplyGrant? _webReplyGrant(
-    WebReplyEndpoint endpoint,
+  PostGrant? _webPostGrant(
+    WebPostEndpoint endpoint,
     Map<BotPool, SignIn> leasedNow,
     Set<SignIn> pooled,
     TrajectoryAddress? at,
   ) {
     final origin = endpoint.origin;
-    final replyRows = [
+    final postRows = [
       for (final rule in rules.rules)
         if (rule case MayMakeWebRequests(:final grant, :final where)
             when where.covers(at))
-          if (grant.to case ToOwnReplyEndpoint(:final onOneOf)
+          if (grant.to case ToTrajectoryConversation(:final onOneOf)
               when onOneOf.contains(origin))
             (row: rule.name, goesAs: grant.goesAs),
     ];
-    for (final (:row, :goesAs) in replyRows) {
+    for (final (:row, :goesAs) in postRows) {
       if (goesAs case GoesAsSignIn(:final signIn)
           when !pooled.contains(signIn)) {
         return (to: endpoint, signIn: signIn, row: row, version: entry);
       }
     }
-    for (final (:row, :goesAs) in replyRows) {
+    for (final (:row, :goesAs) in postRows) {
       if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
         if (leasedNow[pool] case final leased?) {
           return (to: endpoint, signIn: leased, row: row, version: entry);

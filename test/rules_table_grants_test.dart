@@ -25,10 +25,10 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AddressInExternalSystem,
         BodyFieldName,
         PinnedBodyFields,
-        ReplyEndpoint,
-        RepliesThroughDriverToAddress,
-        RepliesUnderWebAddress,
-        RepliesWithPinnedBodyFields;
+        PostEndpoint,
+        PostsThroughDriverToAddress,
+        PostsUnderWebAddress,
+        PostsWithPinnedBodyFields;
 import 'package:test/test.dart';
 
 const askWhetherToGoOnWords =
@@ -189,14 +189,14 @@ void main() {
     GoesAsSignIn(bot),
     keeps: const KeepsWholeBody(),
   );
-  final toOwnReplies = GrantToMakeWebRequests(
-    ToOwnReplyEndpoint.of([teams])!,
+  final postsToOwnConversation = GrantToMakeWebRequests(
+    ToTrajectoryConversation.of([teams])!,
     GoesAsSignIn(bot),
     keeps: const KeepsWholeBody(),
   );
   final rules = version(
     fetches: [fetchDrive, fetchDocs, listingGrant, fileGrant],
-    webRequests: [toOwnReplies],
+    webRequests: [postsToOwnConversation],
   );
 
   GrantToFetch? fetch(Origin site, String raw, SignIn? signIn) => fetchGrantOf(
@@ -245,7 +245,7 @@ void main() {
       listingGrant,
       fileGrant,
     ]);
-    expect(requestGrantsIn(back), [toOwnReplies]);
+    expect(requestGrantsIn(back), [postsToOwnConversation]);
     expect(
       [for (final rule in back.rules) rule.name.value],
       ['fetch-0', 'fetch-1', 'fetch-2', 'fetch-3', 'request-0'],
@@ -321,7 +321,7 @@ void main() {
         bot,
         leasedNow: const {},
         pooled: const {},
-        replyEndpoint: null,
+        postEndpoint: null,
         at: null,
       ),
       isNull,
@@ -348,15 +348,15 @@ void main() {
     );
   });
 
-  group("a grant to the trajectory's own reply endpoint", () {
+  group("a grant to the trajectory's own post endpoint", () {
     final endpoint = under(
       teams,
       '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/',
     );
-    GrantToMakeWebRequests? reply(
+    GrantToMakeWebRequests? post(
       Origin site,
       String raw, {
-      required AddressPrefix? replyEndpoint,
+      required AddressPrefix? postEndpoint,
       SignIn? signIn,
     }) => webRequestGrantOf(
       rules,
@@ -366,8 +366,8 @@ void main() {
         signIn ?? bot,
         leasedNow: const {},
         pooled: const {},
-        replyEndpoint: switch (replyEndpoint) {
-          final prefix? => RepliesUnderWebAddress(prefix),
+        postEndpoint: switch (postEndpoint) {
+          final prefix? => PostsUnderWebAddress(prefix),
           null => null,
         },
         at: null,
@@ -376,29 +376,29 @@ void main() {
 
     test('reaches under that endpoint, in either spelling', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
-        toOwnReplies,
+        postsToOwnConversation,
       );
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19:abc%40thread.tacv2;messageid=123/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
-        toOwnReplies,
+        postsToOwnConversation,
       );
     });
 
     test('never another conversation', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aother%40thread.tacv2/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
         isNull,
       );
@@ -406,10 +406,10 @@ void main() {
 
     test('matches nothing for a trajectory no event started', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities',
-          replyEndpoint: null,
+          postEndpoint: null,
         ),
         isNull,
       );
@@ -419,92 +419,92 @@ void main() {
         'do not name', () {
       final elsewhere = Origin.parse('https://evil.example')!;
       expect(
-        reply(
+        post(
           elsewhere,
           '/amer/v3/conversations/x/activities',
-          replyEndpoint: under(elsewhere, '/amer/v3/conversations/x/'),
+          postEndpoint: under(elsewhere, '/amer/v3/conversations/x/'),
         ),
         isNull,
       );
     });
 
     test('needs at least one origin', () {
-      expect(ToOwnReplyEndpoint.of(const []), isNull);
+      expect(ToTrajectoryConversation.of(const []), isNull);
     });
   });
 
-  group('the sign-in a reply goes as', () {
+  group('the sign-in a post goes as', () {
     final agents = BotPool.parse('teams-agents')!;
     final researcher1 = SignIn.parse('researcher1')!;
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
-    RulesVersion replyingAs(List<GoesAs> goesAs) => version(
+    RulesVersion postingAs(List<GoesAs> goesAs) => version(
       webRequests: [
         for (final as in goesAs)
           GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
+            ToTrajectoryConversation.of([teams])!,
             as,
             keeps: const KeepsWholeBody(),
           ),
       ],
     );
 
-    /// The chosen sign-in, after checking the airlock grants a reply as it.
+    /// The chosen sign-in, after checking the airlock grants a post as it.
     SignIn? chosen(
       RulesVersion rules, {
       AddressPrefix? at,
       Map<BotPool, SignIn> leasedNow = const {},
       Set<SignIn> pooled = const {},
     }) {
-      final replyEndpoint = at ?? endpoint;
-      final reply = rules.replyGrantFor(
-        replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+      final postEndpoint = at ?? endpoint;
+      final post = rules.postGrantFor(
+        postEndpoint: PostsUnderWebAddress(postEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
         at: null,
       );
-      if (reply != null) {
-        expect(reply.version, rules.entry);
-        expect(reply.to, RepliesUnderWebAddress(replyEndpoint));
+      if (post != null) {
+        expect(post.version, rules.entry);
+        expect(post.to, PostsUnderWebAddress(postEndpoint));
         expect(
           rules
               .webRequestsGrantFor(
-                replyEndpoint.origin,
-                WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
-                reply.signIn,
+                postEndpoint.origin,
+                WebPath.parse('${postEndpoint.pathPrefix}activities')!,
+                post.signIn,
                 leasedNow: leasedNow,
                 pooled: pooled,
-                replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+                postEndpoint: PostsUnderWebAddress(postEndpoint),
                 at: null,
               )
               ?.row,
-          reply.row,
+          post.row,
           reason:
-              'the airlock must grant a reply as the sign-in chosen, '
+              'the airlock must grant a post as the sign-in chosen, '
               'under the row that chose it',
         );
       }
-      return reply?.signIn;
+      return post?.signIn;
     }
 
-    test('is the named sign-in of the reply grant', () {
-      expect(chosen(replyingAs([GoesAsSignIn(bot)])), bot);
+    test('is the named sign-in of the post grant', () {
+      expect(chosen(postingAs([GoesAsSignIn(bot)])), bot);
     });
 
     test('is the bot leased now, for a grant to the leased bot', () {
-      final leased = replyingAs([GoesAsBotLeasedFrom(agents)]);
+      final leased = postingAs([GoesAsBotLeasedFrom(agents)]);
       expect(chosen(leased, leasedNow: {agents: researcher1}), researcher1);
       expect(chosen(leased), isNull);
     });
 
     test('prefers the named sign-in, as the airlock does', () {
-      final both = replyingAs([GoesAsBotLeasedFrom(agents), GoesAsSignIn(bot)]);
+      final both = postingAs([GoesAsBotLeasedFrom(agents), GoesAsSignIn(bot)]);
       expect(chosen(both, leasedNow: {agents: researcher1}), bot);
     });
 
     test('never a pooled bot by name', () {
-      final byName = replyingAs([GoesAsSignIn(researcher1)]);
+      final byName = postingAs([GoesAsSignIn(researcher1)]);
       expect(chosen(byName, pooled: {researcher1}), isNull);
-      final orLeased = replyingAs([
+      final orLeased = postingAs([
         GoesAsSignIn(researcher1),
         GoesAsBotLeasedFrom(agents),
       ]);
@@ -519,68 +519,68 @@ void main() {
     });
 
     test('is none for a grant under no sign-in', () {
-      expect(chosen(replyingAs(const [GoesAsNobody()])), isNull);
+      expect(chosen(postingAs(const [GoesAsNobody()])), isNull);
     });
 
-    test('is none for an endpoint on an origin no reply grant names', () {
+    test('is none for an endpoint on an origin no post grant names', () {
       final elsewhere = Origin.parse('https://evil.example')!;
       expect(
         chosen(
-          replyingAs([GoesAsSignIn(bot)]),
+          postingAs([GoesAsSignIn(bot)]),
           at: under(elsewhere, '/amer/v3/conversations/19%3Aabc/'),
         ),
         isNull,
       );
     });
 
-    test('is none without a reply grant', () {
-      expect(chosen(replyingAs(const [])), isNull);
+    test('is none without a post grant', () {
+      expect(chosen(postingAs(const [])), isNull);
     });
   });
 
-  group('a reply that names its conversation in the body', () {
+  group('a post that names its conversation in the body', () {
     final slack = Origin.parse('https://slack.com')!;
-    final inChannel = RepliesWithPinnedBodyFields.at(
+    final inChannel = PostsWithPinnedBodyFields.at(
       origin: slack,
       path: path('/api/chat.postMessage'),
       pinned: PinnedBodyFields.pinning({
         BodyFieldName.parse('channel')!: 'C0123ABC',
       }, textField: BodyFieldName.parse('text')!)!,
     )!;
-    final replyingOnSlack = version(
+    final postingOnSlack = version(
       webRequests: [
         GrantToMakeWebRequests(
-          ToOwnReplyEndpoint.of([slack])!,
+          ToTrajectoryConversation.of([slack])!,
           GoesAsSignIn(bot),
           keeps: const KeepsWholeBody(),
         ),
       ],
     );
 
-    test('goes as the reply grant on its origin, naming its row', () {
-      // The only lookup that allows this reply, so it alone can say why.
-      final reply = replyingOnSlack.replyGrantFor(
-        replyEndpoint: inChannel,
+    test('goes as the post grant on its origin, naming its row', () {
+      // The only lookup that allows this post, so it alone can say why.
+      final post = postingOnSlack.postGrantFor(
+        postEndpoint: inChannel,
         leasedNow: const {},
         pooled: const {},
         at: null,
       );
-      expect(reply?.signIn, bot);
-      expect(reply?.row, isNotNull);
+      expect(post?.signIn, bot);
+      expect(post?.row, isNotNull);
       expect(
-        replyingOnSlack.rules.rowNamed(reply!.row),
+        postingOnSlack.rules.rowNamed(post!.row),
         isA<MayMakeWebRequests>(),
       );
-      expect(reply.version, replyingOnSlack.entry);
+      expect(post.version, postingOnSlack.entry);
       // The conversation lives only in the pinned fields, so `to` must be
       // this endpoint and no other.
-      expect(reply.to, inChannel);
+      expect(post.to, inChannel);
     });
 
-    test('goes as no one when no reply grant names its origin', () {
+    test('goes as no one when no post grant names its origin', () {
       expect(
-        rules.replyGrantFor(
-          replyEndpoint: inChannel,
+        rules.postGrantFor(
+          postEndpoint: inChannel,
           leasedNow: const {},
           pooled: const {},
           at: null,
@@ -593,13 +593,13 @@ void main() {
         'these rules never read the body', () {
       for (final raw in ['/api/chat.postMessage', '/']) {
         expect(
-          replyingOnSlack.webRequestsGrantFor(
+          postingOnSlack.webRequestsGrantFor(
             slack,
             path(raw),
             bot,
             leasedNow: const {},
             pooled: const {},
-            replyEndpoint: inChannel,
+            postEndpoint: inChannel,
             at: null,
           ),
           isNull,
@@ -641,7 +641,7 @@ void main() {
             bot,
             leasedNow: const {},
             pooled: const {},
-            replyEndpoint: null,
+            postEndpoint: null,
             at: null,
           )
           ?.redirects,
@@ -656,13 +656,13 @@ void main() {
             bot,
             leasedNow: const {},
             pooled: const {},
-            replyEndpoint: null,
+            postEndpoint: null,
             at: null,
           )
           ?.redirects,
       RedirectsStayUnder(fixed),
     );
-    // A reply grant has no prefix of its own: redirects stay under the
+    // A post grant has no prefix of its own: redirects stay under the
     // endpoint's.
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
     expect(
@@ -673,7 +673,7 @@ void main() {
             bot,
             leasedNow: const {},
             pooled: const {},
-            replyEndpoint: RepliesUnderWebAddress(endpoint),
+            postEndpoint: PostsUnderWebAddress(endpoint),
             at: null,
           )
           ?.redirects,
@@ -710,7 +710,7 @@ void main() {
         signIn,
         leasedNow: leasedNow,
         pooled: pooled,
-        replyEndpoint: null,
+        postEndpoint: null,
         at: null,
       ),
     );
@@ -829,7 +829,7 @@ void main() {
     });
   });
 
-  group('a reply through a driver', () {
+  group('a post through a driver', () {
     AddressInExternalSystem address(String s) =>
         AddressInExternalSystem.parse(s)!;
     final family = address('whatsapp-linked:120363@g.us');
@@ -837,7 +837,7 @@ void main() {
     final camWhatsapp = SignIn.parse('cam-whatsapp')!;
     final inFamily = (address: family, containingAddress: null);
 
-    RulesVersion replying(List<MayReplyThroughDriver> rows) => RulesVersion(
+    RulesVersion posting(List<MayPostThroughDriver> rows) => RulesVersion(
       entry,
       RulesTable.of(
         askWhetherToGoOn: askWhetherToGoOn,
@@ -846,34 +846,34 @@ void main() {
         rules: rows,
       )!,
     );
-    MayReplyThroughDriver row(
+    MayPostThroughDriver row(
       String name, {
       Where where = const Anywhere(),
       SignIn? goesAs,
-    }) => MayReplyThroughDriver(
+    }) => MayPostThroughDriver(
       name: RuleName.parse(name)!,
       where: where,
       goesAs: goesAs ?? camWhatsapp,
     );
-    final anywhere = replying([row('family-replies')]);
+    final anywhere = posting([row('family-posts')]);
 
-    ReplyGrant? reply(
+    PostGrant? post(
       RulesVersion rules,
       AddressInExternalSystem to, {
       TrajectoryAddress? at,
       Set<SignIn> pooled = const {},
-    }) => rules.replyGrantFor(
-      replyEndpoint: RepliesThroughDriverToAddress(to),
+    }) => rules.postGrantFor(
+      postEndpoint: PostsThroughDriverToAddress(to),
       leasedNow: const {},
       pooled: pooled,
       at: at,
     );
 
     test("goes as the row's sign-in, to the trajectory's own address", () {
-      expect(reply(anywhere, family, at: inFamily), (
-        to: RepliesThroughDriverToAddress(family),
+      expect(post(anywhere, family, at: inFamily), (
+        to: PostsThroughDriverToAddress(family),
         signIn: camWhatsapp,
-        row: RuleName.parse('family-replies')!,
+        row: RuleName.parse('family-posts')!,
         version: entry,
       ));
     });
@@ -882,9 +882,9 @@ void main() {
         'echoing the endpoint', () {
       // The check makes the two addresses equal, so only identity shows
       // which side the destination came from.
-      final inbound = RepliesThroughDriverToAddress(family);
-      final grant = anywhere.replyGrantFor(
-        replyEndpoint: inbound,
+      final inbound = PostsThroughDriverToAddress(family);
+      final grant = anywhere.postGrantFor(
+        postEndpoint: inbound,
         leasedNow: const {},
         pooled: const {},
         at: inFamily,
@@ -894,38 +894,38 @@ void main() {
     });
 
     test('never to an address that is not the trajectory\'s own', () {
-      expect(reply(anywhere, work, at: inFamily), isNull);
+      expect(post(anywhere, work, at: inFamily), isNull);
     });
 
     test('never from a trajectory with no conversation', () {
-      expect(reply(anywhere, family), isNull);
+      expect(post(anywhere, family), isNull);
     });
 
     test("only where the row's where covers", () {
-      final onlyWork = replying([row('work', where: InMission(work))]);
-      expect(reply(onlyWork, family, at: inFamily), isNull);
-      final onlyFamily = replying([row('family', where: InMission(family))]);
-      expect(reply(onlyFamily, family, at: inFamily)?.signIn, camWhatsapp);
+      final onlyWork = posting([row('work', where: InMission(work))]);
+      expect(post(onlyWork, family, at: inFamily), isNull);
+      final onlyFamily = posting([row('family', where: InMission(family))]);
+      expect(post(onlyFamily, family, at: inFamily)?.signIn, camWhatsapp);
     });
 
     test('never as a pooled sign-in, which is granted only by lease', () {
       expect(
-        reply(anywhere, family, at: inFamily, pooled: {camWhatsapp}),
+        post(anywhere, family, at: inFamily, pooled: {camWhatsapp}),
         isNull,
       );
     });
 
-    test('is covered by no web reply row, and covers no web reply', () {
+    test('is covered by no web post row, and covers no web post', () {
       final webOnly = version(
         webRequests: [
           GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
+            ToTrajectoryConversation.of([teams])!,
             GoesAsSignIn(bot),
             keeps: const KeepsWholeBody(),
           ),
         ],
       );
-      expect(reply(webOnly, family, at: inFamily), isNull);
+      expect(post(webOnly, family, at: inFamily), isNull);
       // Both kinds in one table, so each endpoint has a wrong row to pick.
       final both = RulesVersion(
         entry,
@@ -933,31 +933,31 @@ void main() {
           askWhetherToGoOn: askWhetherToGoOn,
           startingModel: startingModel,
           people: PersonAccounts.of({}),
-          rules: [row('family-replies'), ...webOnly.rules.rules],
+          rules: [row('family-posts'), ...webOnly.rules.rules],
         )!,
       );
-      final webEndpoint = RepliesUnderWebAddress(
+      final webEndpoint = PostsUnderWebAddress(
         under(teams, '/amer/v3/conversations/19%3Aabc/'),
       );
-      final webGrant = both.replyGrantFor(
-        replyEndpoint: webEndpoint,
+      final webGrant = both.postGrantFor(
+        postEndpoint: webEndpoint,
         leasedNow: const {},
         pooled: const {},
         at: inFamily,
       );
       expect((webGrant?.signIn, webGrant?.to), (bot, webEndpoint));
-      final driverGrant = reply(both, family, at: inFamily);
+      final driverGrant = post(both, family, at: inFamily);
       expect(
         (driverGrant?.signIn, driverGrant?.to),
-        (camWhatsapp, RepliesThroughDriverToAddress(family)),
+        (camWhatsapp, PostsThroughDriverToAddress(family)),
       );
     });
 
-    test('lets no raw web request through an own-reply-endpoint row', () {
-      final ownReply = version(
+    test('lets no raw web request through an trajectory-conversation row', () {
+      final ownPost = version(
         webRequests: [
           GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
+            ToTrajectoryConversation.of([teams])!,
             GoesAsSignIn(bot),
             keeps: const KeepsWholeBody(),
           ),
@@ -969,11 +969,11 @@ void main() {
         RedirectRule redirects,
         ResponseBodyRule keeps,
       })?
-      requestUnder(ReplyEndpoint endpoint) => ownReply.webRequestsGrantFor(
+      requestUnder(PostEndpoint endpoint) => ownPost.webRequestsGrantFor(
         teams,
         path('/amer/v3/conversations/19%3Aabc/activities'),
         bot,
-        replyEndpoint: endpoint,
+        postEndpoint: endpoint,
         leasedNow: const {},
         pooled: const {},
         at: inFamily,
@@ -983,18 +983,18 @@ void main() {
       // nothing.
       expect(
         requestUnder(
-          RepliesUnderWebAddress(
+          PostsUnderWebAddress(
             under(teams, '/amer/v3/conversations/19%3Aabc/'),
           ),
         )?.row,
         RuleName.parse('request-0')!,
       );
-      expect(requestUnder(RepliesThroughDriverToAddress(family)), isNull);
+      expect(requestUnder(PostsThroughDriverToAddress(family)), isNull);
     });
 
     test('reads back as it was written, and strictly', () {
       final back = readBack(anywhere);
-      expect(back.rules.single, isA<MayReplyThroughDriver>());
+      expect(back.rules.single, isA<MayPostThroughDriver>());
       expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
       JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
         jsonEncode({
@@ -1009,7 +1009,7 @@ void main() {
       );
       expect(
         () => RulesTable.fromJson(
-          rowJson({'kind': 'replyThroughDriver', 'goesAs': 'Not A Sign-In'}),
+          rowJson({'kind': 'postThroughDriver', 'goesAs': 'Not A Sign-In'}),
         ),
         throwsA(
           isA<FormatException>().having(
@@ -1020,13 +1020,13 @@ void main() {
         ),
       );
       expect(
-        () => RulesTable.fromJson(rowJson({'kind': 'replyThroughDriver'})),
+        () => RulesTable.fromJson(rowJson({'kind': 'postThroughDriver'})),
         throwsA(isA<FormatException>()),
       );
       expect(
         () => RulesTable.fromJson(
           rowJson({
-            'kind': 'replyThroughDriver',
+            'kind': 'postThroughDriver',
             'goesAs': 'cam-whatsapp',
             'to': 'anywhere',
           }),
@@ -1700,23 +1700,26 @@ void main() {
         },
         {
           ...requestGrant,
-          'to': {'kind': 'ownReplyEndpoint'},
-        },
-        {
-          ...requestGrant,
-          'to': {'kind': 'ownReplyEndpoint', 'onOneOf': const <Object?>[]},
+          'to': {'kind': 'trajectoryConversation'},
         },
         {
           ...requestGrant,
           'to': {
-            'kind': 'ownReplyEndpoint',
+            'kind': 'trajectoryConversation',
+            'onOneOf': const <Object?>[],
+          },
+        },
+        {
+          ...requestGrant,
+          'to': {
+            'kind': 'trajectoryConversation',
             'onOneOf': ['not an origin'],
           },
         },
         {
           ...requestGrant,
           'to': {
-            'kind': 'ownReplyEndpoint',
+            'kind': 'trajectoryConversation',
             'onOneOf': ['https://smba.trafficmanager.net'],
             'prefix': from,
           },

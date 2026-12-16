@@ -16,7 +16,7 @@ final class AskWhetherToGoOnText {
   /// [String.length] counts them: a character outside the Basic
   /// Multilingual Plane, such as most emoji, counts as two. Counting units
   /// only makes the limit stricter than one in characters, and a thousand
-  /// units is at most three thousand UTF-8 bytes, so every reply writer can
+  /// units is at most three thousand UTF-8 bytes, so every post writer can
   /// post a filled text whole.
   static const maxLength = 1000;
 
