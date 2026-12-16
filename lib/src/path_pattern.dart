@@ -84,6 +84,39 @@ final class PathPattern {
     );
   }
 
+  /// Whether some path, its query included, matches both this and [other].
+  bool sharesAPathWith(PathPattern other) {
+    if (other._segments.length != _segments.length) return false;
+    for (var i = 0; i < _segments.length; i++) {
+      if (!_segments[i].sharesAValueWith(other._segments[i])) return false;
+    }
+    return _sharesAQueryWith(other) && other._sharesAQueryWith(this);
+  }
+
+  /// Whether every option this pattern must carry is one [other] names,
+  /// with a word both allow. The options neither must carry can be left
+  /// out, so a query both allow exists exactly when this holds both ways.
+  bool _sharesAQueryWith(PathPattern other) => queryOptions.entries.every(
+    (entry) =>
+        entry.value.presence != QueryOptionPresence.mustCarry ||
+        (other.queryOptions[entry.key]?.wordsFrom.any(
+              entry.value.wordsFrom.contains,
+            ) ??
+            false),
+  );
+
+  /// Whether some path this pattern matches lies under [prefix], as
+  /// [PathPrefix.covers] decides: it goes past the prefix's segments, and
+  /// each of them is one this pattern's segment there matches.
+  bool reachesUnder(PathPrefix prefix) {
+    final under = decodedSegments(prefix);
+    if (_segments.length <= under.length) return false;
+    for (var i = 0; i < under.length; i++) {
+      if (!_segments[i].matches(under[i])) return false;
+    }
+    return true;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is PathPattern &&
@@ -197,6 +230,19 @@ sealed class _Segment {
   }
 
   bool matches(String decoded);
+
+  /// Whether one decoded segment matches both this and [other]. Two names
+  /// share one only when one suffix ends with the other; then `n` before
+  /// the longer suffix is one exactly when any name before it is, since
+  /// what the shorter suffix's name must also hold is the same text.
+  bool sharesAValueWith(_Segment other) => switch ((this, other)) {
+    (_Literal(:final decoded), _) => other.matches(decoded),
+    (_, _Literal(:final decoded)) => matches(decoded),
+    (_Name(suffix: final a), _Name(suffix: final b)) =>
+      (a.endsWith(b) || b.endsWith(a)) &&
+          matches('n${a.length >= b.length ? a : b}') &&
+          other.matches('n${a.length >= b.length ? a : b}'),
+  };
 }
 
 /// A segment spelled exactly, held decoded.
@@ -259,6 +305,28 @@ String? _decoded(String raw) {
   } on FormatException {
     return null;
   }
+}
+
+/// [prefix]'s segments, each decoded, as [PathPrefix.covers] compares
+/// them. Every segment of a [PathPrefix] decodes. A prefix starts and ends
+/// with `/`, so splitting it leaves an empty piece at each end.
+List<String> decodedSegments(PathPrefix prefix) {
+  final pieces = prefix.value.split('/');
+  return [
+    for (final raw in pieces.sublist(1, pieces.length - 1))
+      Uri.decodeComponent(raw),
+  ];
+}
+
+/// Whether some path lies under both [a] and [b]: one's segments start
+/// the other's.
+bool prefixesMeet(PathPrefix a, PathPrefix b) {
+  final (first, second) = (decodedSegments(a), decodedSegments(b));
+  final both = first.length < second.length ? first.length : second.length;
+  for (var i = 0; i < both; i++) {
+    if (first[i] != second[i]) return false;
+  }
+  return true;
 }
 
 /// [raw], one name or value of a [WebPath]'s query, decoded, or null when

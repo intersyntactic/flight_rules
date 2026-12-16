@@ -9,18 +9,31 @@ import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder;
+    show
+        FollowsNoRedirect,
+        JsonFieldName,
+        JsonFieldsToKeep,
+        KeepsJsonFields,
+        KeepsWholeBody,
+        KeptScalar,
+        RedirectRule,
+        RedirectsStayUnder,
+        ResponseBodyRule;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
         BodyFieldName,
         PinnedBodyFields,
-        ReplyEndpoint,
-        RepliesThroughDriverToAddress,
-        RepliesUnderWebAddress,
-        RepliesWithPinnedBodyFields;
+        PostEndpoint,
+        PostsThroughDriverToAddress,
+        PostsUnderWebAddress,
+        PostsWithPinnedBodyFields;
 import 'package:test/test.dart';
+
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
 
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
@@ -41,6 +54,7 @@ void main() {
   }) => RulesVersion(
     entry,
     RulesTable.of(
+      askWhetherToGoOn: askWhetherToGoOn,
       startingModel: startingModel,
       people: PersonAccounts.of({}),
       rules: [
@@ -70,16 +84,18 @@ void main() {
       EntryId version,
       RedirectRule redirects,
       Set<RuleName> redirectRows,
+      ResponseBodyRule keeps,
     })?
     granted,
   ) => switch (granted) {
     null => null,
-    (:final row, version: _, redirects: _, redirectRows: _) => switch (rules
-        .rules
-        .rowNamed(row)) {
-      MayFetch(:final grant) => grant,
-      final other => fail('granted by $row, which is $other, not a fetch row'),
-    },
+    (:final row, version: _, redirects: _, redirectRows: _, keeps: _) =>
+      switch (rules.rules.rowNamed(row)) {
+        MayFetch(:final grant) => grant,
+        final other => fail(
+          'granted by $row, which is $other, not a fetch row',
+        ),
+      },
   };
 
   /// The grant of the web-request row [granted] names in [rules], or null
@@ -87,12 +103,17 @@ void main() {
   /// that is not a web-request row in [rules].
   GrantToMakeWebRequests? webRequestGrantOf(
     RulesVersion rules,
-    ({RuleName row, EntryId version, RedirectRule redirects})? granted,
+    ({
+      RuleName row,
+      EntryId version,
+      RedirectRule redirects,
+      ResponseBodyRule keeps,
+    })?
+    granted,
   ) => switch (granted) {
     null => null,
-    (:final row, version: _, redirects: _) => switch (rules.rules.rowNamed(
-      row,
-    )) {
+    (:final row, version: _, redirects: _, keeps: _) => switch (rules.rules
+        .rowNamed(row)) {
       MayMakeWebRequests(:final grant) => grant,
       final other => fail(
         'granted by $row, which is $other, not a web-request row',
@@ -121,14 +142,32 @@ void main() {
   final fetchDrive = GrantToFetch(
     FromAddressesUnder(driveAbc),
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final fetchDocs = GrantToFetch(
     FromAddressesUnder(under(docs, '/')),
     const GoesAsNobody(),
+    keeps: const KeepsWholeBody(),
+  );
+  // What of a listing reaches the model: each item's name, size, time and
+  // folder, never the pre-signed download link Graph adds when $select is
+  // left off.
+  JsonFieldName name(String n) => JsonFieldName.parse(n)!;
+  final listingFields = KeepsJsonFields(
+    JsonFieldsToKeep.of({
+      name('value'): JsonFieldsToKeep.of({
+        name('name'): const KeptScalar(),
+        name('size'): const KeptScalar(),
+        name('lastModifiedDateTime'): const KeptScalar(),
+        name('folder'): JsonFieldsToKeep.of({
+          name('childCount'): const KeptScalar(),
+        })!,
+      })!,
+    })!,
   );
   // One folder of a Graph drive, as documents_module reads it: the folder's
   // listing, and a file in it by name.
-  final folderGrant = GrantToFetch(
+  final listingGrant = GrantToFetch(
     FromPathsMatching.of(graph, [
       PathPattern.parse(
         '/v1.0/drives/b!d_1/items/01F/children',
@@ -139,29 +178,30 @@ void main() {
           )!,
         },
       )!,
+    ])!,
+    GoesAsSignIn(bot),
+    keeps: listingFields,
+  );
+  final fileGrant = GrantToFetch(
+    FromPathsMatching.of(graph, [
       PathPattern.parse('/v1.0/drives/b!d_1/items/01F:/{name}:/content')!,
     ])!,
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
-  final toOwnReplies = GrantToMakeWebRequests(
-    ToOwnReplyEndpoint.of([teams])!,
+  final postsToOwnConversation = GrantToMakeWebRequests(
+    ToTrajectoryConversation.of([teams])!,
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final rules = version(
-    fetches: [fetchDrive, fetchDocs, folderGrant],
-    webRequests: [toOwnReplies],
+    fetches: [fetchDrive, fetchDocs, listingGrant, fileGrant],
+    webRequests: [postsToOwnConversation],
   );
 
-  GrantToFetch? fetch(Origin site, String raw, SignIn? signIn) => fetchGrantOf(
+  GrantToFetch? fetch(Origin site, String raw, GoesAs goesAs) => fetchGrantOf(
     rules,
-    rules.fetchGrantFor(
-      site,
-      path(raw),
-      signIn,
-      leasedNow: const {},
-      pooled: const {},
-      at: null,
-    ),
+    rules.fetchGrantFor(site, path(raw), goesAs, pooled: const {}, at: null),
   );
 
   test('a grant naming the wrong kind of row fails the test, not refuses', () {
@@ -173,6 +213,7 @@ void main() {
         version: entry,
         redirects: const FollowsNoRedirect(),
         redirectRows: const {},
+        keeps: const KeepsWholeBody(),
       )),
       throwsA(isA<TestFailure>()),
     );
@@ -181,6 +222,7 @@ void main() {
         row: fetchRow,
         version: entry,
         redirects: const FollowsNoRedirect(),
+        keeps: const KeepsWholeBody(),
       )),
       throwsA(isA<TestFailure>()),
     );
@@ -190,11 +232,16 @@ void main() {
 
   test('the grant rows read back as they were written', () {
     final back = readBack(rules);
-    expect(fetchGrantsIn(back), [fetchDrive, fetchDocs, folderGrant]);
-    expect(requestGrantsIn(back), [toOwnReplies]);
+    expect(fetchGrantsIn(back), [
+      fetchDrive,
+      fetchDocs,
+      listingGrant,
+      fileGrant,
+    ]);
+    expect(requestGrantsIn(back), [postsToOwnConversation]);
     expect(
       [for (final rule in back.rules) rule.name.value],
-      ['fetch-0', 'fetch-1', 'fetch-2', 'request-0'],
+      ['fetch-0', 'fetch-1', 'fetch-2', 'fetch-3', 'request-0'],
     );
   });
 
@@ -202,8 +249,7 @@ void main() {
     final granted = rules.fetchGrantFor(
       docs,
       path('/guide'),
-      null,
-      leasedNow: const {},
+      const GoesAsNobody(),
       pooled: const {},
       at: null,
     );
@@ -212,58 +258,85 @@ void main() {
   });
 
   test('an address is granted with its sign-in, never alone', () {
-    expect(fetch(graph, '/v1.0/drives/abc/items', bot), fetchDrive);
-    expect(fetch(docs, '/guide', null), fetchDocs);
-    // No sign-in is not any sign-in, and a sign-in is not no sign-in.
-    expect(fetch(docs, '/guide', bot), isNull);
-    expect(fetch(graph, '/v1.0/drives/abc/items', null), isNull);
     expect(
-      fetch(graph, '/v1.0/drives/abc/items', SignIn.parse('other-bot')),
+      fetch(graph, '/v1.0/drives/abc/items', GoesAsSignIn(bot)),
+      fetchDrive,
+    );
+    expect(fetch(docs, '/guide', const GoesAsNobody()), fetchDocs);
+    // No sign-in is not any sign-in, and a sign-in is not no sign-in.
+    expect(fetch(docs, '/guide', GoesAsSignIn(bot)), isNull);
+    expect(
+      fetch(graph, '/v1.0/drives/abc/items', const GoesAsNobody()),
       isNull,
     );
-    expect(fetch(Origin.parse('https://evil.example')!, '/', null), isNull);
+    expect(
+      fetch(
+        graph,
+        '/v1.0/drives/abc/items',
+        GoesAsSignIn(SignIn.parse('other-bot')!),
+      ),
+      isNull,
+    );
+    expect(
+      fetch(Origin.parse('https://evil.example')!, '/', const GoesAsNobody()),
+      isNull,
+    );
   });
 
   group('a fetch grant reaches only under its path prefix', () {
     test('everything below the prefix', () {
-      expect(fetch(graph, '/v1.0/drives/abc/', bot), fetchDrive);
+      expect(fetch(graph, '/v1.0/drives/abc/', GoesAsSignIn(bot)), fetchDrive);
       expect(
-        fetch(graph, '/v1.0/drives/abc/root:/plan.docx:/content', bot),
+        fetch(
+          graph,
+          '/v1.0/drives/abc/root:/plan.docx:/content',
+          GoesAsSignIn(bot),
+        ),
         fetchDrive,
       );
       expect(
-        fetch(graph, r'/v1.0/drives/abc/children?$select=name', bot),
+        fetch(
+          graph,
+          r'/v1.0/drives/abc/children?$select=name',
+          GoesAsSignIn(bot),
+        ),
         fetchDrive,
       );
     });
 
     test('never the node itself, a sibling, or another drive', () {
-      expect(fetch(graph, '/v1.0/drives/abc', bot), isNull);
-      expect(fetch(graph, '/v1.0/drives/abcdef/items', bot), isNull);
-      expect(fetch(graph, '/v1.0/drives/xyz/items', bot), isNull);
-      expect(fetch(graph, '/v1.0/me/drive/items', bot), isNull);
+      expect(fetch(graph, '/v1.0/drives/abc', GoesAsSignIn(bot)), isNull);
+      expect(
+        fetch(graph, '/v1.0/drives/abcdef/items', GoesAsSignIn(bot)),
+        isNull,
+      );
+      expect(fetch(graph, '/v1.0/drives/xyz/items', GoesAsSignIn(bot)), isNull);
+      expect(fetch(graph, '/v1.0/me/drive/items', GoesAsSignIn(bot)), isNull);
     });
 
     test('a / prefix reaches the whole site', () {
-      expect(fetch(docs, '/', null), fetchDocs);
-      expect(fetch(docs, '/a/b/c', null), fetchDocs);
+      expect(fetch(docs, '/', const GoesAsNobody()), fetchDocs);
+      expect(fetch(docs, '/a/b/c', const GoesAsNobody()), fetchDocs);
     });
   });
 
   test('a fetch grant never lets a web request through, nor the reverse', () {
     final fetchOnly = version(
       fetches: [
-        GrantToFetch(FromAddressesUnder(under(teams, '/')), GoesAsSignIn(bot)),
+        GrantToFetch(
+          FromAddressesUnder(under(teams, '/')),
+          GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
+        ),
       ],
     );
     expect(
       fetchOnly.webRequestsGrantFor(
         teams,
         path('/v3/conversations/x/activities'),
-        bot,
-        leasedNow: const {},
+        GoesAsSignIn(bot),
         pooled: const {},
-        replyEndpoint: null,
+        postEndpoint: null,
         at: null,
       ),
       isNull,
@@ -273,6 +346,7 @@ void main() {
         GrantToMakeWebRequests(
           ToAddressesUnder(under(teams, '/')),
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
@@ -280,8 +354,7 @@ void main() {
       requestsOnly.fetchGrantFor(
         teams,
         path('/v3/conversations/x/activities'),
-        bot,
-        leasedNow: const {},
+        GoesAsSignIn(bot),
         pooled: const {},
         at: null,
       ),
@@ -289,26 +362,24 @@ void main() {
     );
   });
 
-  group("a grant to the trajectory's own reply endpoint", () {
+  group("a grant to the trajectory's own post endpoint", () {
     final endpoint = under(
       teams,
       '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/',
     );
-    GrantToMakeWebRequests? reply(
+    GrantToMakeWebRequests? post(
       Origin site,
       String raw, {
-      required AddressPrefix? replyEndpoint,
-      SignIn? signIn,
+      required AddressPrefix? postEndpoint,
     }) => webRequestGrantOf(
       rules,
       rules.webRequestsGrantFor(
         site,
         path(raw),
-        signIn ?? bot,
-        leasedNow: const {},
+        GoesAsSignIn(bot),
         pooled: const {},
-        replyEndpoint: switch (replyEndpoint) {
-          final prefix? => RepliesUnderWebAddress(prefix),
+        postEndpoint: switch (postEndpoint) {
+          final prefix? => PostsUnderWebAddress(prefix),
           null => null,
         },
         at: null,
@@ -317,29 +388,29 @@ void main() {
 
     test('reaches under that endpoint, in either spelling', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
-        toOwnReplies,
+        postsToOwnConversation,
       );
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19:abc%40thread.tacv2;messageid=123/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
-        toOwnReplies,
+        postsToOwnConversation,
       );
     });
 
     test('never another conversation', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aother%40thread.tacv2/activities',
-          replyEndpoint: endpoint,
+          postEndpoint: endpoint,
         ),
         isNull,
       );
@@ -347,10 +418,10 @@ void main() {
 
     test('matches nothing for a trajectory no event started', () {
       expect(
-        reply(
+        post(
           teams,
           '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities',
-          replyEndpoint: null,
+          postEndpoint: null,
         ),
         isNull,
       );
@@ -360,88 +431,91 @@ void main() {
         'do not name', () {
       final elsewhere = Origin.parse('https://evil.example')!;
       expect(
-        reply(
+        post(
           elsewhere,
           '/amer/v3/conversations/x/activities',
-          replyEndpoint: under(elsewhere, '/amer/v3/conversations/x/'),
+          postEndpoint: under(elsewhere, '/amer/v3/conversations/x/'),
         ),
         isNull,
       );
     });
 
     test('needs at least one origin', () {
-      expect(ToOwnReplyEndpoint.of(const []), isNull);
+      expect(ToTrajectoryConversation.of(const []), isNull);
     });
   });
 
-  group('the sign-in a reply goes as', () {
+  group('the sign-in a post goes as', () {
     final agents = BotPool.parse('teams-agents')!;
     final researcher1 = SignIn.parse('researcher1')!;
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
-    RulesVersion replyingAs(List<GoesAs> goesAs) => version(
+    RulesVersion postingAs(List<GoesAs> goesAs) => version(
       webRequests: [
         for (final as in goesAs)
-          GrantToMakeWebRequests(ToOwnReplyEndpoint.of([teams])!, as),
+          GrantToMakeWebRequests(
+            ToTrajectoryConversation.of([teams])!,
+            as,
+            keeps: const KeepsWholeBody(),
+          ),
       ],
     );
 
-    /// The chosen sign-in, after checking the airlock grants a reply as it.
+    /// The chosen sign-in, after checking the airlock grants a post as it.
     SignIn? chosen(
       RulesVersion rules, {
       AddressPrefix? at,
       Map<BotPool, SignIn> leasedNow = const {},
       Set<SignIn> pooled = const {},
     }) {
-      final replyEndpoint = at ?? endpoint;
-      final reply = rules.replyGrantFor(
-        replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+      final postEndpoint = at ?? endpoint;
+      final post = rules.postGrantFor(
+        postEndpoint: PostsUnderWebAddress(postEndpoint),
         leasedNow: leasedNow,
         pooled: pooled,
         at: null,
       );
-      if (reply != null) {
-        expect(reply.version, rules.entry);
-        expect(reply.to, RepliesUnderWebAddress(replyEndpoint));
+      if (post != null) {
+        expect(post.version, rules.entry);
+        expect(post.to, PostsUnderWebAddress(postEndpoint));
         expect(
           rules
               .webRequestsGrantFor(
-                replyEndpoint.origin,
-                WebPath.parse('${replyEndpoint.pathPrefix}activities')!,
-                reply.signIn,
-                leasedNow: leasedNow,
+                postEndpoint.origin,
+                WebPath.parse('${postEndpoint.pathPrefix}activities')!,
+                post.goesAs,
                 pooled: pooled,
-                replyEndpoint: RepliesUnderWebAddress(replyEndpoint),
+                postEndpoint: PostsUnderWebAddress(postEndpoint),
                 at: null,
               )
               ?.row,
-          reply.row,
+          post.row,
           reason:
-              'the airlock must grant a reply as the sign-in chosen, '
+              'the airlock must grant a post as the sign-in chosen, '
               'under the row that chose it',
         );
       }
-      return reply?.signIn;
+      return post?.signIn;
     }
 
-    test('is the named sign-in of the reply grant', () {
-      expect(chosen(replyingAs([GoesAsSignIn(bot)])), bot);
+    test('is the named sign-in of the post grant', () {
+      expect(chosen(postingAs([GoesAsSignIn(bot)])), bot);
     });
 
     test('is the bot leased now, for a grant to the leased bot', () {
-      final leased = replyingAs([GoesAsBotLeasedFrom(agents)]);
+      final leased = postingAs([GoesAsBotLeasedFrom(agents)]);
       expect(chosen(leased, leasedNow: {agents: researcher1}), researcher1);
       expect(chosen(leased), isNull);
     });
 
     test('prefers the named sign-in, as the airlock does', () {
-      final both = replyingAs([GoesAsBotLeasedFrom(agents), GoesAsSignIn(bot)]);
+      final both = postingAs([GoesAsBotLeasedFrom(agents), GoesAsSignIn(bot)]);
       expect(chosen(both, leasedNow: {agents: researcher1}), bot);
     });
 
     test('never a pooled bot by name', () {
-      final byName = replyingAs([GoesAsSignIn(researcher1)]);
+      final byName = postingAs([GoesAsSignIn(researcher1)]);
       expect(chosen(byName, pooled: {researcher1}), isNull);
-      final orLeased = replyingAs([
+      final orLeased = postingAs([
         GoesAsSignIn(researcher1),
         GoesAsBotLeasedFrom(agents),
       ]);
@@ -456,67 +530,68 @@ void main() {
     });
 
     test('is none for a grant under no sign-in', () {
-      expect(chosen(replyingAs(const [GoesAsNobody()])), isNull);
+      expect(chosen(postingAs(const [GoesAsNobody()])), isNull);
     });
 
-    test('is none for an endpoint on an origin no reply grant names', () {
+    test('is none for an endpoint on an origin no post grant names', () {
       final elsewhere = Origin.parse('https://evil.example')!;
       expect(
         chosen(
-          replyingAs([GoesAsSignIn(bot)]),
+          postingAs([GoesAsSignIn(bot)]),
           at: under(elsewhere, '/amer/v3/conversations/19%3Aabc/'),
         ),
         isNull,
       );
     });
 
-    test('is none without a reply grant', () {
-      expect(chosen(replyingAs(const [])), isNull);
+    test('is none without a post grant', () {
+      expect(chosen(postingAs(const [])), isNull);
     });
   });
 
-  group('a reply that names its conversation in the body', () {
+  group('a post that names its conversation in the body', () {
     final slack = Origin.parse('https://slack.com')!;
-    final inChannel = RepliesWithPinnedBodyFields.at(
+    final inChannel = PostsWithPinnedBodyFields.at(
       origin: slack,
       path: path('/api/chat.postMessage'),
       pinned: PinnedBodyFields.pinning({
         BodyFieldName.parse('channel')!: 'C0123ABC',
       }, textField: BodyFieldName.parse('text')!)!,
     )!;
-    final replyingOnSlack = version(
+    final postingOnSlack = version(
       webRequests: [
         GrantToMakeWebRequests(
-          ToOwnReplyEndpoint.of([slack])!,
+          ToTrajectoryConversation.of([slack])!,
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
 
-    test('goes as the reply grant on its origin, naming its row', () {
-      // The only lookup that allows this reply, so it alone can say why.
-      final reply = replyingOnSlack.replyGrantFor(
-        replyEndpoint: inChannel,
+    test('goes as the post grant on its origin, naming its row', () {
+      // The only lookup that allows this post, so it alone can say why.
+      final post = postingOnSlack.postGrantFor(
+        postEndpoint: inChannel,
         leasedNow: const {},
         pooled: const {},
         at: null,
       );
-      expect(reply?.signIn, bot);
-      expect(reply?.row, isNotNull);
+      expect(post?.signIn, bot);
+      expect(post?.row, isNotNull);
       expect(
-        replyingOnSlack.rules.rowNamed(reply!.row),
+        postingOnSlack.rules.rowNamed(post!.row),
         isA<MayMakeWebRequests>(),
       );
-      expect(reply.version, replyingOnSlack.entry);
+      expect(post.version, postingOnSlack.entry);
       // The conversation lives only in the pinned fields, so `to` must be
       // this endpoint and no other.
-      expect(reply.to, inChannel);
+      expect(post.to, inChannel);
     });
 
-    test('goes as no one when no reply grant names its origin', () {
+    test('goes as no one when no post grant names its origin', () {
       expect(
-        rules.replyGrantFor(
-          replyEndpoint: inChannel,
+        rules.postGrantFor(
+          postEndpoint: inChannel,
           leasedNow: const {},
           pooled: const {},
           at: null,
@@ -529,13 +604,12 @@ void main() {
         'these rules never read the body', () {
       for (final raw in ['/api/chat.postMessage', '/']) {
         expect(
-          replyingOnSlack.webRequestsGrantFor(
+          postingOnSlack.webRequestsGrantFor(
             slack,
             path(raw),
-            bot,
-            leasedNow: const {},
+            GoesAsSignIn(bot),
             pooled: const {},
-            replyEndpoint: inChannel,
+            postEndpoint: inChannel,
             at: null,
           ),
           isNull,
@@ -551,8 +625,7 @@ void main() {
           .fetchGrantFor(
             graph,
             path('/v1.0/drives/abc/items'),
-            bot,
-            leasedNow: const {},
+            GoesAsSignIn(bot),
             pooled: const {},
             at: null,
           )
@@ -562,7 +635,11 @@ void main() {
     final fixed = under(teams, '/v3/conversations/x/');
     final toFixed = version(
       webRequests: [
-        GrantToMakeWebRequests(ToAddressesUnder(fixed), GoesAsSignIn(bot)),
+        GrantToMakeWebRequests(
+          ToAddressesUnder(fixed),
+          GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
+        ),
       ],
     );
     expect(
@@ -570,10 +647,9 @@ void main() {
           .webRequestsGrantFor(
             teams,
             path('/v3/conversations/x/activities'),
-            bot,
-            leasedNow: const {},
+            GoesAsSignIn(bot),
             pooled: const {},
-            replyEndpoint: null,
+            postEndpoint: null,
             at: null,
           )
           ?.redirects,
@@ -585,16 +661,15 @@ void main() {
           .webRequestsGrantFor(
             teams,
             path('/v3/conversations/x/activities/7/replies'),
-            bot,
-            leasedNow: const {},
+            GoesAsSignIn(bot),
             pooled: const {},
-            replyEndpoint: null,
+            postEndpoint: null,
             at: null,
           )
           ?.redirects,
       RedirectsStayUnder(fixed),
     );
-    // A reply grant has no prefix of its own: redirects stay under the
+    // A post grant has no prefix of its own: redirects stay under the
     // endpoint's.
     final endpoint = under(teams, '/amer/v3/conversations/19%3Aabc/');
     expect(
@@ -602,10 +677,9 @@ void main() {
           .webRequestsGrantFor(
             teams,
             path('/amer/v3/conversations/19:abc/activities'),
-            bot,
-            leasedNow: const {},
+            GoesAsSignIn(bot),
             pooled: const {},
-            replyEndpoint: RepliesUnderWebAddress(endpoint),
+            postEndpoint: PostsUnderWebAddress(endpoint),
             at: null,
           )
           ?.redirects,
@@ -623,6 +697,7 @@ void main() {
     final leasedGrant = GrantToMakeWebRequests(
       ToAddressesUnder(everywhere),
       GoesAsBotLeasedFrom(agents),
+      keeps: const KeepsWholeBody(),
     );
     RulesVersion allowing(List<GrantToMakeWebRequests> grants) =>
         version(webRequests: grants);
@@ -630,127 +705,70 @@ void main() {
     GrantToMakeWebRequests? post(
       RulesVersion rules,
       Origin site,
-      SignIn? signIn, {
-      required Map<BotPool, SignIn> leasedNow,
-      required Set<SignIn> pooled,
+      GoesAs goesAs, {
+      Set<SignIn> pooled = const {},
     }) => webRequestGrantOf(
       rules,
       rules.webRequestsGrantFor(
         site,
         path('/v3/conversations/x/activities'),
-        signIn,
-        leasedNow: leasedNow,
+        goesAs,
         pooled: pooled,
-        replyEndpoint: null,
+        postEndpoint: null,
         at: null,
       ),
     );
 
-    test('matches the bot leased from that pool, and only it', () {
+    test("matches a request going as that pool's leased bot, and only it", () {
       expect(
-        post(
-          leasing,
-          teams,
-          researcher1,
-          leasedNow: {agents: researcher1},
-          pooled: pool,
-        ),
+        post(leasing, teams, GoesAsBotLeasedFrom(agents), pooled: pool),
         leasedGrant,
       );
-      // Another bot of the same pool, leased to another trajectory.
       expect(
-        post(
-          leasing,
-          teams,
-          reviewer2,
-          leasedNow: {agents: researcher1},
-          pooled: pool,
-        ),
+        post(leasing, teams, GoesAsBotLeasedFrom(github), pooled: pool),
         isNull,
       );
       expect(
-        post(
-          leasing,
-          docs,
-          researcher1,
-          leasedNow: {agents: researcher1},
-          pooled: pool,
-        ),
+        post(leasing, docs, GoesAsBotLeasedFrom(agents), pooled: pool),
         isNull,
       );
     });
 
-    test('matches nothing once the lease ends', () {
-      expect(
-        post(leasing, teams, researcher1, leasedNow: const {}, pooled: pool),
-        isNull,
-      );
+    test('never matches a request going as a bot by name', () {
+      expect(post(leasing, teams, GoesAsSignIn(researcher1)), isNull);
     });
 
-    test('matches nothing for a bot leased from another pool', () {
-      expect(
-        post(
-          leasing,
-          teams,
-          researcher1,
-          leasedNow: {github: researcher1},
-          pooled: pool,
-        ),
-        isNull,
-      );
-    });
-
-    test('never matches a request under no sign-in', () {
-      expect(
-        post(
-          leasing,
-          teams,
-          null,
-          leasedNow: {agents: researcher1},
-          pooled: pool,
-        ),
-        isNull,
-      );
+    test('never matches a request going as nobody', () {
+      expect(post(leasing, teams, const GoesAsNobody()), isNull);
     });
 
     test('a pooled bot is never granted by name', () {
       final byNameGrant = GrantToMakeWebRequests(
         ToAddressesUnder(everywhere),
         GoesAsSignIn(researcher1),
+        keeps: const KeepsWholeBody(),
       );
       final byName = allowing([byNameGrant]);
-      // researcher1 is leased to another trajectory: the grant by name
+      // researcher1 may be leased to another trajectory: the grant by name
       // must not let this one post as it.
       expect(
-        post(byName, teams, researcher1, leasedNow: const {}, pooled: pool),
+        post(byName, teams, GoesAsSignIn(researcher1), pooled: pool),
         isNull,
       );
       // Out of every pool, the same grant holds.
-      expect(
-        post(byName, teams, researcher1, leasedNow: const {}, pooled: const {}),
-        byNameGrant,
-      );
+      expect(post(byName, teams, GoesAsSignIn(researcher1)), byNameGrant);
     });
 
-    test('a pooled bot this trajectory leases goes by the leased grant, '
-        'even beside a grant by name', () {
-      final both = allowing([
-        leasedGrant,
-        GrantToMakeWebRequests(
-          ToAddressesUnder(everywhere),
-          GoesAsSignIn(researcher1),
-        ),
-      ]);
-      expect(
-        post(
-          both,
-          teams,
-          researcher1,
-          leasedNow: {agents: researcher1},
-          pooled: pool,
-        ),
-        leasedGrant,
+    test('a grant by name and a grant by lease each answer only their own '
+        'requests', () {
+      final byNameGrant = GrantToMakeWebRequests(
+        ToAddressesUnder(everywhere),
+        GoesAsSignIn(researcher1),
+        keeps: const KeepsWholeBody(),
       );
+      final both = allowing([leasedGrant, byNameGrant]);
+      expect(post(both, teams, GoesAsBotLeasedFrom(agents)), leasedGrant);
+      expect(post(both, teams, GoesAsSignIn(researcher1)), byNameGrant);
     });
 
     test('reads back as it was written', () {
@@ -758,7 +776,7 @@ void main() {
     });
   });
 
-  group('a reply through a driver', () {
+  group('a post through a driver', () {
     AddressInExternalSystem address(String s) =>
         AddressInExternalSystem.parse(s)!;
     final family = address('whatsapp-linked:120363@g.us');
@@ -766,42 +784,44 @@ void main() {
     final camWhatsapp = SignIn.parse('cam-whatsapp')!;
     final inFamily = (address: family, containingAddress: null);
 
-    RulesVersion replying(List<MayReplyThroughDriver> rows) => RulesVersion(
+    RulesVersion posting(List<MayPostThroughDriver> rows) => RulesVersion(
       entry,
       RulesTable.of(
+        askWhetherToGoOn: askWhetherToGoOn,
         startingModel: startingModel,
         people: PersonAccounts.of({}),
         rules: rows,
       )!,
     );
-    MayReplyThroughDriver row(
+    MayPostThroughDriver row(
       String name, {
       Where where = const Anywhere(),
       SignIn? goesAs,
-    }) => MayReplyThroughDriver(
+    }) => MayPostThroughDriver(
       name: RuleName.parse(name)!,
       where: where,
       goesAs: goesAs ?? camWhatsapp,
     );
-    final anywhere = replying([row('family-replies')]);
+    final anywhere = posting([row('family-posts')]);
 
-    ReplyGrant? reply(
+    PostGrant? post(
       RulesVersion rules,
       AddressInExternalSystem to, {
       TrajectoryAddress? at,
       Set<SignIn> pooled = const {},
-    }) => rules.replyGrantFor(
-      replyEndpoint: RepliesThroughDriverToAddress(to),
+    }) => rules.postGrantFor(
+      postEndpoint: PostsThroughDriverToAddress(to),
       leasedNow: const {},
       pooled: pooled,
       at: at,
     );
 
     test("goes as the row's sign-in, to the trajectory's own address", () {
-      expect(reply(anywhere, family, at: inFamily), (
-        to: RepliesThroughDriverToAddress(family),
+      expect(post(anywhere, family, at: inFamily), (
+        to: PostsThroughDriverToAddress(family),
         signIn: camWhatsapp,
-        row: RuleName.parse('family-replies')!,
+        goesAs: GoesAsSignIn(camWhatsapp),
+        row: RuleName.parse('family-posts')!,
         version: entry,
       ));
     });
@@ -810,9 +830,9 @@ void main() {
         'echoing the endpoint', () {
       // The check makes the two addresses equal, so only identity shows
       // which side the destination came from.
-      final inbound = RepliesThroughDriverToAddress(family);
-      final grant = anywhere.replyGrantFor(
-        replyEndpoint: inbound,
+      final inbound = PostsThroughDriverToAddress(family);
+      final grant = anywhere.postGrantFor(
+        postEndpoint: inbound,
         leasedNow: const {},
         pooled: const {},
         at: inFamily,
@@ -822,80 +842,86 @@ void main() {
     });
 
     test('never to an address that is not the trajectory\'s own', () {
-      expect(reply(anywhere, work, at: inFamily), isNull);
+      expect(post(anywhere, work, at: inFamily), isNull);
     });
 
     test('never from a trajectory with no conversation', () {
-      expect(reply(anywhere, family), isNull);
+      expect(post(anywhere, family), isNull);
     });
 
     test("only where the row's where covers", () {
-      final onlyWork = replying([row('work', where: InMission(work))]);
-      expect(reply(onlyWork, family, at: inFamily), isNull);
-      final onlyFamily = replying([row('family', where: InMission(family))]);
-      expect(reply(onlyFamily, family, at: inFamily)?.signIn, camWhatsapp);
+      final onlyWork = posting([row('work', where: InMission(work))]);
+      expect(post(onlyWork, family, at: inFamily), isNull);
+      final onlyFamily = posting([row('family', where: InMission(family))]);
+      expect(post(onlyFamily, family, at: inFamily)?.signIn, camWhatsapp);
     });
 
     test('never as a pooled sign-in, which is granted only by lease', () {
       expect(
-        reply(anywhere, family, at: inFamily, pooled: {camWhatsapp}),
+        post(anywhere, family, at: inFamily, pooled: {camWhatsapp}),
         isNull,
       );
     });
 
-    test('is covered by no web reply row, and covers no web reply', () {
+    test('is covered by no web post row, and covers no web post', () {
       final webOnly = version(
         webRequests: [
           GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
+            ToTrajectoryConversation.of([teams])!,
             GoesAsSignIn(bot),
+            keeps: const KeepsWholeBody(),
           ),
         ],
       );
-      expect(reply(webOnly, family, at: inFamily), isNull);
+      expect(post(webOnly, family, at: inFamily), isNull);
       // Both kinds in one table, so each endpoint has a wrong row to pick.
       final both = RulesVersion(
         entry,
         RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
           startingModel: startingModel,
           people: PersonAccounts.of({}),
-          rules: [row('family-replies'), ...webOnly.rules.rules],
+          rules: [row('family-posts'), ...webOnly.rules.rules],
         )!,
       );
-      final webEndpoint = RepliesUnderWebAddress(
+      final webEndpoint = PostsUnderWebAddress(
         under(teams, '/amer/v3/conversations/19%3Aabc/'),
       );
-      final webGrant = both.replyGrantFor(
-        replyEndpoint: webEndpoint,
+      final webGrant = both.postGrantFor(
+        postEndpoint: webEndpoint,
         leasedNow: const {},
         pooled: const {},
         at: inFamily,
       );
       expect((webGrant?.signIn, webGrant?.to), (bot, webEndpoint));
-      final driverGrant = reply(both, family, at: inFamily);
+      final driverGrant = post(both, family, at: inFamily);
       expect(
         (driverGrant?.signIn, driverGrant?.to),
-        (camWhatsapp, RepliesThroughDriverToAddress(family)),
+        (camWhatsapp, PostsThroughDriverToAddress(family)),
       );
     });
 
-    test('lets no raw web request through an own-reply-endpoint row', () {
-      final ownReply = version(
+    test('lets no raw web request through an trajectory-conversation row', () {
+      final ownPost = version(
         webRequests: [
           GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
+            ToTrajectoryConversation.of([teams])!,
             GoesAsSignIn(bot),
+            keeps: const KeepsWholeBody(),
           ),
         ],
       );
-      ({RuleName row, EntryId version, RedirectRule redirects})? requestUnder(
-        ReplyEndpoint endpoint,
-      ) => ownReply.webRequestsGrantFor(
+      ({
+        RuleName row,
+        EntryId version,
+        RedirectRule redirects,
+        ResponseBodyRule keeps,
+      })?
+      requestUnder(PostEndpoint endpoint) => ownPost.webRequestsGrantFor(
         teams,
         path('/amer/v3/conversations/19%3Aabc/activities'),
-        bot,
-        replyEndpoint: endpoint,
-        leasedNow: const {},
+        GoesAsSignIn(bot),
+        postEndpoint: endpoint,
         pooled: const {},
         at: inFamily,
       );
@@ -904,22 +930,23 @@ void main() {
       // nothing.
       expect(
         requestUnder(
-          RepliesUnderWebAddress(
+          PostsUnderWebAddress(
             under(teams, '/amer/v3/conversations/19%3Aabc/'),
           ),
         )?.row,
         RuleName.parse('request-0')!,
       );
-      expect(requestUnder(RepliesThroughDriverToAddress(family)), isNull);
+      expect(requestUnder(PostsThroughDriverToAddress(family)), isNull);
     });
 
     test('reads back as it was written, and strictly', () {
       final back = readBack(anywhere);
-      expect(back.rules.single, isA<MayReplyThroughDriver>());
+      expect(back.rules.single, isA<MayPostThroughDriver>());
       expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
       JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
         jsonEncode({
-          'format': 'v2',
+          'format': 'v4',
+          'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': startingModel.toJson(),
           'people': <String, Object?>{},
           'rules': [
@@ -929,7 +956,7 @@ void main() {
       );
       expect(
         () => RulesTable.fromJson(
-          rowJson({'kind': 'replyThroughDriver', 'goesAs': 'Not A Sign-In'}),
+          rowJson({'kind': 'postThroughDriver', 'goesAs': 'Not A Sign-In'}),
         ),
         throwsA(
           isA<FormatException>().having(
@@ -940,13 +967,13 @@ void main() {
         ),
       );
       expect(
-        () => RulesTable.fromJson(rowJson({'kind': 'replyThroughDriver'})),
+        () => RulesTable.fromJson(rowJson({'kind': 'postThroughDriver'})),
         throwsA(isA<FormatException>()),
       );
       expect(
         () => RulesTable.fromJson(
           rowJson({
-            'kind': 'replyThroughDriver',
+            'kind': 'postThroughDriver',
             'goesAs': 'cam-whatsapp',
             'to': 'anywhere',
           }),
@@ -956,70 +983,59 @@ void main() {
     });
 
     group('and the format a table is written in', () {
-      final webReply = version(
-        webRequests: [
-          GrantToMakeWebRequests(
-            ToOwnReplyEndpoint.of([teams])!,
-            GoesAsSignIn(bot),
-          ),
-        ],
-      );
-
-      test('a table with a driver row needs v2, and one without, v1', () {
-        expect(anywhere.rules.oldestFormatHolding, RulesTableFormat.v2);
-        expect(anywhere.rules.toJson().string('format'), 'v2');
-        expect(webReply.rules.oldestFormatHolding, RulesTableFormat.v1);
-        expect(webReply.rules.toJson().string('format'), 'v1');
+      test('every table is written as v4, with no row or with any', () {
+        expect(anywhere.rules.toJson().string('format'), 'v4');
+        expect(version().rules.toJson().string('format'), 'v4');
       });
 
-      test('a table with a driver row is never written as v1', () {
-        expect(anywhere.rules.toJsonAs(RulesTableFormat.v1), isNull);
-        expect(
-          anywhere.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
-          'v2',
-        );
-        expect(
-          webReply.rules.toJsonAs(RulesTableFormat.v2)?.string('format'),
-          'v2',
-        );
-      });
-
-      test('a v1 table holding a driver row is refused, naming the row', () {
-        final asV1 = JsonObject.decode(
-          jsonEncode(anywhere.rules.toJsonAs(RulesTableFormat.v2)),
-        ).withFields({'format': 'v1'});
-        expect(
-          () => RulesTable.fromJson(asV1),
-          throwsA(
-            isA<FormatException>().having(
-              (e) => e.message,
-              'message',
-              contains(
-                'rulesTable.rules[0].allows.kind: replyThroughDriver is not '
-                'in format v1',
+      test('a table in any other format is refused, whatever its rows', () {
+        for (final other in ['v1', 'v2', 'v3', 'v5']) {
+          final asOther = JsonObject.decode(jsonEncode(anywhere.rules.toJson()))
+              .withFields({'format': other});
+          expect(
+            () => RulesTable.fromJson(asOther),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                contains('rulesTable.format'),
               ),
             ),
-          ),
-        );
+            reason: other,
+          );
+        }
       });
     });
   });
 
   group("a Graph folder's patterns", () {
     const folderAt = '/v1.0/drives/b!d_1/items/01F';
-    RedirectRule? redirects(Origin site, String raw, [SignIn? signIn]) {
+    RedirectRule? redirects(Origin site, String raw, [GoesAs? goesAs]) {
       final granted = rules.fetchGrantFor(
         site,
         path(raw),
-        signIn ?? bot,
-        leasedNow: const {},
+        goesAs ?? GoesAsSignIn(bot),
         pooled: const {},
         at: null,
       );
       if (granted == null) return null;
-      expect(fetchGrantOf(rules, granted), folderGrant);
+      expect(fetchGrantOf(rules, granted), anyOf(listingGrant, fileGrant));
       return granted.redirects;
     }
+
+    test('keeps only the listing fields of a listing, and all of a file', () {
+      ResponseBodyRule? keeps(String raw) => rules
+          .fetchGrantFor(
+            graph,
+            path(raw),
+            GoesAsSignIn(bot),
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps;
+      expect(keeps('$folderAt/children?\$select=name,size'), listingFields);
+      expect(keeps('$folderAt:/a.docx:/content'), const KeepsWholeBody());
+    });
 
     test(
       "reads the folder's listing only with a \$select of chosen fields",
@@ -1115,15 +1131,18 @@ void main() {
         rules.fetchGrantFor(
           graph,
           path('$folderAt/children'),
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: null,
         ),
         isNull,
       );
       expect(
-        redirects(graph, '$folderAt/children', SignIn.parse('other-bot')),
+        redirects(
+          graph,
+          '$folderAt/children',
+          GoesAsSignIn(SignIn.parse('other-bot')!),
+        ),
         isNull,
       );
     });
@@ -1260,6 +1279,7 @@ void main() {
         GrantToFetch(
           FromAddressesUnder(under(docs, '/leased/')),
           GoesAsBotLeasedFrom(agents),
+          keeps: const KeepsWholeBody(),
         ),
       ],
     );
@@ -1281,18 +1301,21 @@ void main() {
     ]) {
       for (final (site, raw) in cases) {
         for (final signIn in [null, bot, other]) {
-          // Granted now, or once signIn is the bot leased from the pool.
+          // Granted as signIn by name, or as nobody, or as the bot
+          // leased from the pool, which signIn may be.
           final grantedSomehow =
               [
-                const <BotPool, SignIn>{},
-                if (signIn != null) {agents: signIn},
+                switch (signIn) {
+                  null => const GoesAsNobody(),
+                  final named => GoesAsSignIn(named),
+                },
+                if (signIn != null) GoesAsBotLeasedFrom(agents),
               ].any(
-                (leasedNow) =>
+                (goesAs) =>
                     withPool.fetchGrantFor(
                       site,
                       path(raw),
-                      signIn,
-                      leasedNow: leasedNow,
+                      goesAs,
                       pooled: pooled,
                       at: null,
                     ) !=
@@ -1337,15 +1360,77 @@ void main() {
     expect(const GoesAsNobody() == GoesAsSignIn(bot), isFalse);
     expect(GoesAsSignIn(bot) == const GoesAsNobody(), isFalse);
     final docsRoot = FromAddressesUnder(under(docs, '/'));
+    const whole = KeepsWholeBody();
     expect(
-      GrantToFetch(docsRoot, const GoesAsNobody()) ==
-          GrantToFetch(docsRoot, GoesAsSignIn(bot)),
+      GrantToFetch(docsRoot, const GoesAsNobody(), keeps: whole) ==
+          GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: whole),
       isFalse,
     );
     expect(
-      GrantToFetch(docsRoot, GoesAsSignIn(bot)) ==
-          GrantToFetch(docsRoot, GoesAsSignIn(SignIn.parse('other-bot')!)),
+      GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: whole) ==
+          GrantToFetch(
+            docsRoot,
+            GoesAsSignIn(SignIn.parse('other-bot')!),
+            keeps: whole,
+          ),
       isFalse,
+    );
+  });
+
+  test('grants differing only in what they keep are different grants', () {
+    final docsRoot = FromAddressesUnder(under(docs, '/'));
+    GrantToFetch keeping(ResponseBodyRule keeps) =>
+        GrantToFetch(docsRoot, GoesAsSignIn(bot), keeps: keeps);
+    expect(keeping(const KeepsWholeBody()) == keeping(listingFields), isFalse);
+    expect(keeping(listingFields) == keeping(const KeepsWholeBody()), isFalse);
+    final namesOnly = KeepsJsonFields(
+      JsonFieldsToKeep.of({name('name'): const KeptScalar()})!,
+    );
+    expect(keeping(listingFields) == keeping(namesOnly), isFalse);
+    // Built twice, one rule: equal, and equal hashes.
+    final again = KeepsJsonFields(
+      JsonFieldsToKeep.of({name('name'): const KeptScalar()})!,
+    );
+    expect(keeping(namesOnly), keeping(again));
+    expect(keeping(namesOnly).hashCode, keeping(again).hashCode);
+  });
+
+  test("the lookups answer the granting row's keep rule", () {
+    expect(
+      fetch(
+        graph,
+        '/v1.0/drives/b!d_1/items/01F/children'
+        r'?$select=name,size,lastModifiedDateTime,folder',
+        GoesAsSignIn(bot),
+      )?.keeps,
+      isA<KeepsJsonFields>(),
+    );
+    expect(
+      rules
+          .fetchGrantFor(
+            graph,
+            path(
+              r'/v1.0/drives/b!d_1/items/01F/children'
+              r'?$select=name,size,lastModifiedDateTime,folder',
+            ),
+            GoesAsSignIn(bot),
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps,
+      same(listingFields),
+    );
+    expect(
+      rules
+          .fetchGrantFor(
+            docs,
+            path('/a'),
+            const GoesAsNobody(),
+            pooled: const {},
+            at: null,
+          )
+          ?.keeps,
+      isA<KeepsWholeBody>(),
     );
   });
 
@@ -1564,23 +1649,26 @@ void main() {
         },
         {
           ...requestGrant,
-          'to': {'kind': 'ownReplyEndpoint'},
-        },
-        {
-          ...requestGrant,
-          'to': {'kind': 'ownReplyEndpoint', 'onOneOf': const <Object?>[]},
+          'to': {'kind': 'trajectoryConversation'},
         },
         {
           ...requestGrant,
           'to': {
-            'kind': 'ownReplyEndpoint',
+            'kind': 'trajectoryConversation',
+            'onOneOf': const <Object?>[],
+          },
+        },
+        {
+          ...requestGrant,
+          'to': {
+            'kind': 'trajectoryConversation',
             'onOneOf': ['not an origin'],
           },
         },
         {
           ...requestGrant,
           'to': {
-            'kind': 'ownReplyEndpoint',
+            'kind': 'trajectoryConversation',
             'onOneOf': ['https://smba.trafficmanager.net'],
             'prefix': from,
           },

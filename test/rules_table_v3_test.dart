@@ -11,8 +11,22 @@ import 'package:is_shapes/is_shapes.dart'
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show FollowsNoRedirect, RedirectRule, RedirectsStayUnder, RedirectsTo;
+    show
+        FollowsNoRedirect,
+        JsonFieldName,
+        JsonFieldsToKeep,
+        KeepsJsonFields,
+        KeepsWholeBody,
+        KeptScalar,
+        RedirectRule,
+        RedirectsStayUnder,
+        RedirectsTo,
+        ResponseBodyRule;
 import 'package:test/test.dart';
+
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
 
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
@@ -35,6 +49,7 @@ void main() {
       PathPattern.parse('/v1.0/drives/$drive/items/01F:/{name}:/content')!,
     ])!,
     GoesAsSignIn(bot),
+    keeps: const KeepsWholeBody(),
   );
   final teamDrive = MayFetch(
     name: row('reads-team-drive'),
@@ -52,6 +67,7 @@ void main() {
   }) =>
       MayFollowRedirect(name: row(name), where: where, to: redirectsTo(sites));
   RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
+    askWhetherToGoOn: askWhetherToGoOn,
     startingModel: startingModel,
     people: PersonAccounts.of({}),
     rules: rules,
@@ -60,9 +76,10 @@ void main() {
       RulesVersion(entry, tableOf(rules)!);
   RulesTable readBack(RulesTable table) =>
       RulesTable.fromJson(JsonObject.decode(jsonEncode(table.toJson())));
-  JsonObject tableJson(String format, List<Object?> rules) => JsonObject.decode(
+  JsonObject tableJson(List<Object?> rules) => JsonObject.decode(
     jsonEncode({
-      'format': format,
+      'format': 'v4',
+      'askWhetherToGoOn': askWhetherToGoOnWords,
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
       'rules': rules,
@@ -83,18 +100,18 @@ void main() {
       EntryId version,
       RedirectRule redirects,
       Set<RuleName> redirectRows,
+      ResponseBodyRule keeps,
     })?
     fetch(
       RulesVersion rules, {
       Origin? site,
       WebPath? at,
-      SignIn? signIn,
+      GoesAs goesAs = const GoesAsNobody(),
       TrajectoryAddress? where,
     }) => rules.fetchGrantFor(
       site ?? graph,
       at ?? drivePath,
-      signIn,
-      leasedNow: const {},
+      goesAs,
       pooled: const {},
       at: where,
     );
@@ -105,7 +122,7 @@ void main() {
           teamDrive,
           redirect('to-team-site', [teamSite]),
         ]),
-        signIn: bot,
+        goesAs: GoesAsSignIn(bot),
       );
       expect(granted?.row, row('reads-team-drive'));
       expect(granted?.redirects, redirectsTo([teamSite]));
@@ -113,7 +130,7 @@ void main() {
     });
 
     test('is the only way a pattern grant follows a redirect', () {
-      final granted = fetch(versionOf([teamDrive]), signIn: bot);
+      final granted = fetch(versionOf([teamDrive]), goesAs: GoesAsSignIn(bot));
       expect(granted?.redirects, const FollowsNoRedirect());
       expect(granted?.redirectRows, isEmpty);
     });
@@ -124,10 +141,14 @@ void main() {
         redirect('to-team-site', [teamSite], where: InMission(finance)),
       ]);
       expect(
-        fetch(rules, signIn: bot, where: inFinance)?.redirects,
+        fetch(rules, goesAs: GoesAsSignIn(bot), where: inFinance)?.redirects,
         redirectsTo([teamSite]),
       );
-      final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+      final inLegalGrant = fetch(
+        rules,
+        goesAs: GoesAsSignIn(bot),
+        where: inLegal,
+      );
       expect(inLegalGrant?.redirects, const FollowsNoRedirect());
       expect(inLegalGrant?.redirectRows, isEmpty);
     });
@@ -139,11 +160,15 @@ void main() {
           MayFetch(
             name: row('reads-under-prefix'),
             where: const Anywhere(),
-            grant: GrantToFetch(FromAddressesUnder(prefix), GoesAsSignIn(bot)),
+            grant: GrantToFetch(
+              FromAddressesUnder(prefix),
+              GoesAsSignIn(bot),
+              keeps: const KeepsWholeBody(),
+            ),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
-        signIn: bot,
+        goesAs: GoesAsSignIn(bot),
       );
       expect(granted?.redirects, RedirectsStayUnder(prefix));
       expect(granted?.redirectRows, isEmpty);
@@ -155,6 +180,7 @@ void main() {
           MayFetchFromAnyAddress(
             name: row('fetch-anything'),
             where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
@@ -170,6 +196,7 @@ void main() {
       final anything = MayFetchFromAnyAddress(
         name: row('fetch-anything'),
         where: const Anywhere(),
+        keeps: const KeepsWholeBody(),
       );
       final teamSitePages = MayFetch(
         name: row('reads-team-site'),
@@ -179,6 +206,7 @@ void main() {
             PathPattern.parse('/sites/finance/{name}')!,
           ])!,
           GoesAsSignIn(bot),
+          keeps: const KeepsWholeBody(),
         ),
       );
 
@@ -190,7 +218,7 @@ void main() {
           ]),
           site: teamSite,
           at: path('/sites/finance/budget'),
-          signIn: bot,
+          goesAs: GoesAsSignIn(bot),
         );
         expect(granted?.row, row('reads-team-site'));
         expect(granted?.redirects, const FollowsNoRedirect());
@@ -219,13 +247,21 @@ void main() {
           redirect('to-team-site', [teamSite]),
           redirect('to-onedrive', [oneDrive], where: InMission(finance)),
         ]);
-        final inFinanceGrant = fetch(rules, signIn: bot, where: inFinance);
+        final inFinanceGrant = fetch(
+          rules,
+          goesAs: GoesAsSignIn(bot),
+          where: inFinance,
+        );
         expect(inFinanceGrant?.redirects, redirectsTo([teamSite, oneDrive]));
         expect(inFinanceGrant?.redirectRows, {
           row('to-team-site'),
           row('to-onedrive'),
         });
-        final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+        final inLegalGrant = fetch(
+          rules,
+          goesAs: GoesAsSignIn(bot),
+          where: inLegal,
+        );
         expect(inLegalGrant?.redirects, redirectsTo([teamSite]));
         expect(inLegalGrant?.redirectRows, {row('to-team-site')});
       },
@@ -242,19 +278,16 @@ void main() {
         redirectsTo([teamSite, oneDrive]).sites,
       );
       expect(jsonEncode(back.toJson()), jsonEncode(rules.rules.toJson()));
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
-      expect(rules.rules.toJsonAs(RulesTableFormat.v2), isNull);
     });
 
     group('is refused when it', () {
-      JsonObject withTo(Object? to, {String format = 'v3'}) =>
-          tableJson(format, [
-            {
-              'name': 'r',
-              'where': 'anywhere',
-              'allows': {'kind': 'followRedirect', 'to': to},
-            },
-          ]);
+      JsonObject withTo(Object? to) => tableJson([
+        {
+          'name': 'r',
+          'where': 'anywhere',
+          'allows': {'kind': 'followRedirect', 'to': to},
+        },
+      ]);
 
       test('names no site', () {
         expect(
@@ -293,27 +326,23 @@ void main() {
           refusedNaming('rules[0].allows.to'),
         );
       });
-
-      test('is written in a format before v3', () {
-        expect(
-          () => RulesTable.fromJson(
-            withTo(['https://contoso.sharepoint.com'], format: 'v2'),
-          ),
-          refusedNaming('followRedirect is not in format v2'),
-        );
-      });
     });
   });
 
   group('an any-address row', () {
+    final namesOnly = KeepsJsonFields(
+      JsonFieldsToKeep.of({JsonFieldName.parse('name')!: const KeptScalar()})!,
+    );
     final rules = versionOf([
       MayFetchFromAnyAddress(
         name: row('fetch-anything'),
         where: InMission(finance),
+        keeps: namesOnly,
       ),
       MayMakeWebRequestsToAnyAddress(
         name: row('request-anything'),
         where: InMission(finance),
+        keeps: namesOnly,
       ),
     ]);
     final inFinance = (address: finance, containingAddress: null);
@@ -326,13 +355,13 @@ void main() {
         final granted = rules.fetchGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: inFinance,
         );
         expect(granted?.row, row('fetch-anything'));
         expect(granted?.redirects, const FollowsNoRedirect());
+        expect(granted?.keeps, namesOnly);
         expect(
           rules.couldEverFetch(
             anySite,
@@ -350,14 +379,14 @@ void main() {
       final granted = rules.webRequestsGrantFor(
         anySite,
         anyPath,
-        null,
-        leasedNow: const {},
+        const GoesAsNobody(),
         pooled: const {},
-        replyEndpoint: null,
+        postEndpoint: null,
         at: inFinance,
       );
       expect(granted?.row, row('request-anything'));
       expect(granted?.redirects, const FollowsNoRedirect());
+      expect(granted?.keeps, namesOnly);
     });
 
     test('never lets a request go as a sign-in', () {
@@ -365,8 +394,7 @@ void main() {
         rules.fetchGrantFor(
           anySite,
           anyPath,
-          bot,
-          leasedNow: const {},
+          GoesAsSignIn(bot),
           pooled: const {},
           at: inFinance,
         ),
@@ -386,10 +414,9 @@ void main() {
         rules.webRequestsGrantFor(
           anySite,
           anyPath,
-          bot,
-          leasedNow: const {},
+          GoesAsSignIn(bot),
           pooled: const {},
-          replyEndpoint: null,
+          postEndpoint: null,
           at: inFinance,
         ),
         isNull,
@@ -401,8 +428,7 @@ void main() {
         rules.fetchGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: inLegal,
         ),
@@ -412,70 +438,128 @@ void main() {
         rules.webRequestsGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
-          replyEndpoint: null,
+          postEndpoint: null,
           at: inLegal,
         ),
         isNull,
       );
     });
 
-    test("leaves a named site's grant to answer first, with its redirects", () {
-      final prefix = AddressPrefix.of(anySite, PathPrefix.parse('/')!);
-      final both = versionOf([
-        MayFetchFromAnyAddress(
-          name: row('fetch-anything'),
-          where: const Anywhere(),
-        ),
-        MayFetch(
-          name: row('reads-news'),
-          where: const Anywhere(),
-          grant: GrantToFetch(FromAddressesUnder(prefix), const GoesAsNobody()),
-        ),
-      ]);
-      final granted = both.fetchGrantFor(
-        anySite,
-        anyPath,
-        null,
-        leasedNow: const {},
-        pooled: const {},
-        at: null,
-      );
-      expect(granted?.row, row('reads-news'));
-      expect(granted?.redirects, RedirectsStayUnder(prefix));
+    group('beside a row of its own kind under no sign-in', () {
+      final prefix = AddressPrefix.of(anySite, PathPrefix.parse('/news/')!);
+      final pairs = {
+        'fetch': [
+          MayFetchFromAnyAddress(
+            name: row('fetch-anything'),
+            where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
+          ),
+          MayFetch(
+            name: row('reads-news'),
+            where: InMission(finance),
+            grant: GrantToFetch(
+              FromAddressesUnder(prefix),
+              const GoesAsNobody(),
+              keeps: namesOnly,
+            ),
+          ),
+        ],
+        'web request': [
+          MayMakeWebRequestsToAnyAddress(
+            name: row('request-anything'),
+            where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
+          ),
+          MayMakeWebRequests(
+            name: row('posts-news'),
+            where: InMission(finance),
+            grant: GrantToMakeWebRequests(
+              ToAddressesUnder(prefix),
+              const GoesAsNobody(),
+              keeps: namesOnly,
+            ),
+          ),
+        ],
+      };
+
+      for (final MapEntry(key: kind, value: both) in pairs.entries) {
+        test('is refused for a $kind, whichever row comes first', () {
+          expect(tableOf(both), isNull);
+          expect(tableOf(both.reversed), isNull);
+          final json = tableJson([for (final rule in both) rule.toJson()]);
+          expect(() => RulesTable.fromJson(json), refusedNaming('rules[1]'));
+          expect(
+            () => RulesTable.fromJson(json),
+            refusedNaming(both.first.name.value),
+          );
+        });
+      }
+
+      test('is not refused when the other row goes as someone', () {
+        expect(
+          tableOf([
+            pairs['fetch']!.first,
+            MayFetch(
+              name: row('reads-news-as-bot'),
+              where: const Anywhere(),
+              grant: GrantToFetch(
+                FromAddressesUnder(prefix),
+                GoesAsSignIn(bot),
+                keeps: namesOnly,
+              ),
+            ),
+          ]),
+          isNotNull,
+        );
+      });
+
+      test('is not refused when the rows cover no trajectory in common', () {
+        expect(
+          tableOf([
+            MayFetchFromAnyAddress(
+              name: row('fetch-anything'),
+              where: InMission(legal),
+              keeps: const KeepsWholeBody(),
+            ),
+            pairs['fetch']![1],
+          ]),
+          isNotNull,
+        );
+      });
     });
 
-    test('reads back as written, needs v3, and has no other column', () {
+    test('reads back as written, and has only kind and keeps', () {
       expect(
         jsonEncode(readBack(rules.rules).toJson()),
         jsonEncode(rules.rules.toJson()),
       );
-      expect(rules.rules.oldestFormatHolding, RulesTableFormat.v3);
+      const wholeBody = {'rule': 'wholeBody'};
       for (final kind in [
         'fetchFromAnyAddress',
         'makeWebRequestsToAnyAddress',
       ]) {
         expect(
           () => RulesTable.fromJson(
-            tableJson('v3', [
+            tableJson([
               {
                 'name': 'r',
                 'where': 'anywhere',
                 'allows': {
                   'kind': kind,
+                  'keeps': wholeBody,
                   'goesAs': {'kind': 'signIn', 'signIn': 'graph-reader'},
                 },
               },
             ]),
           ),
-          refusedNaming('rulesTable.rules[0].allows'),
+          refusedNaming('rulesTable.rules[0].allows: a key it does not know'),
           reason: kind,
         );
         expect(
           () => RulesTable.fromJson(
-            tableJson('v2', [
+            tableJson([
               {
                 'name': 'r',
                 'where': 'anywhere',
@@ -483,8 +567,8 @@ void main() {
               },
             ]),
           ),
-          refusedNaming('is not in format v2'),
-          reason: kind,
+          refusedNaming('keeps'),
+          reason: '$kind with no keeps',
         );
       }
     });

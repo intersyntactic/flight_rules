@@ -17,12 +17,26 @@ The design, and the reasons for it, are in
 
 Each row grants one thing, somewhere, under a name unique in the table.
 Rows only ever add, so an action is allowed exactly when some row covers
-it, and nothing decides which row wins.
+it, and nothing decides which row wins. No two fetch rows, nor two
+web-request rows, may be able to grant one request: for a trajectory both
+cover, going as the same sign-in (or both as nobody), to an address both
+reach. A table holding two such rows is refused and the refusal names
+both, even when they agree, so the order of rows never decides what a
+response keeps or where it may be redirected. An any-address row reaches
+every address under no sign-in, so it can't sit beside a row going as
+nobody for a trajectory it covers. A mission row and a trajectory row count
+as covering one trajectory, since the rules don't say which mission a
+trajectory's address is in.
 
 ```dart
 final table = RulesTable.of(
+  askWhetherToGoOn: AskWhetherToGoOnText.parse(
+    "We've gone {rounds} rounds without a person. Should we keep going?",
+  )!,
   startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
-  people: PersonAccounts.of({hart: {hartOnSlack, hartOnTeams}}),
+  people: PersonAccounts.of({
+    hart: {hartOnSlack, hartOnTeams},
+  }),
   rules: [
     MayChooseCallSettings(
       name: RuleName.parse('hart-claude-anything')!,
@@ -35,10 +49,15 @@ final table = RulesTable.of(
     MayFetch(
       name: RuleName.parse('finance-reads-ledger')!,
       where: InMission(financeChannel),
-      grant: GrantToFetch(FromAddressesUnder(ledgerApi), const GoesAsNobody()),
+      grant: GrantToFetch(
+        FromAddressesUnder(ledgerApi),
+        const GoesAsNobody(),
+        keeps: const KeepsWholeBody(),
+      ),
     ),
   ],
-); // null when two rows share a name, or a row names someone not on the list
+); // null when two rows share a name, a row names someone not on the
+// list, or two rows could grant one fetch or web request
 
 final newest = RulesVersion(rulesEntryId, table!);
 ```
@@ -59,7 +78,7 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayReplyThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
+  `MayPostThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
   and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
   act, and an any-address row names no sign-in, so it can't hand one to a
@@ -88,7 +107,7 @@ it and the version, so the logbook can say why something was allowed:
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the airlock's decision type, which
   this package can't name.
-- `fetchGrantFor`, `webRequestsGrantFor`, `replyGrantFor` and
+- `fetchGrantFor`, `webRequestsGrantFor`, `postGrantFor` and
   `couldEverFetch`, as below, each taking the trajectory's `at`.
 
 Whether a refusal is a withdrawal is the same lookup against an older
@@ -105,14 +124,20 @@ under `people.`.
 ```dart
 newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
-    researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
+    GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.webRequestsGrantFor(teams, replyPath, researcher1,
-    leasedNow: {teamsAgents: researcher1}, pooled: pooled,
-    replyEndpoint: startEntry.replyEndpoint, at: trajectoryAddress);
-    // the reply grant's row, while replyPath is under that endpoint
+newest.webRequestsGrantFor(teams, postPath, GoesAsBotLeasedFrom(teamsAgents),
+    pooled: pooled,
+    postEndpoint: startEntry.postEndpoint, at: trajectoryAddress);
+    // the post grant's row, while postPath is under that endpoint
 ```
+
+A request names the one grant it goes as: nobody, a sign-in by name, or
+whichever bot a pool has leased the trajectory. Only a row going as exactly
+that answers it, and a pooled bot is never granted by name. For a request
+going as a pool's leased bot, the airlock sends it as the bot that pool
+has leased the trajectory, and refuses it when there is none.
 
 Each grant method returns the row that allowed the request and its version,
 not just yes or no, so the airlock can record why it was allowed. It
@@ -120,7 +145,7 @@ returns too the `redirects` the request may
 follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
 to the driver in the `GrantedRequest`. It is the grant's own limit carried
 whole, never one cut from the request's path: an addresses-under grant
-gives `RedirectsStayUnder` its own prefix; a reply grant, the endpoint's
+gives `RedirectsStayUnder` its own prefix; a post grant, the endpoint's
 own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
 unless `MayFollowRedirect` rows cover the trajectory, when it is one
 redirect to any of their sites. `fetchGrantFor` also answers
@@ -168,8 +193,7 @@ as a bot leased to another.
   one site, each on https. Every such row covering a trajectory adds its
   sites, so no row is chosen over another, and with none a trajectory's
   pattern grants follow no redirect. A grant that follows redirects of its
-  own, such as a prefix grant, keeps them; which grant a fetch is under is
-  the first fetch row that covers it, as before. A fetch is never sent on
+  own, such as a prefix grant, keeps them. A fetch is never sent on
   to its own site, so a row listing only that site gives it nothing. The
   sites apply to fetches only, never to web requests.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
@@ -177,26 +201,49 @@ as a bot leased to another.
   may still follow a `MayFollowRedirect` row's sites; a web request never
   does), for one person's own
   box where they trust the agent with everything. They have no sign-in
-  column, so a request as someone still needs a row for its site, and a
-  row for that site answers before the any-address row does. A rules
+  column, so a request as someone still needs a row for its site. A rules
   version is a logbook entry, so the logbook shows whenever one is in force.
-- Formats: `v1` holds the first four kinds, `v2` adds
-  `replyThroughDriver`, and `v3` adds `followRedirect`,
-  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`. A reader refuses
-  a kind its table's format doesn't hold.
-- `ToOwnReplyEndpoint`: one row covers every trajectory its `where` covers,
-  while each trajectory's conversation is its own, so a grant to reply names
+- `keeps`: every fetch and web-request grant, and both any-address rows,
+  says what of a response reaches the trajectory, as
+  is_web_request_vocabulary's `ResponseBodyRule`: `{"rule": "wholeBody"}`,
+  or `{"rule": "jsonFields", "fields": {…}}`, an allowlist of JSON fields at
+  any depth, each `true` or holding its own fields. A `jsonFields` rule
+  may add `"morePages": true`: the kept body then also says, as `true` or
+  `false` under `@morePages`, whether the site (Microsoft Graph, or any
+  OData service) wrote an `@odata.nextLink`. The link itself, a full
+  address that can carry a token, never comes back. A grant writes it as
+  `"keeps"` beside `from` or `to` and `goesAs`, and an any-address row
+  beside its `kind`. It is required, so no row keeps the whole body without
+  saying so. `fetchGrantFor` and `webRequestsGrantFor` answer the row's
+  rule as `keeps`, and the airlock copies it whole into the granted
+  request, where `GrantedRequest.under` refuses one that doesn't pair with
+  what the request proposed to keep. An allowlist names fields, not what
+  they hold, and one name can mean two things: a Graph listing's `url`
+  under `thumbnails`, and `webUrl` under an anonymous sharing link's
+  `link`, are links that work without a sign-in. Name the fields a tool
+  needs, as a folder listing keeps `value`'s `name`, `size`,
+  `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
+  so Graph's `@microsoft.graph.downloadUrl` never can.
+- Format: every table is `v4`, and a reader refuses any other. In `v4`
+  every grant row carries `keeps`, and the table carries
+  `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
+  conversation when its hops run out, holding `{rounds}` exactly once (at
+  most 1000 UTF-16 code units, so a character outside the Basic
+  Multilingual Plane, such as most emoji, counts as two; no other brace, no
+  control character but newline). Its refusal names the field, never the words.
+- `ToTrajectoryConversation`: one row covers every trajectory its `where` covers,
+  while each trajectory's conversation is its own, so a grant to post names
   the role, and the airlock passes in the endpoint from the trajectory's
   start entry. The endpoint comes from an inbound event, so the grant names
   the origins it may be on, and never none. The endpoint is
-  is_conversation_vocabulary's `ReplyEndpoint`. Under a
-  `RepliesUnderWebAddress`, as Teams takes replies, the grant lets through
+  is_conversation_vocabulary's `PostEndpoint`. Under a
+  `PostsUnderWebAddress`, as Teams takes posts, the grant lets through
   web requests under the endpoint's prefix. Under a
-  `RepliesWithPinnedBodyFields` it lets none through: the conversation is
+  `PostsWithPinnedBodyFields` it lets none through: the conversation is
   named in the request's body, which these rules never read. There,
-  `replyGrantFor` says only whether, and as whom, the trajectory may reply
-  at all, with the row that allowed it. Every reply grant names its `to`,
-  where the reply is sent, and the airlock sends there and nowhere else.
+  `postGrantFor` says only whether, and as whom, the trajectory may post
+  at all, with the row that allowed it. Every post grant names its `to`,
+  where the post is sent, and the airlock sends there and nowhere else.
   For a driver endpoint, `to` is built from the trajectory's own address.
   For a web endpoint it is the endpoint passed in, whose origin the rows
   checked.

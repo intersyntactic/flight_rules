@@ -10,6 +10,10 @@ import 'package:test/test.dart';
 
 import 'one_action_tools.dart';
 
+const askWhetherToGoOnWords =
+    "We've gone {rounds} rounds without a person. Should we keep going?";
+final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
 void main() {
   final git = ProgramName.parse('git')!;
   final pandoc = ProgramName.parse('pandoc')!;
@@ -201,6 +205,7 @@ void main() {
       {...good, 'whatMayLeaveThisMachine': <String, Object?>{}},
       {
         ...good,
+        'askWhetherToGoOn': askWhetherToGoOnWords,
         'startingModel': {'signIn': 'claude-team', 'model': 'claude-opus-5-5'},
       },
       {...good}..remove('programsNetwork'),

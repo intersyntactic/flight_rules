@@ -162,9 +162,9 @@ match over the rows, not a logbook read.
   `startingModel` can change between versions too.
 - **A call whose choice is withdrawn falls back and tells the person**
   (Nick, 28 Nov). It goes as the newest `startingModel`, recorded as
-  `FromStartingModel`. The airlock can't reply, so its decision records
-  that the choice was withdrawn. The program that posts the trajectory's
-  replies reads that and tells the person; whether that's the loop or the
+  `FromStartingModel`. The airlock can't post, so its decision records
+  that the choice was withdrawn. The program that writes the trajectory's
+  posts reads that and tells the person; whether that's the loop or the
   docking station is still to settle with them. The alternative, refusing
   the call until someone chooses again, was turned down: a trajectory that
   stalls until someone happens to look is worse than one that keeps going
@@ -187,20 +187,14 @@ match over the rows, not a logbook read.
   safe. The command refusing unreadable versions, and the sender table
   letting only the docking station write the kind, keep this from happening
   by accident.
-- **Each rules entry names its format, and the command writes only a format
-  every live reader knows.** Reading its own write back can't catch a
-  reader that is behind: a docking station that writes format 2 while the
-  airlock reads only format 1 would turn every action off until the airlock
-  is upgraded. So the command takes a setting for which format it writes,
-  defaulting to the oldest format every live reader knows, as decisions do
-  with `decisionFormat`. Readers learn a format first; writers move to it
-  after. Each format holds a fixed set of row kinds (`v1` the first four,
-  `v2` also `replyThroughDriver`, `v3` also `followRedirect`,
-  `fetchFromAnyAddress` and `makeWebRequestsToAnyAddress`), so the command writes with
-  `toJsonAs(format)`, which refuses a table holding a kind that format
-  can't, and a reader refuses such a table too. A new kind always comes
-  with a new format, so the format a table names is enough to know who can
-  read it.
+- **Each rules entry names its format, and a reader reads only its own.**
+  A log is read only by the lifetime that wrote it, so a new format comes
+  with a fresh logbook: the rules version in the new format is written
+  first, then the readers that know it start. A reader refuses any other
+  format whole, so a table written for another reader is never half read.
+  `v4` is the only format: every grant row says what of a response it
+  `keeps`, and the table holds `askWhetherToGoOn`, the words posted when a
+  trajectory's hops run out.
 
 ### allows
 
@@ -221,15 +215,15 @@ Each kind of row is its own class, named for what it grants:
   `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
   is_tool_definition_vocabulary.
-- `MayReplyThroughDriver(goesAs)`: the trajectory may reply as the sign-in
+- `MayPostThroughDriver(goesAs)`: the trajectory may post as the sign-in
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's
-  `RepliesThroughDriverToAddress`). It covers only a reply whose endpoint's
-  address is the trajectory's own. `replyGrantFor` is the only place that
+  `PostsThroughDriverToAddress`). It covers only a post whose endpoint's
+  address is the trajectory's own. `postGrantFor` is the only place that
   check lives, and its answer names the destination, built from the
-  trajectory's address, so the airlock sends only where it was told. A reply is always sent as
+  trajectory's address, so the airlock sends only where it was told. A post is always sent as
   someone, so `goesAs` is a sign-in, never nobody. When two driver rows
-  cover a reply, the first in the table decides which account sends. A row
+  cover a post, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;
   that waits for a second driver.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
@@ -241,8 +235,13 @@ Each kind of row is its own class, named for what it grants:
   request. A Graph `/content` read answers with a signed download on the
   drive's SharePoint site, and a team site and a OneDrive are different
   sites, so a row lists several. The row is keyed by `where` alone and
-  names no grant row: when two grant rows cover one fetch, nothing has to
-  decide whose redirect applies, and rows only add. A grant that follows
+  names no grant row, and rows only add. No two grant rows can cover one
+  fetch: a table holding two fetch rows, or two web-request rows, that
+  could grant one request (a trajectory both cover, the same `goesAs`, an
+  address both reach) is refused, even when they agree, so the order of
+  rows never decides what a response keeps or which redirect applies. An
+  any-address row reaches every address under no sign-in, so it can't sit
+  beside a row going as nobody whose `where` meets its own. A grant that follows
   redirects of its own keeps them and gains none, because the wire carries
   one redirect rule per request, and joining a signed same-prefix rule to
   an unsigned one would let an outside site pick a hop that goes out
@@ -342,7 +341,7 @@ relative to it, so the rules reader prefixes `people.`.
      refused choice changes no call: calls keep going as the newest allowed
      choice, or `startingModel`.
 
-   The agent loop tells the person each choice's outcome as a reply:
+   The agent loop tells the person each choice's outcome as a post:
    allowed, refused, or later withdrawn (Nick, 1 Dec).
 3. Every model call takes its sign-in, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
@@ -386,7 +385,8 @@ rules:
     needs first: okay from hart
   - name: finance-reads-ledger
     where: in mission teams:19:finance@thread.v2
-    allows: fetch from addresses under https://ledger.example/api/, as nobody
+    allows: fetch from addresses under https://ledger.example/api/, as nobody,
+            keeping the whole body
 ```
 
 ## As the logbook entry holds it
@@ -397,7 +397,8 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v1",
+  "format": "v4",
+  "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
   "rules": [
@@ -412,7 +413,8 @@ that carries a value, so no value can be read as a keyword:
     {"name": "finance-reads-ledger",
      "where": {"inMission": "teams:19:finance@thread.v2"},
      "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
-                                           "goesAs": {"kind": "nobody"}}}}
+                                           "goesAs": {"kind": "nobody"},
+                                           "keeps": {"rule": "wholeBody"}}}}
   ]
 }
 ```
@@ -472,8 +474,8 @@ second function to match it.
   `webRequestsGrantFor` return the row's `RuleName` and the rules version
   rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
-- **`ToOwnReplyEndpoint` stays relative to the trajectory.** It names wherever
-  replies to the event that started the trajectory go, so one row covers
+- **`ToTrajectoryConversation` stays relative to the trajectory.** It names wherever the
+  trajectory posts into its own conversation, so one row covers
   every trajectory its `where` covers, each reaching its own endpoint.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and
