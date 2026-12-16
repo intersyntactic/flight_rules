@@ -21,11 +21,14 @@ final class AskWhetherToGoOnText {
   static const maxLength = 1000;
 
   /// [text] as the words to post, or null unless it holds [placeholder]
-  /// exactly once and no other brace, holds something besides it, has no
-  /// control character but newline, and is at most [maxLength] UTF-16 code
-  /// units long.
+  /// exactly once and no other brace, holds something besides it, is at
+  /// most [maxLength] UTF-16 code units long, and has no character a reader
+  /// of the rules file can't see: no control character but newline (C0,
+  /// DEL and C1), no line or paragraph separator, and no bidirectional mark,
+  /// embedding, override or isolate. The zero-width joiner is allowed,
+  /// since emoji need it.
   static AskWhetherToGoOnText? parse(String text) {
-    if (text.length > maxLength || _control.hasMatch(text)) return null;
+    if (text.length > maxLength || _unseen.hasMatch(text)) return null;
     final parts = text.split(placeholder);
     if (parts.length != 2) return null;
     final [before, after] = parts;
@@ -34,7 +37,11 @@ final class AskWhetherToGoOnText {
     return AskWhetherToGoOnText._(before, after);
   }
 
-  static final _control = RegExp(r'[\x00-\x09\x0b-\x1f\x7f]');
+  /// The characters [parse] refuses, as it lists them.
+  static final _unseen = RegExp(
+    r'[^\P{Cc}\n]|\p{Zl}|\p{Zp}|[\u{61C}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]',
+    unicode: true,
+  );
   static final _brace = RegExp('[{}]');
 
   /// The words to post, with [rounds] in place of [placeholder].

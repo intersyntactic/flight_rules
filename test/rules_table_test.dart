@@ -952,8 +952,7 @@ void main() {
       final grant = rules.fetchGrantFor(
         ledger,
         path,
-        null,
-        leasedNow: const {},
+        const GoesAsNobody(),
         pooled: const {},
         at: trajectoryAt(financeThread, finance),
       );
@@ -966,8 +965,7 @@ void main() {
         rules.fetchGrantFor(
           ledger,
           path,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: trajectoryAt(legal, null),
         ),

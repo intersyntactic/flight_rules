@@ -106,13 +106,12 @@ void main() {
       RulesVersion rules, {
       Origin? site,
       WebPath? at,
-      SignIn? signIn,
+      GoesAs goesAs = const GoesAsNobody(),
       TrajectoryAddress? where,
     }) => rules.fetchGrantFor(
       site ?? graph,
       at ?? drivePath,
-      signIn,
-      leasedNow: const {},
+      goesAs,
       pooled: const {},
       at: where,
     );
@@ -123,7 +122,7 @@ void main() {
           teamDrive,
           redirect('to-team-site', [teamSite]),
         ]),
-        signIn: bot,
+        goesAs: GoesAsSignIn(bot),
       );
       expect(granted?.row, row('reads-team-drive'));
       expect(granted?.redirects, redirectsTo([teamSite]));
@@ -131,7 +130,7 @@ void main() {
     });
 
     test('is the only way a pattern grant follows a redirect', () {
-      final granted = fetch(versionOf([teamDrive]), signIn: bot);
+      final granted = fetch(versionOf([teamDrive]), goesAs: GoesAsSignIn(bot));
       expect(granted?.redirects, const FollowsNoRedirect());
       expect(granted?.redirectRows, isEmpty);
     });
@@ -142,10 +141,14 @@ void main() {
         redirect('to-team-site', [teamSite], where: InMission(finance)),
       ]);
       expect(
-        fetch(rules, signIn: bot, where: inFinance)?.redirects,
+        fetch(rules, goesAs: GoesAsSignIn(bot), where: inFinance)?.redirects,
         redirectsTo([teamSite]),
       );
-      final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+      final inLegalGrant = fetch(
+        rules,
+        goesAs: GoesAsSignIn(bot),
+        where: inLegal,
+      );
       expect(inLegalGrant?.redirects, const FollowsNoRedirect());
       expect(inLegalGrant?.redirectRows, isEmpty);
     });
@@ -165,7 +168,7 @@ void main() {
           ),
           redirect('to-team-site', [teamSite]),
         ]),
-        signIn: bot,
+        goesAs: GoesAsSignIn(bot),
       );
       expect(granted?.redirects, RedirectsStayUnder(prefix));
       expect(granted?.redirectRows, isEmpty);
@@ -215,7 +218,7 @@ void main() {
           ]),
           site: teamSite,
           at: path('/sites/finance/budget'),
-          signIn: bot,
+          goesAs: GoesAsSignIn(bot),
         );
         expect(granted?.row, row('reads-team-site'));
         expect(granted?.redirects, const FollowsNoRedirect());
@@ -244,13 +247,21 @@ void main() {
           redirect('to-team-site', [teamSite]),
           redirect('to-onedrive', [oneDrive], where: InMission(finance)),
         ]);
-        final inFinanceGrant = fetch(rules, signIn: bot, where: inFinance);
+        final inFinanceGrant = fetch(
+          rules,
+          goesAs: GoesAsSignIn(bot),
+          where: inFinance,
+        );
         expect(inFinanceGrant?.redirects, redirectsTo([teamSite, oneDrive]));
         expect(inFinanceGrant?.redirectRows, {
           row('to-team-site'),
           row('to-onedrive'),
         });
-        final inLegalGrant = fetch(rules, signIn: bot, where: inLegal);
+        final inLegalGrant = fetch(
+          rules,
+          goesAs: GoesAsSignIn(bot),
+          where: inLegal,
+        );
         expect(inLegalGrant?.redirects, redirectsTo([teamSite]));
         expect(inLegalGrant?.redirectRows, {row('to-team-site')});
       },
@@ -344,8 +355,7 @@ void main() {
         final granted = rules.fetchGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: inFinance,
         );
@@ -369,8 +379,7 @@ void main() {
       final granted = rules.webRequestsGrantFor(
         anySite,
         anyPath,
-        null,
-        leasedNow: const {},
+        const GoesAsNobody(),
         pooled: const {},
         postEndpoint: null,
         at: inFinance,
@@ -385,8 +394,7 @@ void main() {
         rules.fetchGrantFor(
           anySite,
           anyPath,
-          bot,
-          leasedNow: const {},
+          GoesAsSignIn(bot),
           pooled: const {},
           at: inFinance,
         ),
@@ -406,8 +414,7 @@ void main() {
         rules.webRequestsGrantFor(
           anySite,
           anyPath,
-          bot,
-          leasedNow: const {},
+          GoesAsSignIn(bot),
           pooled: const {},
           postEndpoint: null,
           at: inFinance,
@@ -421,8 +428,7 @@ void main() {
         rules.fetchGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           at: inLegal,
         ),
@@ -432,8 +438,7 @@ void main() {
         rules.webRequestsGrantFor(
           anySite,
           anyPath,
-          null,
-          leasedNow: const {},
+          const GoesAsNobody(),
           pooled: const {},
           postEndpoint: null,
           at: inLegal,

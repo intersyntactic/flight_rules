@@ -7,7 +7,7 @@ import 'package:is_shapes/is_shapes.dart' show PersonAccounts, RuleName;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
-    show KeepsWholeBody;
+    show KeepsWholeBody, RedirectsTo;
 import 'package:test/test.dart';
 
 void main() {
@@ -334,6 +334,112 @@ void main() {
         ]),
         isNull,
       );
+    });
+
+    group('row kinds', () {
+      final everywhere = AddressPrefix.of(graph, prefix('/'));
+      RuleName named(String name) => RuleName.parse(name)!;
+      // One maker for each kind of row, every row as broad as its kind
+      // allows: anywhere, going as nobody where a row says, reaching all of
+      // graph. Two rows can overlap only when they grant the same kind of
+      // request.
+      final kinds = <(String, String?, Rule Function(String))>[
+        (
+          'fetch',
+          'fetch',
+          (name) => MayFetch(
+            name: named(name),
+            where: const Anywhere(),
+            grant: GrantToFetch(
+              FromAddressesUnder(everywhere),
+              const GoesAsNobody(),
+              keeps: const KeepsWholeBody(),
+            ),
+          ),
+        ),
+        (
+          'fetchFromAnyAddress',
+          'fetch',
+          (name) => MayFetchFromAnyAddress(
+            name: named(name),
+            where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
+          ),
+        ),
+        (
+          'makeWebRequests',
+          'webRequest',
+          (name) => MayMakeWebRequests(
+            name: named(name),
+            where: const Anywhere(),
+            grant: GrantToMakeWebRequests(
+              ToAddressesUnder(everywhere),
+              const GoesAsNobody(),
+              keeps: const KeepsWholeBody(),
+            ),
+          ),
+        ),
+        (
+          'makeWebRequestsToAnyAddress',
+          'webRequest',
+          (name) => MayMakeWebRequestsToAnyAddress(
+            name: named(name),
+            where: const Anywhere(),
+            keeps: const KeepsWholeBody(),
+          ),
+        ),
+        (
+          'followRedirect',
+          null,
+          (name) => MayFollowRedirect(
+            name: named(name),
+            where: const Anywhere(),
+            to: RedirectsTo.of([HttpsOrigin.of(graph)!])!,
+          ),
+        ),
+        (
+          'postThroughDriver',
+          null,
+          (name) => MayPostThroughDriver(
+            name: named(name),
+            where: const Anywhere(),
+            goesAs: bot,
+          ),
+        ),
+        (
+          'sendToMission',
+          null,
+          (name) => MaySendToMission(
+            name: named(name),
+            who: const Anyone(),
+            where: const Anywhere(),
+            to: const ToAnyMission(),
+            needsFirst: const NeedsNothingFirst(),
+          ),
+        ),
+        (
+          'chooseCallSettings',
+          null,
+          (name) => MayChooseCallSettings(
+            name: named(name),
+            who: const Anyone(),
+            where: const Anywhere(),
+            signIn: startingModel.signIn,
+            models: const AnyModel(),
+            effort: const AnyEffort(),
+          ),
+        ),
+      ];
+
+      for (final (a, aGrants, makeA) in kinds) {
+        for (final (b, bGrants, makeB) in kinds) {
+          final overlap = aGrants != null && aGrants == bGrants;
+          test('$a beside $b is ${overlap ? 'refused' : 'taken'}', () {
+            final table = tableOf([makeA('first'), makeB('second')]);
+            expect(table, overlap ? isNull : isNotNull);
+          });
+        }
+      }
     });
   });
 }

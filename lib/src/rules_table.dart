@@ -36,11 +36,14 @@ typedef TrajectoryAddress = ({
 });
 
 /// A post the rules allow: [to] is where it is sent, [signIn] whom it is
-/// sent as, and [row] and [version] what allowed it. What [to] is confined
-/// to is as [RulesVersion.postGrantFor] says for each kind of endpoint.
+/// sent as, [goesAs] the grant it goes as, which each of its requests
+/// names to [RulesVersion.webRequestsGrantFor], and [row] and [version]
+/// what allowed it. What [to] is confined to is as
+/// [RulesVersion.postGrantFor] says for each kind of endpoint.
 typedef PostGrant = ({
   PostEndpoint to,
   SignIn signIn,
+  GoesAs goesAs,
   RuleName row,
   EntryId version,
 });
@@ -894,36 +897,64 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
 
 /// Whether [a] and [b] could both grant one fetch, or one web request: for
 /// a trajectory both cover, going as the same [GoesAs], to an address both
-/// reach. An any-address row reaches every address under no sign-in. Rows
-/// going as different [GoesAs] never compete: a lookup tries a named
-/// sign-in before a pool's lease, whatever order the rows are in.
+/// reach. Rows going as different [GoesAs] never compete, since a request
+/// names the one it goes as.
 bool _couldGrantOneRequest(Rule a, Rule b) =>
     _couldCoverOneTrajectory(a.where, b.where) &&
-    switch ((a, b)) {
-      (MayFetch(grant: final x), MayFetch(grant: final y)) =>
-        x.goesAs == y.goesAs && x.from.sharesAnAddressWith(y.from),
-      (
-        MayMakeWebRequests(grant: final x),
-        MayMakeWebRequests(grant: final y),
-      ) =>
-        x.goesAs == y.goesAs && x.to.sharesAnAddressWith(y.to),
-      (MayFetch(:final grant), MayFetchFromAnyAddress()) ||
-      (
-        MayFetchFromAnyAddress(),
-        MayFetch(:final grant),
-      ) => grant.goesAs == const GoesAsNobody(),
-      (MayMakeWebRequests(:final grant), MayMakeWebRequestsToAnyAddress()) ||
-      (
-        MayMakeWebRequestsToAnyAddress(),
-        MayMakeWebRequests(:final grant),
-      ) => grant.goesAs == const GoesAsNobody(),
-      (MayFetchFromAnyAddress(), MayFetchFromAnyAddress()) ||
-      (
-        MayMakeWebRequestsToAnyAddress(),
-        MayMakeWebRequestsToAnyAddress(),
-      ) => true,
-      _ => false,
+    switch ((_requestGrantOf(a), _requestGrantOf(b))) {
+      (null, _) || (_, null) => false,
+      (final x?, final y?) => x.couldGrantOneRequestWith(y),
     };
+
+/// The request [rule] grants, or null when it grants none. Every kind of
+/// row is named, so a new kind can't be added without deciding whether its
+/// rows can overlap.
+_RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
+  MayFetch(:final grant) => _FetchGrant(grant.goesAs, grant.from),
+  MayFetchFromAnyAddress() => const _FetchGrant(GoesAsNobody(), null),
+  MayMakeWebRequests(:final grant) => _WebRequestGrant(grant.goesAs, grant.to),
+  MayMakeWebRequestsToAnyAddress() => const _WebRequestGrant(
+    GoesAsNobody(),
+    null,
+  ),
+  MayChooseCallSettings() ||
+  MaySendToMission() ||
+  MayPostThroughDriver() ||
+  MayFollowRedirect() => null,
+};
+
+/// A fetch or a web request a row grants, going as [goesAs].
+sealed class _RequestGrant {
+  const _RequestGrant(this.goesAs);
+
+  final GoesAs goesAs;
+
+  /// Whether a request this grants could also be granted by [other].
+  bool couldGrantOneRequestWith(_RequestGrant other) =>
+      goesAs == other.goesAs &&
+      switch ((this, other)) {
+        (_FetchGrant(from: final x), _FetchGrant(from: final y)) =>
+          x == null || y == null || x.sharesAnAddressWith(y),
+        (_WebRequestGrant(to: final x), _WebRequestGrant(to: final y)) =>
+          x == null || y == null || x.sharesAnAddressWith(y),
+        (_FetchGrant(), _WebRequestGrant()) ||
+        (_WebRequestGrant(), _FetchGrant()) => false,
+      };
+}
+
+/// A fetch from [from], or from any address when it is null.
+final class _FetchGrant extends _RequestGrant {
+  const _FetchGrant(super.goesAs, this.from);
+
+  final WhereFetchesReadFrom? from;
+}
+
+/// A web request to [to], or to any address when it is null.
+final class _WebRequestGrant extends _RequestGrant {
+  const _WebRequestGrant(super.goesAs, this.to);
+
+  final WhereWebRequestsGo? to;
+}
 
 /// Whether one trajectory could be covered by both [a] and [b]. Which
 /// mission a trajectory's own address is in isn't in the rules, so a
@@ -1024,8 +1055,8 @@ final class RulesTable {
             (
               part: '[$i]',
               what:
-                  'could grant a request row ${earlier.name.value} '
-                  'also grants',
+                  'could grant the same request as row '
+                  '${earlier.name.value}',
             ),
           );
         }
@@ -1209,18 +1240,17 @@ final class RulesVersion {
         signIn,
   };
 
-  /// The row whose grant lets a fetch from [path] on [site] go as [signIn],
-  /// or as nobody when it is null, for a trajectory at [at], with this
-  /// version and the redirects the grant lets the fetch follow, its own limit
-  /// carried whole; null when none does. [leasedNow] and [pooled] are as
-  /// [webRequestsGrantFor] takes them.
+  /// The row whose grant lets a fetch from [path] on [site] go as [goesAs],
+  /// for a trajectory at [at], with this version and the redirects the
+  /// grant lets the fetch follow, its own limit carried whole; null when
+  /// none does. [pooled] is as [webRequestsGrantFor] takes it.
   ///
   /// Where the grant follows no redirect, the sites of every
   /// [MayFollowRedirect] row covering [at] are added together into its one
   /// redirect, and [redirectRows] names those rows, so the record shows a
   /// redirect withdrawn when its row goes. A grant that follows redirects of
   /// its own keeps them, and [redirectRows] is empty. A
-  /// [MayFetchFromAnyAddress] row answers only a fetch under no sign-in. At
+  /// [MayFetchFromAnyAddress] row answers only a fetch going as nobody. At
   /// most one row answers any fetch, since a [RulesTable] holds no two that
   /// could.
   ///
@@ -1238,28 +1268,26 @@ final class RulesVersion {
   fetchGrantFor(
     Origin site,
     WebPath path,
-    SignIn? signIn, {
-    required Map<BotPool, SignIn> leasedNow,
+    GoesAs goesAs, {
     required Set<SignIn> pooled,
     required TrajectoryAddress? at,
   }) {
-    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
-      for (final rule in rules.rules) {
-        if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
-          if (grant.goesAs != goesAs) continue;
-          if (grant.from.redirectsFor(site, path) case final redirects?) {
-            return _withMissionRedirects(
-              rule.name,
-              redirects,
-              grant.keeps,
-              site,
-              at,
-            );
-          }
+    if (!_mayGoAs(goesAs, pooled)) return null;
+    for (final rule in rules.rules) {
+      if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
+        if (grant.goesAs != goesAs) continue;
+        if (grant.from.redirectsFor(site, path) case final redirects?) {
+          return _withMissionRedirects(
+            rule.name,
+            redirects,
+            grant.keeps,
+            site,
+            at,
+          );
         }
       }
     }
-    if (signIn == null) {
+    if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
         if (rule is MayFetchFromAnyAddress && rule.where.covers(at)) {
           return _withMissionRedirects(
@@ -1355,15 +1383,14 @@ final class RulesVersion {
   );
 
   /// The row whose grant lets a web request to [path] on [site] go as
-  /// [signIn], or as nobody when it is null, for a trajectory at [at], with
-  /// this version and the redirects the grant lets the request follow, its
-  /// own limit carried whole; null when none does. Every request a tool builds
-  /// is decided on its own, and all of them must have a grant.
+  /// [goesAs], for a trajectory at [at], with this version and the
+  /// redirects the grant lets the request follow, its own limit carried
+  /// whole; null when none does. Every request a tool builds is decided on
+  /// its own, and all of them must have a grant.
   ///
-  /// [leasedNow] is each bot this trajectory holds a lease on right now, by
-  /// the pool it came from; [pooled] is every sign-in ever added to any
-  /// pool, whoever holds it, since a bot taken out of a pool must not
-  /// become grantable by name while a lease on it may still run.
+  /// [pooled] is every sign-in ever added to any pool, whoever holds it,
+  /// since a bot taken out of a pool must not become grantable by name
+  /// while a lease on it may still run.
   /// [postEndpoint] is where the trajectory's posts go, taken from the
   /// event that started it, or null when no event did. A [ToTrajectoryConversation] grant
   /// lets a request through only under a [PostsUnderWebAddress] prefix;
@@ -1371,17 +1398,16 @@ final class RulesVersion {
   /// conversation is named in the body, which these rules never read, so
   /// such a post leaves only as one the airlock builds from the endpoint.
   ///
-  /// A request under no sign-in matches only a [GoesAsNobody] grant, so a
-  /// grant to reach a site anonymously never lets the trajectory make
-  /// requests there as a bot. One under a sign-in matches a
-  /// [GoesAsBotLeasedFrom] grant whose pool's lease is that sign-in, or,
-  /// for a sign-in in no pool, a grant of that sign-in. A pooled bot's
-  /// sign-in is never granted by name, so no rules can let a trajectory
-  /// post as a bot leased to another. When both match, the grant of the
-  /// sign-in is returned, since it relies on no lease.
+  /// A request matches only a grant going as exactly [goesAs], so a grant
+  /// to reach a site anonymously never lets the trajectory make requests
+  /// there as a bot. A pooled bot's sign-in is never granted by name, so no
+  /// rules can let a trajectory post as a bot leased to another. A request
+  /// going as a pool's leased bot is matched here by the pool alone: the
+  /// caller sends it as the bot that pool has leased this trajectory, and
+  /// refuses it when there is none.
   ///
-  /// A [MayMakeWebRequestsToAnyAddress] row answers only a request under no
-  /// sign-in, and at most one row answers any request, as for
+  /// A [MayMakeWebRequestsToAnyAddress] row answers only a request going as
+  /// nobody, and at most one row answers any request, as for
   /// [fetchGrantFor]. [keeps] is the row's
   /// rule for what of the response comes back, as [fetchGrantFor] answers
   /// it.
@@ -1394,30 +1420,28 @@ final class RulesVersion {
   webRequestsGrantFor(
     Origin site,
     WebPath path,
-    SignIn? signIn, {
-    required Map<BotPool, SignIn> leasedNow,
+    GoesAs goesAs, {
     required Set<SignIn> pooled,
     required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
   }) {
-    for (final goesAs in _goesAsFor(signIn, leasedNow, pooled)) {
-      for (final rule in rules.rules) {
-        if (rule case MayMakeWebRequests(:final grant)
-            when rule.where.covers(at)) {
-          if (grant.goesAs != goesAs) continue;
-          if (grant.to.redirectsFor(site, path, postEndpoint)
-              case final redirects?) {
-            return (
-              row: rule.name,
-              version: entry,
-              redirects: redirects,
-              keeps: grant.keeps,
-            );
-          }
+    if (!_mayGoAs(goesAs, pooled)) return null;
+    for (final rule in rules.rules) {
+      if (rule case MayMakeWebRequests(:final grant)
+          when rule.where.covers(at)) {
+        if (grant.goesAs != goesAs) continue;
+        if (grant.to.redirectsFor(site, path, postEndpoint)
+            case final redirects?) {
+          return (
+            row: rule.name,
+            version: entry,
+            redirects: redirects,
+            keeps: grant.keeps,
+          );
         }
       }
     }
-    if (signIn == null) {
+    if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
         if (rule is MayMakeWebRequestsToAnyAddress && rule.where.covers(at)) {
           return (
@@ -1438,9 +1462,9 @@ final class RulesVersion {
   /// the endpoint's kind, as below.
   ///
   /// For a web endpoint: the sign-in a [ToTrajectoryConversation] row covering it
-  /// on [postEndpoint]'s origin goes as, by name before by lease, as
-  /// [webRequestsGrantFor] prefers, so every request the loop builds under
-  /// a [PostsUnderWebAddress] goes as it is granted. For a
+  /// on [postEndpoint]'s origin goes as, by name before by lease, and the
+  /// [GoesAs] every request the loop builds under a [PostsUnderWebAddress]
+  /// names, so each goes as it is granted. For a
   /// [PostsWithPinnedBodyFields], whether and as whom the trajectory may
   /// post in its conversation at all, since this is the only lookup that
   /// allows it. A post grant under no sign-in is never chosen, since a
@@ -1457,8 +1481,9 @@ final class RulesVersion {
   /// driver endpoint, and driver rows never cover a web one.
   ///
   /// With every grant come the row that allowed it and this version, as
-  /// every lookup here answers. [leasedNow] and [pooled] are as
-  /// [webRequestsGrantFor] takes them.
+  /// every lookup here answers. [leasedNow] is each bot this trajectory
+  /// holds a lease on right now, by the pool it came from; [pooled] is as
+  /// [webRequestsGrantFor] takes it.
   PostGrant? postGrantFor({
     required PostEndpoint postEndpoint,
     required Map<BotPool, SignIn> leasedNow,
@@ -1485,6 +1510,7 @@ final class RulesVersion {
         return (
           to: PostsThroughDriverToAddress(at.address),
           signIn: goesAs,
+          goesAs: GoesAsSignIn(goesAs),
           row: rule.name,
           version: entry,
         );
@@ -1511,13 +1537,25 @@ final class RulesVersion {
     for (final (:row, :goesAs) in postRows) {
       if (goesAs case GoesAsSignIn(:final signIn)
           when !pooled.contains(signIn)) {
-        return (to: endpoint, signIn: signIn, row: row, version: entry);
+        return (
+          to: endpoint,
+          signIn: signIn,
+          goesAs: goesAs,
+          row: row,
+          version: entry,
+        );
       }
     }
     for (final (:row, :goesAs) in postRows) {
       if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
         if (leasedNow[pool] case final leased?) {
-          return (to: endpoint, signIn: leased, row: row, version: entry);
+          return (
+            to: endpoint,
+            signIn: leased,
+            goesAs: goesAs,
+            row: row,
+            version: entry,
+          );
         }
       }
     }
@@ -1597,17 +1635,11 @@ final class RulesVersion {
 
   /// Each [GoesAs] a request under [signIn] may be granted by, the one
   /// relying on no lease first.
-  static List<GoesAs> _goesAsFor(
-    SignIn? signIn,
-    Map<BotPool, SignIn> leasedNow,
-    Set<SignIn> pooled,
-  ) => switch (signIn) {
-    null => const [GoesAsNobody()],
-    final SignIn signIn => [
-      if (!pooled.contains(signIn)) GoesAsSignIn(signIn),
-      for (final MapEntry(key: pool, value: leased) in leasedNow.entries)
-        if (leased == signIn) GoesAsBotLeasedFrom(pool),
-    ],
+  /// Whether a request may go as [goesAs] at all: a pooled bot's sign-in is
+  /// never granted by name, since a lease on it may still run.
+  static bool _mayGoAs(GoesAs goesAs, Set<SignIn> pooled) => switch (goesAs) {
+    GoesAsSignIn(:final signIn) => !pooled.contains(signIn),
+    GoesAsNobody() || GoesAsBotLeasedFrom() => true,
   };
 }
 

@@ -124,14 +124,20 @@ under `people.`.
 ```dart
 newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
-    researcher1, leasedNow: {teamsAgents: researcher1}, pooled: pooled,
+    GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.webRequestsGrantFor(teams, postPath, researcher1,
-    leasedNow: {teamsAgents: researcher1}, pooled: pooled,
+newest.webRequestsGrantFor(teams, postPath, GoesAsBotLeasedFrom(teamsAgents),
+    pooled: pooled,
     postEndpoint: startEntry.postEndpoint, at: trajectoryAddress);
     // the post grant's row, while postPath is under that endpoint
 ```
+
+A request names the one grant it goes as: nobody, a sign-in by name, or
+whichever bot a pool has leased the trajectory. Only a row going as exactly
+that answers it, and a pooled bot is never granted by name. For a request
+going as a pool's leased bot, the airlock sends it as the bot that pool
+has leased the trajectory, and refuses it when there is none.
 
 Each grant method returns the row that allowed the request and its version,
 not just yes or no, so the airlock can record why it was allowed. It

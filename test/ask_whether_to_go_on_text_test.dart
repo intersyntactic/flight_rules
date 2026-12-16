@@ -29,6 +29,14 @@ void main() {
     );
   });
 
+  test('keeps an emoji held together by zero-width joiners', () {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    expect(
+      AskWhetherToGoOnText.parse('{rounds} rounds $family')!.fill(2),
+      '2 rounds $family',
+    );
+  });
+
   group('refuses', () {
     for (final (why, text) in [
       ('no placeholder', 'Should we keep going?'),
@@ -40,6 +48,13 @@ void main() {
       ('a misspelt placeholder', '{round} rounds'),
       ('a tab', '{rounds}\trounds'),
       ('a carriage return', '{rounds} rounds\r\n'),
+      ('a C1 control', '{rounds} rounds\u0085'),
+      ('a line separator', '{rounds} rounds\u2028Go on?'),
+      ('a paragraph separator', '{rounds} rounds\u2029Go on?'),
+      ('a right-to-left override', '{rounds} \u202Erounds'),
+      ('a left-to-right mark', '{rounds} \u200Erounds'),
+      ('a bidirectional isolate', '{rounds} \u2066rounds\u2069'),
+      ('an Arabic letter mark', '{rounds} \u061Crounds'),
       ('an empty text', ''),
       (
         'a text over the limit',
