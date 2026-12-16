@@ -208,8 +208,8 @@ final class FetchesFromWeb extends Reach {
 /// sign-in to post as, so a grant to post is never a grant to post
 /// anywhere else. Holds the exact text and footer, so the decision is
 /// about what will be sent.
-final class PostToTrajectoryConversation extends Reach {
-  const PostToTrajectoryConversation(this.content);
+final class PostsToTrajectoryConversation extends Reach {
+  const PostsToTrajectoryConversation(this.content);
 
   final PostContent content;
 }

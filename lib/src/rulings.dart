@@ -290,7 +290,7 @@ sealed class WhatAnActionChanges {
   /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
   static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
-    Reads() || CallsTheModel() || PostToTrajectoryConversation() => const {},
+    Reads() || CallsTheModel() || PostsToTrajectoryConversation() => const {},
     Writes(:final file) => {ChangesFileAt(file.path)},
     Runs(:final program) => {
       ChangesThroughProgram(program),
