@@ -1,8 +1,7 @@
 import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, PersonAccounts, RuleName;
 import 'package:is_account_vocabulary/bot_pool.dart';
@@ -40,8 +39,8 @@ void main() {
   final docs = Origin.parse('https://docs.example.com')!;
   final teams = Origin.parse('https://smba.trafficmanager.net')!;
   final bot = Account.parse('teams-bot')!;
-  final startingModel = ModelAndSignIn(
-    signIn: ModelSignInName.parse('claude-team')!,
+  final startingModel = ModelAndAccount(
+    account: Account.parse('claude-team')!,
     model: ModelName.parse('claude-opus-5-5')!,
   );
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;

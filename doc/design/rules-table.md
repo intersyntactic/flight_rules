@@ -10,7 +10,7 @@ open for days to weeks (Nick, 28 Nov).
 
 ## What Nick asked for (27 Nov 2026)
 
-- Call settings **bind**. The model, sign-in and effort a person chooses are
+- Call settings **bind**. The model, account and effort a person chooses are
   what the airlock sends every call with. The loop can only ask for a change.
 - Rules for messages between missions **differ per mission**.
 - The most general shape. A simple default, with permissions that can be
@@ -200,14 +200,14 @@ match over the rows, not a logbook read.
 
 Each kind of row is its own class, named for what it grants:
 
-- `MayChooseCallSettings(signIn, models, effort)`: the person may choose
-  that sign-in, with a model `models` covers (`AnyModel`, or `OneOfModels`),
+- `MayChooseCallSettings(account, models, effort)`: the person may choose
+  that account, with a model `models` covers (`AnyModel`, or `OneOfModels`),
   at an effort `effort` covers (`AnyEffort`, or `EffortUpTo` a level).
   Effort compares by `Effort.rank`, so a level this code doesn't know ranks
   above every limit and is refused, and a limit this code doesn't know
   can't be written. Every choice names a level (the one the dialog shows),
   so there is no "provider's default" for a limit to judge. These rows
-  replace `modelSignInsCallsMayGoOutAs`: the sign-ins calls may go out as
+  replace `modelSignInsCallsMayGoOutAs`: the accounts calls may go out as
   are the ones the rows name.
 - `MaySendToMission(to)`: a message may cross to the mission `to`
   (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
@@ -321,7 +321,7 @@ relative to it, so the rules reader prefixes `people.`.
 2. The airlock reads choosers only from that kind, and asks the newest
    rules version what it says about the choice (`choiceUnderRules`). It
    writes its decision either way:
-   - `ChoiceAllowed(row, person, version)`: the sign-in and model, the
+   - `ChoiceAllowed(row, person, version)`: the account and model, the
      effort chosen (always a level: the dialog's own when the person
      changed nothing), the chooser's `ActorId`, the `PersonName` it
      resolved to, the row's name, the rules version, and the choice it
@@ -343,11 +343,11 @@ relative to it, so the rules reader prefixes `people.`.
 
    The agent loop tells the person each choice's outcome as a post:
    allowed, refused, or later withdrawn (Nick, 1 Dec).
-3. Every model call takes its sign-in, model and effort from the newest
+3. Every model call takes its account, model and effort from the newest
    allowed choice, or from `startingModel` when there is none. The loop no
    longer sends them: `ModelCall` shrinks to its request (airlock-api's
    breaking change).
-4. At each call, `allowsModelCall(signIn) → bool` becomes
+4. At each call, `allowsModelCall(account) → bool` becomes
    `callSettingsGrantFor(…) → CallSettingsGrant?`, a sealed result:
    - `FromStartingModel`: no choice was made, and the call goes as the
      rules file's `startingModel`, granted by whoever wrote the file.
@@ -399,11 +399,11 @@ that carries a value, so no value can be read as a keyword:
 {
   "format": "v5",
   "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
-  "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
+  "startingModel": {"account": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
   "rules": [
     {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
-     "allows": {"kind": "chooseCallSettings", "signIn": "claude-team",
+     "allows": {"kind": "chooseCallSettings", "account": "claude-team",
                 "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
     {"name": "legal-to-finance", "who": "anyone",
      "where": {"inMission": "teams:19:legal@thread.v2"},
@@ -446,7 +446,7 @@ version already written.
 |---|---|---|
 | shapes | `PersonName`, `PersonAccounts` (additive, 0.6.1, needs no window) | shapes-6e |
 | flight_rules | the row types, `callSettingsGrantFor`; rows replace `modelSignInsCallsMayGoOutAs`, `fetchesMayReach` and `webRequestsMayReach`; the grant lookups return the row's name and version | flight-rules-55 |
-| airlock_api, airlock | the settings entry, binding, `ModelCall` without model and sign-in; `Deny` gets a sealed reason in place of its `String` (`NoRowCovers`, `GrantWithdrawn`, `NoRulesEntry`, `UnreadableRules`, and a catch-all for today's refusals), and `Allow` names its row and rules entry, in is_airlock_api 0.27.0 behind `decisionFormat` | airlock-api-b2, airlock-d5 |
+| airlock_api, airlock | the settings entry, binding, `ModelCall` without model and account; `Deny` gets a sealed reason in place of its `String` (`NoRowCovers`, `GrantWithdrawn`, `NoRulesEntry`, `UnreadableRules`, and a catch-all for today's refusals), and `Allow` names its row and rules entry, in is_airlock_api 0.27.0 behind `decisionFormat` | airlock-api-b2, airlock-d5 |
 | docking_station | the rules file's people list and named rows; writing each version of the file to the logbook | docking-station-97 |
 | infra | a new rules-file format, so an infra window and a fresh logbook (the one-shape rule) | infra-95 |
 

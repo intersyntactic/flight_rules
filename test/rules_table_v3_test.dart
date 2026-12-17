@@ -4,8 +4,7 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem;
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, PersonAccounts, RuleName;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
@@ -35,8 +34,8 @@ void main() {
   final anySite = Origin.parse('https://news.example')!;
   final bot = Account.parse('graph-reader')!;
   final entry = EntryId.parse('3'.padLeft(64, '0'))!;
-  final startingModel = ModelAndSignIn(
-    signIn: ModelSignInName.parse('claude-team')!,
+  final startingModel = ModelAndAccount(
+    account: Account.parse('claude-team')!,
     model: ModelName.parse('claude-opus-5-5')!,
   );
   final finance = AddressInExternalSystem.parse('teams:19:finance@thread.v2')!;

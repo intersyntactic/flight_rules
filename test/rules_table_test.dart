@@ -4,8 +4,8 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem;
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
@@ -23,7 +23,7 @@ void main() {
   PersonName person(String s) => PersonName.parse(s)!;
   RuleName row(String s) => RuleName.parse(s)!;
   ActorId actor(String s) => ActorId.parse(s)!;
-  ModelSignInName signIn(String s) => ModelSignInName.parse(s)!;
+  Account account(String s) => Account.parse(s)!;
   ModelName model(String s) => ModelName.parse(s)!;
   EntryId entry(int n) => EntryId.parse(n.toRadixString(16).padLeft(64, '0'))!;
 
@@ -33,10 +33,10 @@ void main() {
   final hartSlack = actor('slack:T01/U9');
   final hartTeams = actor('teams:acme/4f2');
   final leeSlack = actor('slack:T01/U4');
-  final claudeTeam = signIn('claude-team');
+  final claudeTeam = account('claude-team');
   final opus = model('claude-opus-5-5');
   final sonnet = model('claude-sonnet-5-5');
-  final starting = ModelAndSignIn(signIn: claudeTeam, model: sonnet);
+  final starting = ModelAndAccount(account: claudeTeam, model: sonnet);
 
   final people = PersonAccounts.of({
     person('hart'): {hartSlack, hartTeams},
@@ -54,12 +54,12 @@ void main() {
     Where where = const Anywhere(),
     ModelsAllowed models = const AnyModel(),
     EffortAllowed effort = const AnyEffort(),
-    ModelSignInName? under,
+    Account? under,
   }) => MayChooseCallSettings(
     name: row(name),
     who: who,
     where: where,
-    signIn: under ?? claudeTeam,
+    account: under ?? claudeTeam,
     models: models,
     effort: effort,
   );
@@ -473,8 +473,11 @@ void main() {
         ),
       ]),
     );
-    final opusUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: opus);
-    final sonnetUnderClaude = ModelAndSignIn(signIn: claudeTeam, model: sonnet);
+    final opusUnderClaude = ModelAndAccount(account: claudeTeam, model: opus);
+    final sonnetUnderClaude = ModelAndAccount(
+      account: claudeTeam,
+      model: sonnet,
+    );
     final inFinance = trajectoryAt(financeThread, finance);
 
     test('finds the first row covering the person, under any account', () {
@@ -535,7 +538,7 @@ void main() {
         String decision,
         RuleName row,
         ActorId chooser,
-        ModelAndSignIn settings,
+        ModelAndAccount settings,
         Effort effortChosen,
       })
       leeChoseOpus() => (
@@ -631,9 +634,9 @@ void main() {
     });
   });
 
-  group('sign-ins calls could go as', () {
-    final research = signIn('research-team');
-    final legalTeam = signIn('legal-team');
+  group('accounts calls could go as', () {
+    final research = account('research-team');
+    final legalTeam = account('legal-team');
     final inFinance = trajectoryAt(financeThread, finance);
     final rules = RulesVersion(
       entry(1),
@@ -644,8 +647,8 @@ void main() {
     );
 
     test("are the starting model's and each covering row's", () {
-      expect(rules.signInsCallsCouldGoAs(inFinance), {claudeTeam, research});
-      expect(rules.signInsCallsCouldGoAs(trajectoryAt(legal, null)), {
+      expect(rules.accountsCallsCouldGoAs(inFinance), {claudeTeam, research});
+      expect(rules.accountsCallsCouldGoAs(trajectoryAt(legal, null)), {
         claudeTeam,
         research,
         legalTeam,
@@ -659,22 +662,22 @@ void main() {
           choose('anyone-research', under: research),
         ], on: PersonAccounts.of({})),
       );
-      expect(nobody.signInsCallsCouldGoAs(inFinance), {claudeTeam});
+      expect(nobody.accountsCallsCouldGoAs(inFinance), {claudeTeam});
     });
 
-    test('hold every sign-in callSettingsGrantFor answers', () {
+    test('hold every account callSettingsGrantFor answers', () {
       final grant = rules.callSettingsGrantFor<String>(
         newestAllowedChoice: (
           decision: 'decision-1',
           row: row('lee-research'),
           chooser: leeSlack,
-          settings: ModelAndSignIn(signIn: research, model: opus),
+          settings: ModelAndAccount(account: research, model: opus),
           effortChosen: Effort.low,
         ),
         at: inFinance,
       );
       expect(grant, isA<ChosenUnderRow<String>>());
-      expect(rules.signInsCallsCouldGoAs(inFinance), contains(research));
+      expect(rules.accountsCallsCouldGoAs(inFinance), contains(research));
     });
   });
 

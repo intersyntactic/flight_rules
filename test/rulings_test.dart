@@ -2,8 +2,7 @@ import 'dart:convert';
 
 import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelSignInName;
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show Args, ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
@@ -36,7 +35,7 @@ void main() {
     MayHaveRunBefore(ChangesAtOrigin(origin), previous: id('e')),
     WaitsOn(const ChangesAnything(), allow: id('f')),
     HopsSpent(spentAt: id('a')),
-    NoModelDriverForSignIn(ModelSignInName.parse('claude-team')!),
+    NoModelDriverForAccount(Account.parse('claude-team')!),
     const RedirectRuleDoesNotFit(),
     const KeepRuleDoesNotFit(),
     const PostDoesNotFitEndpoint(),

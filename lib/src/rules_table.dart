@@ -8,8 +8,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PostsWithPinnedBodyFields,
         WebPostEndpoint,
         missionAddress;
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_account_vocabulary/bot_pool.dart';
@@ -552,14 +551,14 @@ sealed class Rule {
 
     switch (kind) {
       case _RuleKind.chooseCallSettings:
-        exactly(at, allows, const {'kind', 'signIn', 'models', 'effort'});
+        exactly(at, allows, const {'kind', 'account', 'models', 'effort'});
         return MayChooseCallSettings(
           name: name,
           who: who(),
           where: where,
-          signIn:
-              ModelSignInName.parse(allows.string('signIn')) ??
-              (throw refused('$at.signIn', 'not a model sign-in')),
+          account:
+              Account.parse(allows.string('account')) ??
+              (throw refused('$at.account', 'not an account')),
           models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
           effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
         );
@@ -633,14 +632,14 @@ sealed class Rule {
   JsonObject toJson();
 }
 
-/// A person [who] covers may choose to have calls go as [signIn], with a
+/// A person [who] covers may choose to have calls go as [account], with a
 /// model [models] covers, at an effort [effort] covers.
 final class MayChooseCallSettings extends Rule {
   const MayChooseCallSettings({
     required RuleName name,
     required this.who,
     required Where where,
-    required this.signIn,
+    required this.account,
     required this.models,
     required this.effort,
   }) : super(name, where);
@@ -648,7 +647,7 @@ final class MayChooseCallSettings extends Rule {
   _RuleKind get _kind => _RuleKind.chooseCallSettings;
 
   final Who who;
-  final ModelSignInName signIn;
+  final Account account;
   final ModelsAllowed models;
   final EffortAllowed effort;
 
@@ -657,12 +656,12 @@ final class MayChooseCallSettings extends Rule {
   bool coversChoice({
     required PersonName? person,
     required TrajectoryAddress? at,
-    required ModelAndSignIn settings,
+    required ModelAndAccount settings,
     required Effort effortChosen,
   }) =>
       who.covers(person) &&
       where.covers(at) &&
-      settings.signIn == signIn &&
+      settings.account == account &&
       models.covers(settings.model) &&
       effort.covers(effortChosen);
 
@@ -676,7 +675,7 @@ final class MayChooseCallSettings extends Rule {
     'where': where.toJson(),
     'allows': {
       'kind': _kind.name,
-      'signIn': signIn.name,
+      'account': account.name,
       'models': models.toJson(),
       'effort': effort.toJson(),
     },
@@ -1012,7 +1011,7 @@ final class RulesTable {
   /// The table, or null when two of [rules] share a name, one names a
   /// person not on [people], or two could grant one fetch or web request.
   static RulesTable? of({
-    required ModelAndSignIn startingModel,
+    required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
     required PersonAccounts people,
     required Iterable<Rule> rules,
@@ -1084,15 +1083,15 @@ final class RulesTable {
     });
     oneOf(RulesTableFormat.values, json.string('format'), '$field.format');
     exactly('$field.startingModel', json.object('startingModel'), const {
-      'signIn',
+      'account',
       'model',
     });
-    final ModelAndSignIn startingModel;
+    final ModelAndAccount startingModel;
     try {
-      startingModel = ModelAndSignIn.fromJson(json.raw('startingModel'));
+      startingModel = ModelAndAccount.fromJson(json.raw('startingModel'));
     } on FormatException {
       // Its message comes from another package and may repeat what it read.
-      throw refused('$field.startingModel', 'not a model and sign-in');
+      throw refused('$field.startingModel', 'not a model and account');
     }
     final askWhetherToGoOn =
         AskWhetherToGoOnText.parse(json.string('askWhetherToGoOn')) ??
@@ -1112,9 +1111,9 @@ final class RulesTable {
     return RulesTable._(startingModel, askWhetherToGoOn, people, rows);
   }
 
-  /// The model and sign-in a trajectory's calls go as when no one has
+  /// The model and account a trajectory's calls go as when no one has
   /// chosen otherwise, granted by whoever wrote the table.
-  final ModelAndSignIn startingModel;
+  final ModelAndAccount startingModel;
 
   /// The words posted to a trajectory's own conversation when its hops run
   /// out, asking whether to go on.
@@ -1162,7 +1161,7 @@ final class RulesVersion {
   ChoiceUnderRules choiceUnderRules({
     required ActorId chooser,
     required TrajectoryAddress? at,
-    required ModelAndSignIn settings,
+    required ModelAndAccount settings,
     required Effort effortChosen,
   }) {
     final person = rules.people.personOf(chooser);
@@ -1195,7 +1194,7 @@ final class RulesVersion {
       D decision,
       RuleName row,
       ActorId chooser,
-      ModelAndSignIn settings,
+      ModelAndAccount settings,
       Effort effortChosen,
     })?
     newestAllowedChoice,
@@ -1227,18 +1226,18 @@ final class RulesVersion {
     };
   }
 
-  /// The sign-ins a trajectory at [at]'s model calls could go as under this
+  /// The accounts a trajectory at [at]'s model calls could go as under this
   /// version: the starting model's, and that of each settings row covering
   /// [at] and someone on the list. [callSettingsGrantFor] on this version
-  /// never answers a sign-in outside it. A row whose `who` covers no one,
+  /// never answers an account outside it. A row whose `who` covers no one,
   /// such as `anyone` over an empty list, adds nothing.
-  Set<ModelSignInName> signInsCallsCouldGoAs(TrajectoryAddress? at) => {
-    rules.startingModel.signIn,
+  Set<Account> accountsCallsCouldGoAs(TrajectoryAddress? at) => {
+    rules.startingModel.account,
     for (final rule in rules.rules)
       if (rule
-          case MayChooseCallSettings(:final who, :final where, :final signIn)
+          case MayChooseCallSettings(:final who, :final where, :final account)
           when where.covers(at) && rules.people.people.any(who.covers))
-        signIn,
+        account,
   };
 
   /// The row whose grant lets a fetch from [path] on [site] go as [goesAs],
@@ -1783,7 +1782,7 @@ final class FromStartingModel<D> extends CallSettingsGrant<D> {
   const FromStartingModel(this.version, this.startingModel);
 
   final EntryId version;
-  final ModelAndSignIn startingModel;
+  final ModelAndAccount startingModel;
 }
 
 /// The call goes as the choice [decision] allowed.
@@ -1809,7 +1808,7 @@ final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
 
   final D decision;
   final EntryId version;
-  final ModelAndSignIn startingModel;
+  final ModelAndAccount startingModel;
 }
 
 /// The people [who] names.

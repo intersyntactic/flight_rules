@@ -33,7 +33,7 @@ final table = RulesTable.of(
   askWhetherToGoOn: AskWhetherToGoOnText.parse(
     "We've gone {rounds} rounds without a person. Should we keep going?",
   )!,
-  startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
+  startingModel: ModelAndAccount(account: claudeTeam, model: sonnet),
   people: PersonAccounts.of({
     hart: {hartOnSlack, hartOnTeams},
   }),
@@ -42,7 +42,7 @@ final table = RulesTable.of(
       name: RuleName.parse('hart-claude-anything')!,
       who: Person(hart),
       where: const Anywhere(),
-      signIn: claudeTeam,
+      account: claudeTeam,
       models: const AnyModel(),
       effort: const AnyEffort(),
     ),
