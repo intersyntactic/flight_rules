@@ -1,3 +1,5 @@
+import 'package:is_action_vocabulary/is_action_vocabulary.dart'
+    show ModelRequestEntryId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show PostContent;
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart'
@@ -6,38 +8,10 @@ import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart
     show Args, ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
     show RelativePath;
-import 'package:is_node_vocabulary/is_node_vocabulary.dart' show EntryId;
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 
-import 'read_strictly.dart';
-import 'wire_helpers.dart';
-
-/// A model call a loop proposes: the model-request entry, written on its
-/// trajectory's chain before this, that holds exactly what is sent. What it
-/// goes out as is the director's to grant.
-final class ModelRequestEntryId {
-  const ModelRequestEntryId({required this.request});
-
-  /// [input] read back as [toJson] wrote it, refused under [field].
-  static ModelRequestEntryId fromJson(Object? input, String field) {
-    final json = objectAt(field, input);
-    return atField(field, () {
-      exactlyKeys(field, json, const {'request'});
-      return ModelRequestEntryId(
-        request:
-            EntryId.parse(json.string('request')) ??
-            (throw refused('$field.request', 'not an entry id')),
-      );
-    });
-  }
-
-  /// The model-request entry.
-  final EntryId request;
-
-  Object? toJson() => {'request': request.hex};
-}
 
 /// What an action would do to the world, typed, so the airlock can decide
 /// and write it to the logbook without knowing the action's types: one per
