@@ -1,9 +1,10 @@
 ## 0.29.0
 
-For r4's last round: is_program_request_vocabulary ^0.7.0, is_file_request_vocabulary ^0.8.0, is_action_vocabulary ^0.2.0, is_conversation_vocabulary ^0.13.1, is_relative_path_vocabulary ^0.2.2 and is_web_address_vocabulary ^0.4.2. This package's API, checks and wire are unchanged.
+For r4's last round: checked_json ^0.7.6, is_program_request_vocabulary ^0.7.0, is_file_request_vocabulary ^0.8.0, is_action_vocabulary ^0.2.0, is_conversation_vocabulary ^0.13.1, is_relative_path_vocabulary ^0.2.2 and is_web_address_vocabulary ^0.4.2. This package's API, checks and wire are unchanged.
 
 - **Breaking:** `ProgramName.parse` and `Args.parse` (is_program_request_vocabulary 0.7.0), and `PostText.parse` (is_conversation_vocabulary 0.13.1), return null for text JSON can't carry: a lone surrogate or a noncharacter. A rules file or makeup naming such a program is refused where it was read before. `Args`'s unnamed constructor is gone.
 - **Breaking:** is_file_request_vocabulary 0.8.0 takes `Suit` from is_trajectory_os_user_vocabulary ^0.3.0 in place of is_pool_user_vocabulary. This package uses only `FileText`, which is unchanged.
+- checked_json ^0.7.6 refuses a JSON object read from outside with more than 512 keys, so a rules file or makeup holding one is refused.
 - is_web_address_vocabulary ^0.4.2 refuses a host whose escapes decode to anything outside ASCII, so `https://%E2%84%AA.example` (U+212A KELVIN SIGN) no longer reads as `https://k.example`. It is r4's minimum, and the range no longer allows a version without the fix.
 
 ## 0.28.0
