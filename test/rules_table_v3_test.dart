@@ -78,7 +78,7 @@ void main() {
       RulesTable.fromJson(JsonObject.decode(jsonEncode(table.toJson())));
   JsonObject tableJson(List<Object?> rules) => JsonObject.decode(
     jsonEncode({
-      'format': 'v4',
+      'format': 'v5',
       'askWhetherToGoOn': askWhetherToGoOnWords,
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
@@ -549,7 +549,7 @@ void main() {
                 'allows': {
                   'kind': kind,
                   'keeps': wholeBody,
-                  'goesAs': {'kind': 'signIn', 'signIn': 'graph-reader'},
+                  'goesAs': {'kind': 'account', 'account': 'graph-reader'},
                 },
               },
             ]),

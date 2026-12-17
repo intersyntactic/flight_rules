@@ -443,10 +443,10 @@ sealed class GoesAs {
 
   static GoesAs _fromJson(JsonObject json, String field) {
     switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
-      case _GoesAsKind.signIn:
-        exactly(field, json, const {'kind', 'signIn'});
+      case _GoesAsKind.account:
+        exactly(field, json, const {'kind', 'account'});
         return GoesAsAccount(
-          decodeAccount(json.raw('signIn'), '$field.signIn'),
+          decodeAccount(json.raw('account'), '$field.account'),
         );
       case _GoesAsKind.botLeasedFrom:
         exactly(field, json, const {'kind', 'pool'});
@@ -477,8 +477,8 @@ final class GoesAsAccount extends GoesAs {
 
   @override
   JsonObject _toJson() => JsonObject.of({
-    'kind': _GoesAsKind.signIn.name,
-    'signIn': encodeAccount(account),
+    'kind': _GoesAsKind.account.name,
+    'account': encodeAccount(account),
   });
 }
 
@@ -521,4 +521,4 @@ final class GoesAsNobody extends GoesAs {
 }
 
 /// The tag a [GoesAs] carries on the wire.
-enum _GoesAsKind { signIn, botLeasedFrom, nobody }
+enum _GoesAsKind { account, botLeasedFrom, nobody }

@@ -1,8 +1,9 @@
 ## 0.31.0
 
-On is_account_vocabulary ^0.2.0 in place of is_sign_in_vocabulary. The checks and the wire are unchanged.
+On is_account_vocabulary ^0.2.0 in place of is_sign_in_vocabulary. The checks are unchanged. The rules-file format is `v5`.
 
 - **Breaking:** `SignIn` is `Account`, and `GoesAsSignIn` is `GoesAsAccount`, whose field is `account`. A `PostGrant`'s `signIn` is `account`, and `couldEverFetch` takes an `Account? account`. `BotPool` and `GoesAsBotLeasedFrom` are unchanged.
+- **Breaking:** rules tables are format `v5`, and a reader refuses `v4`. A grant going as one account is written `{"kind": "account", "account": "cam-teams"}`, where `v4` wrote `signIn` for both. `startingModel.signIn` and a call-settings row's `signIn` are is_model_vocabulary's, and unchanged.
 
 ## 0.30.0
 

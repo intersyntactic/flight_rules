@@ -987,8 +987,9 @@ enum _RuleKind {
 /// another reader is never half read.
 enum RulesTableFormat {
   /// Every fetch and web-request row says what of a response it keeps, and
-  /// the table holds the words posted when a trajectory's hops run out.
-  v4,
+  /// the table holds the words posted when a trajectory's hops run out. A
+  /// grant going as one account names it under `account`.
+  v5,
 }
 
 /// One version of the live rules: the model calls start on, the people
@@ -1132,7 +1133,7 @@ final class RulesTable {
 
   /// The table as a rules file writes it.
   JsonObject toJson() => JsonObject.of({
-    'format': RulesTableFormat.v4.name,
+    'format': RulesTableFormat.v5.name,
     'startingModel': startingModel.toJson(),
     'askWhetherToGoOn': askWhetherToGoOn.toJson(),
     'people': people.toJson(),

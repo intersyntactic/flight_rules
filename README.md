@@ -224,7 +224,8 @@ as a bot leased to another.
   needs, as a folder listing keeps `value`'s `name`, `size`,
   `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
   so Graph's `@microsoft.graph.downloadUrl` never can.
-- Format: every table is `v4`, and a reader refuses any other. In `v4`
+- Format: every table is `v5`, and a reader refuses any other. In `v5` a
+  grant going as one account names it under `account`, and
   every grant row carries `keeps`, and the table carries
   `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
   conversation when its hops run out, holding `{rounds}` exactly once (at

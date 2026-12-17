@@ -948,7 +948,7 @@ void main() {
       expect(jsonEncode(back.toJson()), jsonEncode(anywhere.rules.toJson()));
       JsonObject rowJson(Map<String, Object?> allows) => JsonObject.decode(
         jsonEncode({
-          'format': 'v4',
+          'format': 'v5',
           'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': startingModel.toJson(),
           'people': <String, Object?>{},
@@ -987,12 +987,12 @@ void main() {
 
     group('and the format a table is written in', () {
       test('every table is written as v4, with no row or with any', () {
-        expect(anywhere.rules.toJson().string('format'), 'v4');
-        expect(version().rules.toJson().string('format'), 'v4');
+        expect(anywhere.rules.toJson().string('format'), 'v5');
+        expect(version().rules.toJson().string('format'), 'v5');
       });
 
       test('a table in any other format is refused, whatever its rows', () {
-        for (final other in ['v1', 'v2', 'v3', 'v5']) {
+        for (final other in ['v1', 'v2', 'v3', 'v4', 'v6']) {
           final asOther = JsonObject.decode(jsonEncode(anywhere.rules.toJson()))
               .withFields({'format': other});
           expect(
@@ -1495,15 +1495,15 @@ void main() {
         },
         {
           ...fetchGrant,
-          'goesAs': {'kind': 'nobody', 'signIn': 'teams-bot'},
+          'goesAs': {'kind': 'nobody', 'account': 'teams-bot'},
         },
         {
           ...fetchGrant,
-          'goesAs': {'kind': 'signIn'},
+          'goesAs': {'kind': 'account'},
         },
         {
           ...fetchGrant,
-          'goesAs': {'kind': 'signIn', 'signIn': 'teams-bot', 'as': 'x'},
+          'goesAs': {'kind': 'account', 'account': 'teams-bot', 'as': 'x'},
         },
         {
           ...fetchGrant,
@@ -1518,7 +1518,7 @@ void main() {
           'goesAs': {
             'kind': 'botLeasedFrom',
             'pool': 'teams-agents',
-            'signIn': 'researcher1',
+            'account': 'researcher1',
           },
         },
         {...fetchGrant, 'from': 'https://docs.example.com'},

@@ -397,7 +397,7 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v4",
+  "format": "v5",
   "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},

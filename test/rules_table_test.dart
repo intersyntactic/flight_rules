@@ -77,7 +77,7 @@ void main() {
   JsonObject tableJson(List<Object?> rules, {Object? people}) =>
       JsonObject.decode(
         jsonEncode({
-          'format': 'v4',
+          'format': 'v5',
           'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': starting.toJson(),
           'people': people ?? {},
@@ -103,7 +103,7 @@ void main() {
     test('are required', () {
       final without = JsonObject.decode(
         jsonEncode({
-          'format': 'v4',
+          'format': 'v5',
           'startingModel': starting.toJson(),
           'people': <String, Object?>{},
           'rules': <Object?>[],
