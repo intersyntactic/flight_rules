@@ -1,3 +1,14 @@
+import 'package:is_action_vocabulary/is_action_vocabulary.dart'
+    show
+        Action,
+        AskTheModelAction,
+        FetchAction,
+        MakeWebRequestsAction,
+        PostAction,
+        ReadAction,
+        ReadBytesAction,
+        RunAction,
+        WriteAction;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
@@ -8,7 +19,6 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show DecidedBy, EntryId, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
-import 'reach.dart';
 import 'read_strictly.dart';
 import 'wire_helpers.dart';
 
@@ -283,22 +293,25 @@ sealed class WhatAnActionChanges {
   /// This as the logbook holds it.
   Object? toJson() => _whatAnActionChangesToJson(this);
 
-  /// What [reach] changes, as far as the reach alone says. A read and a
-  /// model call change nothing. A start changes its program and, since a
+  /// What [action] changes, as far as the action alone says. A read and a
+  /// model call change nothing. A run changes its program and, since a
   /// program can change any file, [ChangesAnything]. A post changes
   /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
-  static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
-    Reads() || CallsTheModel() || PostsToTrajectoryConversation() => const {},
-    Writes(:final file) => {ChangesFileAt(file.path)},
-    Runs(:final program) => {
+  static Set<WhatAnActionChanges> of(Action<Object> action) => switch (action) {
+    ReadAction() ||
+    ReadBytesAction() ||
+    AskTheModelAction() ||
+    PostAction() => const {},
+    WriteAction(:final file) => {ChangesFileAt(file.path)},
+    RunAction(:final program) => {
       ChangesThroughProgram(program),
       const ChangesAnything(),
     },
-    MakesWebRequests(:final requests) => {
-      for (final request in requests) ChangesAtOrigin(request.origin),
+    MakeWebRequestsAction(:final requests) => {
+      for (final request in requests.requests) ChangesAtOrigin(request.origin),
     },
-    FetchesFromWeb(:final fetch) => {ChangesAtOrigin(fetch.origin)},
+    FetchAction(:final fetch) => {ChangesAtOrigin(fetch.origin)},
   };
 
   /// Whether this, a target an earlier action may have changed, blocks a

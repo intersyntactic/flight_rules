@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
@@ -93,7 +94,9 @@ void main() {
 
   test('a run changes its program and anything', () {
     expect(
-      WhatAnActionChanges.of(Runs(ProgramName.parse('git')!, Args(const []))),
+      WhatAnActionChanges.of(
+        RunAction(ProgramName.parse('git')!, Args(const [])),
+      ),
       {
         ChangesThroughProgram(ProgramName.parse('git')!),
         const ChangesAnything(),
