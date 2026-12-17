@@ -189,7 +189,7 @@ The confused-deputy attribution guards a person with no power still changing too
 
 `ChangesToolsFreely` guards unreviewed prompt bytes. Its producer is the power itself: description and schema text the model reads, written by the same holder. A reviewer who is that holder does not move the producer. Delete the power. A set absent from the catalogue exists only after the operator pins its content id in the reviewed table.
 
-The catalogue-name check guards a role's reach growing when a name is edited, and a change entry wearing a name its bytes do not match. The producer is resolving a mutable name at act time. Pin content ids in the row and let the allow be equality with the bytes already in the entry. No catalogue read on the decision path.
+The catalogue-name check guards a role's reach growing when a name is edited, and a change entry carrying a name its bytes do not match. The producer is resolving a mutable name at act time. Pin content ids in the row and let the allow be equality with the bytes already in the entry. No catalogue read on the decision path.
 
 `SetsToolReach` and the default "all open trajectories" guard a kit rewrite of threads that never asked. The producer is the station's fan-out default. Delete the power and the default. Reach is a closed field on the one change entry.
 

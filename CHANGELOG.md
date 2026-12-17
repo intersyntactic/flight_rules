@@ -1,3 +1,9 @@
+## 0.30.0
+
+For r4: is_file_request_vocabulary ^0.9.0 and is_action_vocabulary ^0.3.0, which bring is_trajectory_os_user_vocabulary ^0.4.0. This package's API, checks and wire are unchanged.
+
+- **Breaking:** is_trajectory_os_user_vocabulary 0.4.0 names numbered users for their agency: a suit is `<agency>-suit-<n>` and a loop user `<agency>-loop-<n>`, so `suit-<n>` no longer parses. A file grant naming a suit the old way is refused. This package names no suit itself.
+
 ## 0.29.0
 
 For r4's last round: checked_json ^0.7.6, is_program_request_vocabulary ^0.7.0, is_file_request_vocabulary ^0.8.0, is_action_vocabulary ^0.2.0, is_conversation_vocabulary ^0.13.1, is_relative_path_vocabulary ^0.2.2 and is_web_address_vocabulary ^0.4.2. This package's API, checks and wire are unchanged.
