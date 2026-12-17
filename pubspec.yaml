@@ -13,7 +13,7 @@ dependencies:
   is_action_vocabulary:
     git:
       url: https://github.com/intersyntactic/action_vocabulary.git
-      ref: 6b14e4a
+      ref: 6b14e4ab1723dbb63aa32898a0928648167ad5c4
   is_conversation_vocabulary:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary.git
