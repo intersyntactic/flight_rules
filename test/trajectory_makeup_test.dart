@@ -94,6 +94,42 @@ void main() {
     });
   });
 
+  test(
+    'a tool read from a vouched makeup refuses a call by its field name',
+    () {
+      final noInput =
+          '{"additionalProperties":false,"properties":{},"required":[],'
+          '"type":"object"}';
+      final written = jsonEncode(makeup(tools: [listFolder])!.toJson());
+      expect(written, contains(noInput));
+      final back = TrajectoryMakeup.fromJson(
+        check: ProposalCheck.none,
+        vouched(
+          JsonObject.decode(
+            written.replaceFirst(
+              noInput,
+              '{"additionalProperties":false,'
+              '"properties":{"folder":{"type":"string"}},'
+              '"required":["folder"],"type":"object"}',
+            ),
+          ),
+        ),
+      );
+      expect(
+        () => back.givenTools.values.single.argumentsFor(
+          JsonObject.decode('{"folder": 3}'),
+        ),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => e.message,
+            'message',
+            startsWith('`folder`'),
+          ),
+        ),
+      );
+    },
+  );
+
   test('the given tools keep the order they are listed in', () {
     final reversed = makeup(tools: [listFolder, readReport])!;
     expect(reversed.givenTools.keys, [

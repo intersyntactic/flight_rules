@@ -94,9 +94,11 @@ final class TrajectoryMakeup {
   /// [makeup] is the caller's claim that no model wrote any of it, made
   /// where its author is known, such as the verified admission that
   /// carried it: a refusal of a tool's call may then name the fields its
-  /// schema declares. This package never makes that claim itself. Each given tool's proposal goes to [check], and a tool
-  /// it refuses is refused as not a one-action tool; [ProposalCheck.none]
-  /// is for a reader that checks each tool itself.
+  /// schema declares. This package never makes that claim itself.
+  ///
+  /// Each given tool's proposal goes to [check], and a tool it refuses is
+  /// refused as not a one-action tool; [ProposalCheck.none] is for a
+  /// reader that checks each tool itself.
   static TrajectoryMakeup fromJson(
     VouchedJsonValue makeup, {
     required ProposalCheck check,
@@ -165,7 +167,7 @@ final class TrajectoryMakeup {
   final Set<ProgramName> programsItNeeds;
 
   /// The tools the trajectory is given, by name, in the order listed. A
-  /// tool adds no reach: the airlock decides each action it proposes
+  /// tool grants nothing: the airlock decides each action it proposes
   /// against the newest rules table, so a tool whose grant is taken away is
   /// still given, and every request it makes is refused.
   final Map<ToolName, OneActionTool> givenTools;
