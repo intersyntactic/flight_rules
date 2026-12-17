@@ -275,7 +275,7 @@ grants limit only the web driver.
 
 `givenTools` are is_tool_definition_vocabulary `OneActionTool`s, written
 inline, so the admission that starts a trajectory records exactly what it
-was given, keyed by `ToolName` in the order listed. A tool adds no reach:
+was given, keyed by `ToolName` in the order listed. A tool grants nothing:
 the airlock decides each action it proposes against the newest rules
 table, so a tool whose grant is taken away is still given, and every
 request it makes is refused.
@@ -285,7 +285,12 @@ givenTools:)` is a makeup that may run any program (`AnyProgram`), for one
 person's own box where they trust the agent with everything. Otherwise
 `programsItMayRun` is `ListedPrograms`.
 
-`TrajectoryMakeup.fromJson` reads `{"programsNetwork": …,
+`TrajectoryMakeup.fromJson` takes the makeup as checked_json's
+`VouchedJsonValue`: the caller's claim, made where the makeup's author is
+known (such as the verified admission that carried it), that no model wrote
+any of it. Only then may a refusal of a tool's call name the fields its
+schema declares. Never vouch for JSON a model could have shaped; this
+package never vouches for anything itself. It reads `{"programsNetwork": …,
 "programsItMayRun": […] or "anyProgram", "programsItNeeds": […],
 "givenTools": […]}`; every key is required, an unknown one is refused, a
 word other than `anyProgram` is refused, and a tool `OneActionTool.parse`

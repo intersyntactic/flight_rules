@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
@@ -7,7 +8,7 @@ import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart
     show Args, ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
     show RelativePath;
-import 'package:is_shapes/is_shapes.dart'
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show DecidedBy, EntryId, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:test/test.dart';
@@ -93,7 +94,9 @@ void main() {
 
   test('a run changes its program and anything', () {
     expect(
-      WhatAnActionChanges.of(Runs(ProgramName.parse('git')!, Args(const []))),
+      WhatAnActionChanges.of(
+        RunAction(ProgramName.parse('git')!, Args(const [])),
+      ),
       {
         ChangesThroughProgram(ProgramName.parse('git')!),
         const ChangesAnything(),

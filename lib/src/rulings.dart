@@ -1,15 +1,24 @@
-import 'package:checked_json/checked_json.dart';
+import 'package:is_action_vocabulary/is_action_vocabulary.dart'
+    show
+        Action,
+        AskTheModelAction,
+        FetchAction,
+        MakeWebRequestsAction,
+        PostAction,
+        ReadAction,
+        ReadBytesAction,
+        RunAction,
+        WriteAction;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelSignInName;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
     show RelativePath;
-import 'package:is_shapes/is_shapes.dart'
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show DecidedBy, EntryId, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
-import 'reach.dart';
 import 'read_strictly.dart';
 import 'wire_helpers.dart';
 
@@ -284,22 +293,25 @@ sealed class WhatAnActionChanges {
   /// This as the logbook holds it.
   Object? toJson() => _whatAnActionChangesToJson(this);
 
-  /// What [reach] changes, as far as the reach alone says. A read and a
-  /// model call change nothing. A start changes its program and, since a
+  /// What [action] changes, as far as the action alone says. A read and a
+  /// model call change nothing. A run changes its program and, since a
   /// program can change any file, [ChangesAnything]. A post changes
   /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
-  static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
-    Reads() || CallsTheModel() || PostsToTrajectoryConversation() => const {},
-    Writes(:final file) => {ChangesFileAt(file.path)},
-    Runs(:final program) => {
+  static Set<WhatAnActionChanges> of(Action<Object> action) => switch (action) {
+    ReadAction() ||
+    ReadBytesAction() ||
+    AskTheModelAction() ||
+    PostAction() => const {},
+    WriteAction(:final file) => {ChangesFileAt(file.path)},
+    RunAction(:final program) => {
       ChangesThroughProgram(program),
       const ChangesAnything(),
     },
-    MakesWebRequests(:final requests) => {
-      for (final request in requests) ChangesAtOrigin(request.origin),
+    MakeWebRequestsAction(:final requests) => {
+      for (final request in requests.requests) ChangesAtOrigin(request.origin),
     },
-    FetchesFromWeb(:final fetch) => {ChangesAtOrigin(fetch.origin)},
+    FetchAction(:final fetch) => {ChangesAtOrigin(fetch.origin)},
   };
 
   /// Whether this, a target an earlier action may have changed, blocks a
@@ -614,7 +626,9 @@ ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
           final at = '$field.chooserIsOnNoList';
           final json = objectAt(at, body);
           exactlyKeys(at, json, const {'rules'});
-          return ChooserIsOnNoList(rules: _entryId(json, 'rules', at));
+          return ChooserIsOnNoList(
+            rules: _entryId(json.string('rules'), '$at.rules'),
+          );
         },
       ),
       (_ChoiceRefusalCase.noRowLetsPersonChoose, final body) => atField(
@@ -626,7 +640,7 @@ ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
           return NoRowLetsPersonChoose(
             PersonName.parse(json.string('person')) ??
                 (throw refused('$at.person', 'not a person')),
-            rules: _entryId(json, 'rules', at),
+            rules: _entryId(json.string('rules'), '$at.rules'),
           );
         },
       ),
@@ -636,7 +650,9 @@ ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
           final at = '$field.unreadableRules';
           final json = objectAt(at, body);
           exactlyKeys(at, json, const {'entry'});
-          return UnreadableRules(entry: _entryId(json, 'entry', at));
+          return UnreadableRules(
+            entry: _entryId(json.string('entry'), '$at.entry'),
+          );
         },
       ),
     };
@@ -670,35 +686,38 @@ enum _AllowedByCase implements WireCase {
 }
 
 /// [raw] read back as `_allowedByToJson` wrote it.
-AllowedBy _allowedByFromJson(Object? raw, String field) =>
-    switch (soleCase(raw, field, _AllowedByCase.values)) {
-      (_AllowedByCase.person, _) => const AllowedByPerson(),
-      (_AllowedByCase.row, final body) => atField('$field.row', () {
-        final json = objectAt('$field.row', body);
-        exactlyKeys('$field.row', json, const {'rule', 'rules'});
-        return AllowedByRow(
-          _ruleName(json, 'rule', '$field.row'),
-          rules: _entryId(json, 'rules', '$field.row'),
-        );
-      }),
-      (_AllowedByCase.startingModel, final body) => atField(
-        '$field.startingModel',
-        () {
-          final json = objectAt('$field.startingModel', body);
-          exactlyKeys('$field.startingModel', json, const {'rules'});
-          return AllowedByStartingModel(
-            rules: _entryId(json, 'rules', '$field.startingModel'),
-          );
-        },
-      ),
-      (_AllowedByCase.makeup, final body) => atField('$field.makeup', () {
-        final json = objectAt('$field.makeup', body);
-        exactlyKeys('$field.makeup', json, const {'admission'});
-        return AllowedByMakeup(
-          admission: _entryId(json, 'admission', '$field.makeup'),
-        );
-      }),
-    };
+AllowedBy _allowedByFromJson(Object? raw, String field) => switch (soleCase(
+  raw,
+  field,
+  _AllowedByCase.values,
+)) {
+  (_AllowedByCase.person, _) => const AllowedByPerson(),
+  (_AllowedByCase.row, final body) => atField('$field.row', () {
+    final json = objectAt('$field.row', body);
+    exactlyKeys('$field.row', json, const {'rule', 'rules'});
+    return AllowedByRow(
+      _ruleName(json.string('rule'), '$field.row.rule'),
+      rules: _entryId(json.string('rules'), '$field.row.rules'),
+    );
+  }),
+  (_AllowedByCase.startingModel, final body) => atField(
+    '$field.startingModel',
+    () {
+      final json = objectAt('$field.startingModel', body);
+      exactlyKeys('$field.startingModel', json, const {'rules'});
+      return AllowedByStartingModel(
+        rules: _entryId(json.string('rules'), '$field.startingModel.rules'),
+      );
+    },
+  ),
+  (_AllowedByCase.makeup, final body) => atField('$field.makeup', () {
+    final json = objectAt('$field.makeup', body);
+    exactlyKeys('$field.makeup', json, const {'admission'});
+    return AllowedByMakeup(
+      admission: _entryId(json.string('admission'), '$field.makeup.admission'),
+    );
+  }),
+};
 
 /// [raw] read back as `_denialToJson` wrote it.
 DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
@@ -726,7 +745,9 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRowCovers, final body) => atField('$field.noRowCovers', () {
     final json = objectAt('$field.noRowCovers', body);
     exactlyKeys('$field.noRowCovers', json, const {'rules'});
-    return NoRowCovers(rules: _entryId(json, 'rules', '$field.noRowCovers'));
+    return NoRowCovers(
+      rules: _entryId(json.string('rules'), '$field.noRowCovers.rules'),
+    );
   }),
   (_DenialCase.grantWithdrawn, final body) => atField(
     '$field.grantWithdrawn',
@@ -735,9 +756,12 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
       final json = objectAt(at, body);
       exactlyKeys(at, json, const {'rule', 'allowedBefore', 'rules'});
       return GrantWithdrawn(
-        _ruleName(json, 'rule', at),
-        allowedBefore: _entryId(json, 'allowedBefore', at),
-        rules: _entryId(json, 'rules', at),
+        _ruleName(json.string('rule'), '$at.rule'),
+        allowedBefore: _entryId(
+          json.string('allowedBefore'),
+          '$at.allowedBefore',
+        ),
+        rules: _entryId(json.string('rules'), '$at.rules'),
       );
     },
   ),
@@ -747,7 +771,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
       final json = objectAt('$field.unreadableRules', body);
       exactlyKeys('$field.unreadableRules', json, const {'entry'});
       return UnreadableRules(
-        entry: _entryId(json, 'entry', '$field.unreadableRules'),
+        entry: _entryId(json.string('entry'), '$field.unreadableRules.entry'),
       );
     },
   ),
@@ -759,7 +783,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
       exactlyKeys(at, json, const {'target', 'previous'});
       return MayHaveRunBefore(
         _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
-        previous: _entryId(json, 'previous', at),
+        previous: _entryId(json.string('previous'), '$at.previous'),
       );
     },
   ),
@@ -769,13 +793,15 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
     exactlyKeys(at, json, const {'target', 'allow'});
     return WaitsOn(
       _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
-      allow: _entryId(json, 'allow', at),
+      allow: _entryId(json.string('allow'), '$at.allow'),
     );
   }),
   (_DenialCase.hopsSpent, final body) => atField('$field.hopsSpent', () {
     final json = objectAt('$field.hopsSpent', body);
     exactlyKeys('$field.hopsSpent', json, const {'spentAt'});
-    return HopsSpent(spentAt: _entryId(json, 'spentAt', '$field.hopsSpent'));
+    return HopsSpent(
+      spentAt: _entryId(json.string('spentAt'), '$field.hopsSpent.spentAt'),
+    );
   }),
   (_DenialCase.modelRequestEntryMissing, final body) =>
     ModelRequestEntryMissing(
@@ -796,7 +822,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
       final json = objectAt(at, body);
       exactlyKeys(at, json, const {'entry', 'text'});
       return ModelRequestTextDoesNotMatchHash(
-        _entryId(json, 'entry', at),
+        _entryId(json.string('entry'), '$at.entry'),
         TextOfModelRequest.values.asNameMap()[json.string('text')] ??
             (throw refused('$at.text', 'not a text of a model request')),
       );
@@ -812,7 +838,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
 EntryId _modelRequestEntry(Object? body, String at) => atField(at, () {
   final json = objectAt(at, body);
   exactlyKeys(at, json, const {'entry'});
-  return _entryId(json, 'entry', at);
+  return _entryId(json.string('entry'), '$at.entry');
 });
 
 /// The cases [_denialFromJson] reads.
@@ -878,10 +904,8 @@ enum _WhatAnActionChangesCase implements WireCase {
   final bool bare;
 }
 
-EntryId _entryId(JsonObject json, String key, String field) =>
-    EntryId.parse(json.string(key)) ??
-    (throw refused('$field.$key', 'not an entry id'));
+EntryId _entryId(String raw, String at) =>
+    EntryId.parse(raw) ?? (throw refused(at, 'not an entry id'));
 
-RuleName _ruleName(JsonObject json, String key, String field) =>
-    RuleName.parse(json.string(key)) ??
-    (throw refused('$field.$key', 'not a rule name'));
+RuleName _ruleName(String raw, String at) =>
+    RuleName.parse(raw) ?? (throw refused(at, 'not a rule name'));

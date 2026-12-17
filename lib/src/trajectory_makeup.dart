@@ -87,16 +87,31 @@ final class TrajectoryMakeup {
     return (Map.unmodifiable(byName), null);
   }
 
-  /// [json] read back, strictly: a key it does not know, or a part that is
-  /// not what it names, throws a [FormatException] naming the part. Every
-  /// key is required. Each given tool's proposal goes to [check], and a tool
-  /// it refuses is refused as not a one-action tool; [ProposalCheck.none]
-  /// is for a reader that checks each tool itself.
+  /// [makeup] read back, strictly: a key it does not know, or a part that
+  /// is not what it names, throws a [FormatException] naming the part.
+  /// Every key is required.
+  ///
+  /// [makeup] is the caller's claim that no model wrote any of it, made
+  /// where its author is known, such as the verified admission that
+  /// carried it: a refusal of a tool's call may then name the fields its
+  /// schema declares. This package never makes that claim itself.
+  ///
+  /// Each given tool's proposal goes to [check], and a tool it refuses is
+  /// refused as not a one-action tool; [ProposalCheck.none] is for a
+  /// reader that checks each tool itself.
   static TrajectoryMakeup fromJson(
-    JsonObject json, {
+    VouchedJsonValue makeup, {
     required ProposalCheck check,
     String field = 'trajectoryMakeup',
   }) {
+    final json = switch (makeup.value) {
+      final JsonObject object => object,
+      JsonString() ||
+      JsonNumber() ||
+      JsonBoolean() ||
+      JsonNull() ||
+      JsonList() => throw refused(field, 'not an object'),
+    };
     exactly(field, json, const {
       'programsNetwork',
       'programsItMayRun',
@@ -108,8 +123,8 @@ final class TrajectoryMakeup {
       json.string('programsNetwork'),
       '$field.programsNetwork',
     );
-    List<ProgramName> programs(String key) => [
-      for (final (i, name) in json.list(key).indexed)
+    List<ProgramName> programs(List<Object?> names, String key) => [
+      for (final (i, name) in names.indexed)
         (name is String ? ProgramName.parse(name) : null) ??
             (throw refused('$field.$key[$i]', 'not a program name')),
     ];
@@ -118,18 +133,21 @@ final class TrajectoryMakeup {
           when oneOf(_ProgramsWord.values, word, '$field.programsItMayRun') ==
               _ProgramsWord.anyProgram =>
         const AnyProgram(),
-      _ => ListedPrograms._(Set.unmodifiable(programs('programsItMayRun'))),
+      _ => ListedPrograms._(
+        Set.unmodifiable(
+          programs(json.list('programsItMayRun'), 'programsItMayRun'),
+        ),
+      ),
     };
-    final needs = Set<ProgramName>.unmodifiable(programs('programsItNeeds'));
+    final needs = Set<ProgramName>.unmodifiable(
+      programs(json.list('programsItNeeds'), 'programsItNeeds'),
+    );
     if (_whyNot(mayRun, needs) case (:final part, :final what)?) {
       throw refused('$field.$part', what);
     }
     final (tools, toolsBreak) = _toolsByName([
-      for (final (i, tool) in json.list('givenTools').indexed)
-        switch (JsonObject.parse(tool)) {
-              final object? => OneActionTool.parse(object, check: check),
-              null => null,
-            } ??
+      for (final (i, tool) in makeup.field('givenTools').elements().indexed)
+        OneActionTool.parse(tool, check: check) ??
             (throw refused('$field.givenTools[$i]', 'not a one-action tool')),
     ]);
     if (toolsBreak case (:final part, :final what)?) {
@@ -149,7 +167,7 @@ final class TrajectoryMakeup {
   final Set<ProgramName> programsItNeeds;
 
   /// The tools the trajectory is given, by name, in the order listed. A
-  /// tool adds no reach: the airlock decides each action it proposes
+  /// tool grants nothing: the airlock decides each action it proposes
   /// against the newest rules table, so a tool whose grant is taken away is
   /// still given, and every request it makes is refused.
   final Map<ToolName, OneActionTool> givenTools;
