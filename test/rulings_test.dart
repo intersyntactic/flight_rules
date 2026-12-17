@@ -95,7 +95,7 @@ void main() {
   test('a run changes its program and anything', () {
     expect(
       WhatAnActionChanges.of(
-        RunAction(ProgramName.parse('git')!, Args(const [])),
+        RunAction(ProgramName.parse('git')!, Args.parse(const [])!),
       ),
       {
         ChangesThroughProgram(ProgramName.parse('git')!),
