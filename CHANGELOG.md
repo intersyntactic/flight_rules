@@ -1,3 +1,9 @@
+## 0.31.0
+
+On is_account_vocabulary ^0.2.0 in place of is_sign_in_vocabulary. The checks and the wire are unchanged.
+
+- **Breaking:** `SignIn` is `Account`, and `GoesAsSignIn` is `GoesAsAccount`, whose field is `account`. A `PostGrant`'s `signIn` is `account`, and `couldEverFetch` takes an `Account? account`. `BotPool` and `GoesAsBotLeasedFrom` are unchanged.
+
 ## 0.30.0
 
 For r4: is_file_request_vocabulary ^0.9.0 and is_action_vocabulary ^0.3.0, which bring is_trajectory_os_user_vocabulary ^0.4.0. This package's API, checks and wire are unchanged.

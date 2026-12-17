@@ -8,7 +8,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, PersonAccounts, RuleName;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
@@ -33,7 +33,7 @@ void main() {
   final teamSite = Origin.parse('https://contoso.sharepoint.com')!;
   final oneDrive = Origin.parse('https://contoso-my.sharepoint.com')!;
   final anySite = Origin.parse('https://news.example')!;
-  final bot = SignIn.parse('graph-reader')!;
+  final bot = Account.parse('graph-reader')!;
   final entry = EntryId.parse('3'.padLeft(64, '0'))!;
   final startingModel = ModelAndSignIn(
     signIn: ModelSignInName.parse('claude-team')!,
@@ -48,7 +48,7 @@ void main() {
     FromPathsMatching.of(graph, [
       PathPattern.parse('/v1.0/drives/$drive/items/01F:/{name}:/content')!,
     ])!,
-    GoesAsSignIn(bot),
+    GoesAsAccount(bot),
     keeps: const KeepsWholeBody(),
   );
   final teamDrive = MayFetch(
@@ -122,7 +122,7 @@ void main() {
           teamDrive,
           redirect('to-team-site', [teamSite]),
         ]),
-        goesAs: GoesAsSignIn(bot),
+        goesAs: GoesAsAccount(bot),
       );
       expect(granted?.row, row('reads-team-drive'));
       expect(granted?.redirects, redirectsTo([teamSite]));
@@ -130,7 +130,7 @@ void main() {
     });
 
     test('is the only way a pattern grant follows a redirect', () {
-      final granted = fetch(versionOf([teamDrive]), goesAs: GoesAsSignIn(bot));
+      final granted = fetch(versionOf([teamDrive]), goesAs: GoesAsAccount(bot));
       expect(granted?.redirects, const FollowsNoRedirect());
       expect(granted?.redirectRows, isEmpty);
     });
@@ -141,12 +141,12 @@ void main() {
         redirect('to-team-site', [teamSite], where: InMission(finance)),
       ]);
       expect(
-        fetch(rules, goesAs: GoesAsSignIn(bot), where: inFinance)?.redirects,
+        fetch(rules, goesAs: GoesAsAccount(bot), where: inFinance)?.redirects,
         redirectsTo([teamSite]),
       );
       final inLegalGrant = fetch(
         rules,
-        goesAs: GoesAsSignIn(bot),
+        goesAs: GoesAsAccount(bot),
         where: inLegal,
       );
       expect(inLegalGrant?.redirects, const FollowsNoRedirect());
@@ -162,13 +162,13 @@ void main() {
             where: const Anywhere(),
             grant: GrantToFetch(
               FromAddressesUnder(prefix),
-              GoesAsSignIn(bot),
+              GoesAsAccount(bot),
               keeps: const KeepsWholeBody(),
             ),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
-        goesAs: GoesAsSignIn(bot),
+        goesAs: GoesAsAccount(bot),
       );
       expect(granted?.redirects, RedirectsStayUnder(prefix));
       expect(granted?.redirectRows, isEmpty);
@@ -205,7 +205,7 @@ void main() {
           FromPathsMatching.of(teamSite, [
             PathPattern.parse('/sites/finance/{name}')!,
           ])!,
-          GoesAsSignIn(bot),
+          GoesAsAccount(bot),
           keeps: const KeepsWholeBody(),
         ),
       );
@@ -218,7 +218,7 @@ void main() {
           ]),
           site: teamSite,
           at: path('/sites/finance/budget'),
-          goesAs: GoesAsSignIn(bot),
+          goesAs: GoesAsAccount(bot),
         );
         expect(granted?.row, row('reads-team-site'));
         expect(granted?.redirects, const FollowsNoRedirect());
@@ -249,7 +249,7 @@ void main() {
         ]);
         final inFinanceGrant = fetch(
           rules,
-          goesAs: GoesAsSignIn(bot),
+          goesAs: GoesAsAccount(bot),
           where: inFinance,
         );
         expect(inFinanceGrant?.redirects, redirectsTo([teamSite, oneDrive]));
@@ -259,7 +259,7 @@ void main() {
         });
         final inLegalGrant = fetch(
           rules,
-          goesAs: GoesAsSignIn(bot),
+          goesAs: GoesAsAccount(bot),
           where: inLegal,
         );
         expect(inLegalGrant?.redirects, redirectsTo([teamSite]));
@@ -350,7 +350,7 @@ void main() {
     final anyPath = path('/today');
 
     test(
-      'lets a fetch under no sign-in go anywhere, following no redirect',
+      'lets a fetch under no account go anywhere, following no redirect',
       () {
         final granted = rules.fetchGrantFor(
           anySite,
@@ -375,7 +375,7 @@ void main() {
       },
     );
 
-    test('lets a web request under no sign-in go anywhere', () {
+    test('lets a web request under no account go anywhere', () {
       final granted = rules.webRequestsGrantFor(
         anySite,
         anyPath,
@@ -389,12 +389,12 @@ void main() {
       expect(granted?.keeps, namesOnly);
     });
 
-    test('never lets a request go as a sign-in', () {
+    test('never lets a request go as an account', () {
       expect(
         rules.fetchGrantFor(
           anySite,
           anyPath,
-          GoesAsSignIn(bot),
+          GoesAsAccount(bot),
           pooled: const {},
           at: inFinance,
         ),
@@ -414,7 +414,7 @@ void main() {
         rules.webRequestsGrantFor(
           anySite,
           anyPath,
-          GoesAsSignIn(bot),
+          GoesAsAccount(bot),
           pooled: const {},
           postEndpoint: null,
           at: inFinance,
@@ -447,7 +447,7 @@ void main() {
       );
     });
 
-    group('beside a row of its own kind under no sign-in', () {
+    group('beside a row of its own kind under no account', () {
       final prefix = AddressPrefix.of(anySite, PathPrefix.parse('/news/')!);
       final pairs = {
         'fetch': [
@@ -506,7 +506,7 @@ void main() {
               where: const Anywhere(),
               grant: GrantToFetch(
                 FromAddressesUnder(prefix),
-                GoesAsSignIn(bot),
+                GoesAsAccount(bot),
                 keeps: namesOnly,
               ),
             ),

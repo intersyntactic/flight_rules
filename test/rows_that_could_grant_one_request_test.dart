@@ -5,7 +5,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show PersonAccounts, RuleName;
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody, RedirectsTo;
@@ -14,8 +14,8 @@ import 'package:test/test.dart';
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
   final teams = Origin.parse('https://smba.trafficmanager.net')!;
-  final bot = SignIn.parse('graph-reader')!;
-  final otherBot = SignIn.parse('graph-writer')!;
+  final bot = Account.parse('graph-reader')!;
+  final otherBot = Account.parse('graph-writer')!;
   final finance = AddressInExternalSystem.parse('teams:19:finance@thread.v2')!;
   final legal = AddressInExternalSystem.parse('teams:19:legal@thread.v2')!;
 
@@ -257,7 +257,7 @@ void main() {
       where: where,
       grant: GrantToFetch(
         FromPathsMatching.of(graph, [pattern(path)])!,
-        goesAs ?? GoesAsSignIn(bot),
+        goesAs ?? GoesAsAccount(bot),
         keeps: const KeepsWholeBody(),
       ),
     );
@@ -284,14 +284,14 @@ void main() {
       expect(tableOf(rows.reversed), isNull);
     });
 
-    test('takes them going as different sign-ins', () {
+    test('takes them going as different accounts', () {
       expect(
         tableOf([
           fetchRow('reads-file', '/v1.0/d/{name}'),
           fetchRow(
             'writes-file',
             '/v1.0/d/{name}',
-            goesAs: GoesAsSignIn(otherBot),
+            goesAs: GoesAsAccount(otherBot),
           ),
         ]),
         isNotNull,
