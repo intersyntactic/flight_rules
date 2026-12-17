@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -29,8 +29,8 @@ VouchedJsonValue vouched(JsonObject json) =>
 void main() {
   final table = RulesTable.of(
     askWhetherToGoOn: askWhetherToGoOn,
-    startingModel: ModelAndSignIn(
-      signIn: ModelSignInName.parse('claude-team')!,
+    startingModel: ModelAndAccount(
+      account: Account.parse('claude-team')!,
       model: ModelName.parse('claude-sonnet-5-5')!,
     ),
     people: PersonAccounts.of({
@@ -41,7 +41,7 @@ void main() {
         name: RuleName.parse('anyone-settings')!,
         who: const Anyone(),
         where: const Anywhere(),
-        signIn: ModelSignInName.parse('claude-team')!,
+        account: Account.parse('claude-team')!,
         models: const AnyModel(),
         effort: const AnyEffort(),
       ),
@@ -130,7 +130,7 @@ void main() {
         () => RulesTable.fromJson(
           tableJson.withFields({
             'askWhetherToGoOn': askWhetherToGoOnWords,
-            'startingModel': {'signIn': '$secret!', 'model': secret},
+            'startingModel': {'account': '$secret!', 'model': secret},
           }),
         ),
         refusedWithoutTheSecret,

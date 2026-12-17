@@ -251,7 +251,7 @@ void main() {
       {
         ...good,
         'askWhetherToGoOn': askWhetherToGoOnWords,
-        'startingModel': {'signIn': 'claude-team', 'model': 'claude-opus-5-5'},
+        'startingModel': {'account': 'claude-team', 'model': 'claude-opus-5-5'},
       },
       {...good}..remove('programsNetwork'),
       {...good, 'programsNetwork': 'visorUp'},

@@ -1,8 +1,7 @@
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem;
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show PersonAccounts, RuleName;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
@@ -237,8 +236,8 @@ void main() {
   });
 
   group('a rules table', () {
-    final startingModel = ModelAndSignIn(
-      signIn: ModelSignInName.parse('claude-team')!,
+    final startingModel = ModelAndAccount(
+      account: Account.parse('claude-team')!,
       model: ModelName.parse('claude-sonnet')!,
     );
     RulesTable? tableOf(Iterable<Rule> rules) => RulesTable.of(
@@ -425,7 +424,7 @@ void main() {
             name: named(name),
             who: const Anyone(),
             where: const Anywhere(),
-            signIn: startingModel.signIn,
+            account: startingModel.account,
             models: const AnyModel(),
             effort: const AnyEffort(),
           ),

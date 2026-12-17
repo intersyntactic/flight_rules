@@ -9,8 +9,7 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart'
         ReadBytesAction,
         RunAction,
         WriteAction;
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelSignInName;
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
@@ -236,15 +235,15 @@ sealed class GrantDoesNotFit extends DenialReason {
   const GrantDoesNotFit();
 }
 
-/// No model driver serves [signIn], the sign-in the granted settings go
-/// as. [signIn] is kept for the record, never told the model.
-final class NoModelDriverForSignIn extends GrantDoesNotFit {
-  const NoModelDriverForSignIn(this.signIn);
+/// No model driver serves [account], the account the granted settings go
+/// as. [account] is kept for the record, never told the model.
+final class NoModelDriverForAccount extends GrantDoesNotFit {
+  const NoModelDriverForAccount(this.account);
 
-  final ModelSignInName signIn;
+  final Account account;
 
   @override
-  String get why => 'no model driver serves the sign-in it would go as';
+  String get why => 'no model driver serves the account it would go as';
 }
 
 /// A granted redirect rule can't be bound to its request or fetch.
@@ -579,8 +578,8 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   ModelRequestTextDoesNotMatchHash(:final entry, :final text) => {
     'modelRequestTextDoesNotMatchHash': {'entry': entry.hex, 'text': text.name},
   },
-  NoModelDriverForSignIn(:final signIn) => {
-    'noModelDriverForSignIn': {'signIn': signIn.name},
+  NoModelDriverForAccount(:final account) => {
+    'noModelDriverForAccount': {'account': account.name},
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
@@ -730,15 +729,15 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
   (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
   (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
-  (_DenialCase.noModelDriverForSignIn, final body) => atField(
-    '$field.noModelDriverForSignIn',
+  (_DenialCase.noModelDriverForAccount, final body) => atField(
+    '$field.noModelDriverForAccount',
     () {
-      final at = '$field.noModelDriverForSignIn';
+      final at = '$field.noModelDriverForAccount';
       final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'signIn'});
-      return NoModelDriverForSignIn(
-        ModelSignInName.parse(json.string('signIn')) ??
-            (throw refused('$at.signIn', 'not a model sign-in')),
+      exactlyKeys(at, json, const {'account'});
+      return NoModelDriverForAccount(
+        Account.parse(json.string('account')) ??
+            (throw refused('$at.account', 'not an account')),
       );
     },
   ),
@@ -848,7 +847,7 @@ enum _DenialCase implements WireCase {
   keepRuleDoesNotFit(bare: true),
   postDoesNotFitEndpoint(bare: true),
   noDriverForPostEndpoint(bare: true),
-  noModelDriverForSignIn(),
+  noModelDriverForAccount(),
   noRowCovers(),
   grantWithdrawn(),
   unreadableRules(),

@@ -19,7 +19,7 @@ OneActionTool graphFetchTool(
     entries: {
       RecordKey.of('origin'): _text('https://graph.microsoft.com'),
       RecordKey.of('path'): _text(path),
-      RecordKey.of('signIn'): _text('teams-bot'),
+      RecordKey.of('account'): _text('teams-bot'),
       RecordKey.of('keep'): _text('text'),
     },
   ),

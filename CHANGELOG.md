@@ -1,3 +1,11 @@
+## 0.32.0
+
+For r4, the release r4 uses (0.31.0 is not): is_model_vocabulary ^0.10.0, is_web_request_vocabulary ^0.13.0, is_conversation_vocabulary ^0.14.0, is_tool_definition_vocabulary ^0.13.1 and is_action_vocabulary ^0.4.0, which all take `Account` from is_account_vocabulary. "Sign-in" is gone from this package. The rules-file format stays `v5`.
+
+- **Breaking:** a model call's account is an `Account` too. `ModelSignInName` is `Account`, and `ModelAndSignIn` is `ModelAndAccount` (is_model_vocabulary). `MayChooseCallSettings.signIn` is `account`, `signInsCallsCouldGoAs` is `accountsCallsCouldGoAs`, and `NoModelDriverForSignIn` is `NoModelDriverForAccount`.
+- **Breaking:** on the wire, a rules table's `startingModel` is `{"account": …, "model": …}`, and a call-settings row's `signIn` is `account`. A denial written `noModelDriverForSignIn: {signIn}` is now `noModelDriverForAccount: {account}`. A `v5` table written for 0.31.0 with a `startingModel.signIn` is refused.
+- **Breaking:** a web request's and a fetch's `signIn` is `account` (is_web_request_vocabulary 0.13.0, is_action_vocabulary 0.4.0).
+
 ## 0.31.0
 
 On is_account_vocabulary ^0.2.0 in place of is_sign_in_vocabulary. The checks are unchanged. The rules-file format is `v5`.

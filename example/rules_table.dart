@@ -4,15 +4,15 @@
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem;
 import 'package:is_flight_rules/is_flight_rules.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelAndSignIn, ModelName, ModelSignInName;
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody;
 
-final claudeTeam = ModelSignInName.parse('claude-team')!;
+final claudeTeam = Account.parse('claude-team')!;
 final sonnet = ModelName.parse('claude-sonnet-5-5')!;
 final hart = PersonName.parse('hart')!;
 final hartOnSlack = ActorId.parse('slack:U0HART')!;
@@ -33,7 +33,7 @@ RulesVersion readmeExample() {
     askWhetherToGoOn: AskWhetherToGoOnText.parse(
       "We've gone {rounds} rounds without a person. Should we keep going?",
     )!,
-    startingModel: ModelAndSignIn(signIn: claudeTeam, model: sonnet),
+    startingModel: ModelAndAccount(account: claudeTeam, model: sonnet),
     people: PersonAccounts.of({
       hart: {hartOnSlack, hartOnTeams},
     }),
@@ -42,7 +42,7 @@ RulesVersion readmeExample() {
         name: RuleName.parse('hart-claude-anything')!,
         who: Person(hart),
         where: const Anywhere(),
-        signIn: claudeTeam,
+        account: claudeTeam,
         models: const AnyModel(),
         effort: const AnyEffort(),
       ),
