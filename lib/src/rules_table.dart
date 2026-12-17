@@ -10,7 +10,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
-import 'package:is_shapes/is_shapes.dart'
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_sign_in_vocabulary/bot_pool.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';

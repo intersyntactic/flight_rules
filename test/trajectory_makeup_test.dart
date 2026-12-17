@@ -14,6 +14,9 @@ const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
 
+VouchedJsonValue vouched(JsonObject json) =>
+    VouchedJsonValue.notWrittenBySender(json);
+
 void main() {
   final git = ProgramName.parse('git')!;
   final pandoc = ProgramName.parse('pandoc')!;
@@ -42,7 +45,7 @@ void main() {
   test('a makeup reads back as it was written', () {
     final back = TrajectoryMakeup.fromJson(
       check: ProposalCheck.none,
-      JsonObject.decode(jsonEncode(rules.toJson())),
+      vouched(JsonObject.decode(jsonEncode(rules.toJson()))),
     );
     expect(back.programsNetwork, ProgramsNetwork.noNetworkOfTheirOwn);
     expect(back.programsItMayRun, rules.programsItMayRun);
@@ -65,7 +68,7 @@ void main() {
     test('and a tool it refuses refuses the makeup', () {
       expect(
         () => TrajectoryMakeup.fromJson(
-          json,
+          vouched(json),
           check: ProposalCheck((program, input) => false),
         ),
         throwsA(
@@ -81,7 +84,7 @@ void main() {
     test('which sees each program the tools propose', () {
       final seen = <String>[];
       TrajectoryMakeup.fromJson(
-        json,
+        vouched(json),
         check: ProposalCheck((program, input) {
           seen.add(program.value);
           return true;
@@ -100,7 +103,7 @@ void main() {
     expect(
       TrajectoryMakeup.fromJson(
         check: ProposalCheck.none,
-        JsonObject.decode(jsonEncode(reversed.toJson())),
+        vouched(JsonObject.decode(jsonEncode(reversed.toJson()))),
       ).givenTools.keys,
       [ToolName.of('list_folder'), ToolName.of('read_report')],
     );
@@ -120,8 +123,10 @@ void main() {
     expect(
       () => TrajectoryMakeup.fromJson(
         check: ProposalCheck.none,
-        JsonObject.decode(
-          written.replaceFirst('"read_report"', '"read report"'),
+        vouched(
+          JsonObject.decode(
+            written.replaceFirst('"read_report"', '"read report"'),
+          ),
         ),
       ),
       throwsFormatException,
@@ -157,7 +162,7 @@ void main() {
       expect(json.string('programsItMayRun'), 'anyProgram');
       final back = TrajectoryMakeup.fromJson(
         check: ProposalCheck.none,
-        JsonObject.decode(jsonEncode(json)),
+        vouched(JsonObject.decode(jsonEncode(json))),
       );
       expect(back.programsItMayRun, const AnyProgram());
       expect(jsonEncode(back.toJson()), jsonEncode(json));
@@ -169,7 +174,11 @@ void main() {
         expect(
           () => TrajectoryMakeup.fromJson(
             check: ProposalCheck.none,
-            JsonObject.decode(jsonEncode({...good, 'programsItMayRun': word})),
+            vouched(
+              JsonObject.decode(
+                jsonEncode({...good, 'programsItMayRun': word}),
+              ),
+            ),
           ),
           throwsA(
             isA<FormatException>().having(
@@ -251,7 +260,7 @@ void main() {
       expect(
         () => TrajectoryMakeup.fromJson(
           check: ProposalCheck.none,
-          JsonObject.decode(jsonEncode(json)),
+          vouched(JsonObject.decode(jsonEncode(json))),
         ),
         throwsFormatException,
         reason: '$json',

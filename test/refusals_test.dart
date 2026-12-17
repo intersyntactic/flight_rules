@@ -7,7 +7,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
-import 'package:is_shapes/is_shapes.dart'
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, PersonAccounts, PersonName, RuleName;
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
     show OneActionTool, ProposalCheck;
@@ -22,6 +22,9 @@ const secret = 'plantedsecret';
 const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
+
+VouchedJsonValue vouched(JsonObject json) =>
+    VouchedJsonValue.notWrittenBySender(json);
 
 void main() {
   final table = RulesTable.of(
@@ -149,9 +152,11 @@ void main() {
       expect(
         () => TrajectoryMakeup.fromJson(
           check: ProposalCheck.none,
-          makeupJson.withFields({
-            'programsItNeeds': [secret],
-          }),
+          vouched(
+            makeupJson.withFields({
+              'programsItNeeds': [secret],
+            }),
+          ),
         ),
         refusedWithoutTheSecret,
       );
@@ -162,9 +167,11 @@ void main() {
         expect(
           () => TrajectoryMakeup.fromJson(
             check: ProposalCheck.none,
-            makeupJson.withFields({
-              'programsItMayRun': [name],
-            }),
+            vouched(
+              makeupJson.withFields({
+                'programsItMayRun': [name],
+              }),
+            ),
           ),
           refusedWithoutTheSecret,
         );
@@ -176,9 +183,11 @@ void main() {
       expect(
         () => TrajectoryMakeup.fromJson(
           check: ProposalCheck.none,
-          makeupJson.withFields({
-            'givenTools': [given, given],
-          }),
+          vouched(
+            makeupJson.withFields({
+              'givenTools': [given, given],
+            }),
+          ),
         ),
         refusedWithoutTheSecret,
       );

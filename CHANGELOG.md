@@ -1,5 +1,10 @@
 ## 0.28.0
 
+On the checked_json 0.7 generation, for r4: checked_json ^0.7.5, is_model_vocabulary ^0.8.0, is_outcome_vocabulary ^0.5.0, is_program_request_vocabulary ^0.6.0, is_tool_definition_vocabulary ^0.13.0, is_web_address_vocabulary ^0.4.0, is_web_request_vocabulary ^0.12.0, is_conversation_vocabulary ^0.13.0 and is_file_request_vocabulary ^0.7.0.
+
+- **Breaking:** depends on is_node_vocabulary ^0.1.0 in place of is_shapes, which it was renamed from. Every type keeps its name.
+- **Breaking:** `WebFetch` and `ChangingRequests` are gone from here; is_web_request_vocabulary 0.12.0 holds them, with the same JSON. Their `fromJson` takes a `JsonValue` and refuses with a `JsonFieldException`.
+- **Breaking:** `TrajectoryMakeup.fromJson` takes the makeup as a `VouchedJsonValue`: the caller's claim, made where the makeup's author is known, that no model wrote any of it. Each given tool is passed on to `OneActionTool.parse` still vouched for, so a refusal of a tool's call may name the fields its schema declares. This package never makes that claim itself.
 - **Breaking:** depends on is_program_request_vocabulary ^0.5.0, where `ExecResult` is `RunResult`. This package uses neither name. The checks and the wire are unchanged.
 
 ## 0.27.0
