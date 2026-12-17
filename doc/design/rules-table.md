@@ -215,14 +215,14 @@ Each kind of row is its own class, named for what it grants:
   `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
   is_tool_definition_vocabulary.
-- `MayPostThroughDriver(goesAs)`: the trajectory may post as the sign-in
+- `MayPostThroughDriver(goesAs)`: the trajectory may post as the account
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's
   `PostsThroughDriverToAddress`). It covers only a post whose endpoint's
   address is the trajectory's own. `postGrantFor` is the only place that
   check lives, and its answer names the destination, built from the
   trajectory's address, so the airlock sends only where it was told. A post is always sent as
-  someone, so `goesAs` is a sign-in, never nobody. When two driver rows
+  someone, so `goesAs` is an account, never nobody. When two driver rows
   cover a post, the first in the table decides which account sends. A row
   names no external system, since an address carries none as a type yet;
   that waits for a second driver.
@@ -230,7 +230,7 @@ Each kind of row is its own class, named for what it grants:
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
   of the sites of every such row covering the trajectory, under no
-  sign-in, never to the fetch's own site: an unsigned hop there would
+  account, never to the fetch's own site: an unsigned hop there would
   reopen paths the grant had confined, and the airlock refuses that
   request. A Graph `/content` read answers with a signed download on the
   drive's SharePoint site, and a team site and a OneDrive are different
@@ -240,7 +240,7 @@ Each kind of row is its own class, named for what it grants:
   could grant one request (a trajectory both cover, the same `goesAs`, an
   address both reach) is refused, even when they agree, so the order of
   rows never decides what a response keeps or which redirect applies. An
-  any-address row reaches every address under no sign-in, so it can't sit
+  any-address row reaches every address under no account, so it can't sit
   beside a row going as nobody whose `where` meets its own. A grant that follows
   redirects of its own keeps them and gains none, because the wire carries
   one redirect rule per request, and joining a signed same-prefix rule to
@@ -249,12 +249,12 @@ Each kind of row is its own class, named for what it grants:
   the rows that gave them, so the airlock copies the redirect rule whole
   and records why.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
-  3 Dec): any address, under no sign-in, following no redirect of their
+  3 Dec): any address, under no account, following no redirect of their
   own (a fetch still follows the mission's `MayFollowRedirect` sites; a web
   request follows none). The stack
   stays secure and multi-user by default, and also has to serve one person
   on their own box who trusts the agent with everything. Every other
-  column already had a wildcard. These rows have no sign-in column, so
+  column already had a wildcard. These rows have no account column, so
   "trust the agent" never becomes "trust every site the agent visits": a
   request as someone still needs a row naming its site.
 
@@ -397,7 +397,7 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v4",
+  "format": "v5",
   "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"signIn": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},

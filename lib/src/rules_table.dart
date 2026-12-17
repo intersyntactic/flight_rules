@@ -12,8 +12,8 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
-import 'package:is_sign_in_vocabulary/bot_pool.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/bot_pool.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
@@ -35,14 +35,14 @@ typedef TrajectoryAddress = ({
   AddressInExternalSystem? containingAddress,
 });
 
-/// A post the rules allow: [to] is where it is sent, [signIn] whom it is
+/// A post the rules allow: [to] is where it is sent, [account] whom it is
 /// sent as, [goesAs] the grant it goes as, which each of its requests
 /// names to [RulesVersion.webRequestsGrantFor], and [row] and [version]
 /// what allowed it. What [to] is confined to is as
 /// [RulesVersion.postGrantFor] says for each kind of endpoint.
 typedef PostGrant = ({
   PostEndpoint to,
-  SignIn signIn,
+  Account account,
   GoesAs goesAs,
   RuleName row,
   EntryId version,
@@ -594,7 +594,7 @@ sealed class Rule {
         return MayPostThroughDriver(
           name: name,
           where: where,
-          goesAs: decodeSignIn(allows.raw('goesAs'), '$at.goesAs'),
+          goesAs: decodeAccount(allows.raw('goesAs'), '$at.goesAs'),
         );
       case _RuleKind.followRedirect:
         exactly(at, allows, const {'kind', 'to'});
@@ -785,8 +785,8 @@ final class MayPostThroughDriver extends Rule {
   _RuleKind get _kind => _RuleKind.postThroughDriver;
 
   /// The account the post is sent as. A post is always sent as someone,
-  /// so the row names a sign-in, never nobody.
-  final SignIn goesAs;
+  /// so the row names an account, never nobody.
+  final Account goesAs;
 
   /// Whether the row lets a trajectory at [at] post to [endpoint]. A
   /// trajectory with no conversation has no address to post to, so [at] is
@@ -801,13 +801,13 @@ final class MayPostThroughDriver extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _kind.name, 'goesAs': encodeSignIn(goesAs)},
+    'allows': {'kind': _kind.name, 'goesAs': encodeAccount(goesAs)},
   });
 }
 
 /// A fetch by a trajectory this row covers, whose grant follows no redirect
 /// of its own, may follow one redirect to any of [to]'s sites, fetched under
-/// no sign-in: the sites that serve a signed download, such as the
+/// no account: the sites that serve a signed download, such as the
 /// SharePoint site a Graph `/content` read answers with. Every such row
 /// covering a trajectory adds its sites, so no row is ever chosen over
 /// another, and a trajectory no row covers follows no redirect its grant
@@ -838,11 +838,11 @@ final class MayFollowRedirect extends Rule {
   });
 }
 
-/// A trajectory may fetch from any address, under no sign-in, following no
+/// A trajectory may fetch from any address, under no account, following no
 /// redirect of its own (only those of [MayFollowRedirect] rows covering the
 /// trajectory): for one person's own box, where they trust the agent with
-/// everything. The row has no sign-in column, so it can never hand a
-/// sign-in to a site the agent names; a fetch as someone still needs a
+/// everything. The row has no account column, so it can never hand a
+/// account to a site the agent names; a fetch as someone still needs a
 /// [MayFetch] row for its site.
 final class MayFetchFromAnyAddress extends Rule {
   const MayFetchFromAnyAddress({
@@ -869,7 +869,7 @@ final class MayFetchFromAnyAddress extends Rule {
 }
 
 /// A trajectory's tools may make web requests to any address, under no
-/// sign-in, following no redirect at all: [MayFollowRedirect] rows reach
+/// account, following no redirect at all: [MayFollowRedirect] rows reach
 /// fetches only.
 final class MayMakeWebRequestsToAnyAddress extends Rule {
   const MayMakeWebRequestsToAnyAddress({
@@ -987,8 +987,9 @@ enum _RuleKind {
 /// another reader is never half read.
 enum RulesTableFormat {
   /// Every fetch and web-request row says what of a response it keeps, and
-  /// the table holds the words posted when a trajectory's hops run out.
-  v4,
+  /// the table holds the words posted when a trajectory's hops run out. A
+  /// grant going as one account names it under `account`.
+  v5,
 }
 
 /// One version of the live rules: the model calls start on, the people
@@ -1132,7 +1133,7 @@ final class RulesTable {
 
   /// The table as a rules file writes it.
   JsonObject toJson() => JsonObject.of({
-    'format': RulesTableFormat.v4.name,
+    'format': RulesTableFormat.v5.name,
     'startingModel': startingModel.toJson(),
     'askWhetherToGoOn': askWhetherToGoOn.toJson(),
     'people': people.toJson(),
@@ -1269,7 +1270,7 @@ final class RulesVersion {
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<SignIn> pooled,
+    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
@@ -1347,18 +1348,18 @@ final class RulesVersion {
   }
 
   /// Whether some fetch row covering a trajectory at [at] reaches [path] on
-  /// [site] and could let it go as [signIn], or as nobody when it is null.
+  /// [site] and could let it go as [account], or as nobody when it is null.
   /// False means [fetchGrantFor] refuses that fetch under this version
   /// whatever the leases, so a fixed fetch can be judged when a version is
-  /// written. A grant to a pool's leased bot counts for any sign-in, since
+  /// written. A grant to a pool's leased bot counts for any account, since
   /// which bot is leased is known only when the fetch runs. A grant of a
-  /// sign-in in [pooled] never counts, since [fetchGrantFor] never grants a
+  /// account in [pooled] never counts, since [fetchGrantFor] never grants a
   /// pooled bot by name.
   bool couldEverFetch(
     Origin site,
     WebPath path,
-    SignIn? signIn, {
-    required Set<SignIn> pooled,
+    Account? account, {
+    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) => rules.rules.any(
     (rule) => switch (rule) {
@@ -1366,13 +1367,13 @@ final class RulesVersion {
         where.covers(at) &&
             grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
-              GoesAsNobody() => signIn == null,
-              GoesAsSignIn(signIn: final named) =>
-                named == signIn && !pooled.contains(named),
-              GoesAsBotLeasedFrom() => signIn != null,
+              GoesAsNobody() => account == null,
+              GoesAsAccount(account: final named) =>
+                named == account && !pooled.contains(named),
+              GoesAsBotLeasedFrom() => account != null,
             },
       MayFetchFromAnyAddress(:final where) =>
-        where.covers(at) && signIn == null,
+        where.covers(at) && account == null,
       MayChooseCallSettings() ||
       MaySendToMission() ||
       MayMakeWebRequests() ||
@@ -1388,7 +1389,7 @@ final class RulesVersion {
   /// whole; null when none does. Every request a tool builds is decided on
   /// its own, and all of them must have a grant.
   ///
-  /// [pooled] is every sign-in ever added to any pool, whoever holds it,
+  /// [pooled] is every account ever added to any pool, whoever holds it,
   /// since a bot taken out of a pool must not become grantable by name
   /// while a lease on it may still run.
   /// [postEndpoint] is where the trajectory's posts go, taken from the
@@ -1400,7 +1401,7 @@ final class RulesVersion {
   ///
   /// A request matches only a grant going as exactly [goesAs], so a grant
   /// to reach a site anonymously never lets the trajectory make requests
-  /// there as a bot. A pooled bot's sign-in is never granted by name, so no
+  /// there as a bot. A pooled bot's account is never granted by name, so no
   /// rules can let a trajectory post as a bot leased to another. A request
   /// going as a pool's leased bot is matched here by the pool alone: the
   /// caller sends it as the bot that pool has leased this trajectory, and
@@ -1421,7 +1422,7 @@ final class RulesVersion {
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<SignIn> pooled,
+    required Set<Account> pooled,
     required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
   }) {
@@ -1461,20 +1462,20 @@ final class RulesVersion {
   /// never to an endpoint of its own. What `to` is confined to depends on
   /// the endpoint's kind, as below.
   ///
-  /// For a web endpoint: the sign-in a [ToTrajectoryConversation] row covering it
+  /// For a web endpoint: the account a [ToTrajectoryConversation] row covering it
   /// on [postEndpoint]'s origin goes as, by name before by lease, and the
   /// [GoesAs] every request the loop builds under a [PostsUnderWebAddress]
   /// names, so each goes as it is granted. For a
   /// [PostsWithPinnedBodyFields], whether and as whom the trajectory may
   /// post in its conversation at all, since this is the only lookup that
-  /// allows it. A post grant under no sign-in is never chosen, since a
+  /// allows it. A post grant under no account is never chosen, since a
   /// post is sent as someone. `to` is [postEndpoint] itself: the rows
   /// check only its origin, since one row covers every conversation its
   /// `where` covers and so can't name one. Which conversation it is in rests
   /// on the caller passing the endpoint of the event that started the
   /// trajectory.
   ///
-  /// For a [PostsThroughDriverToAddress]: the sign-in of the first
+  /// For a [PostsThroughDriverToAddress]: the account of the first
   /// [MayPostThroughDriver] row covering it, only when the endpoint's
   /// address is the trajectory's own, and `to` is built from [at]'s own
   /// address, not taken from the endpoint. Web post rows never cover a
@@ -1486,8 +1487,8 @@ final class RulesVersion {
   /// [webRequestsGrantFor] takes it.
   PostGrant? postGrantFor({
     required PostEndpoint postEndpoint,
-    required Map<BotPool, SignIn> leasedNow,
-    required Set<SignIn> pooled,
+    required Map<BotPool, Account> leasedNow,
+    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) => switch (postEndpoint) {
     final WebPostEndpoint web => _webPostGrant(web, leasedNow, pooled, at),
@@ -1500,7 +1501,7 @@ final class RulesVersion {
 
   PostGrant? _driverPostGrant(
     PostsThroughDriverToAddress endpoint,
-    Set<SignIn> pooled,
+    Set<Account> pooled,
     TrajectoryAddress? at,
   ) {
     if (at == null) return null;
@@ -1509,8 +1510,8 @@ final class RulesVersion {
           when rule.coversPost(endpoint, at) && !pooled.contains(goesAs)) {
         return (
           to: PostsThroughDriverToAddress(at.address),
-          signIn: goesAs,
-          goesAs: GoesAsSignIn(goesAs),
+          account: goesAs,
+          goesAs: GoesAsAccount(goesAs),
           row: rule.name,
           version: entry,
         );
@@ -1521,8 +1522,8 @@ final class RulesVersion {
 
   PostGrant? _webPostGrant(
     WebPostEndpoint endpoint,
-    Map<BotPool, SignIn> leasedNow,
-    Set<SignIn> pooled,
+    Map<BotPool, Account> leasedNow,
+    Set<Account> pooled,
     TrajectoryAddress? at,
   ) {
     final origin = endpoint.origin;
@@ -1535,11 +1536,11 @@ final class RulesVersion {
             (row: rule.name, goesAs: grant.goesAs),
     ];
     for (final (:row, :goesAs) in postRows) {
-      if (goesAs case GoesAsSignIn(:final signIn)
-          when !pooled.contains(signIn)) {
+      if (goesAs case GoesAsAccount(:final account)
+          when !pooled.contains(account)) {
         return (
           to: endpoint,
-          signIn: signIn,
+          account: account,
           goesAs: goesAs,
           row: row,
           version: entry,
@@ -1551,7 +1552,7 @@ final class RulesVersion {
         if (leasedNow[pool] case final leased?) {
           return (
             to: endpoint,
-            signIn: leased,
+            account: leased,
             goesAs: goesAs,
             row: row,
             version: entry,
@@ -1633,12 +1634,12 @@ final class RulesVersion {
         : CrossingNeedsFirst._(person, Set.unmodifiable(asks), entry);
   }
 
-  /// Each [GoesAs] a request under [signIn] may be granted by, the one
+  /// Each [GoesAs] a request under [account] may be granted by, the one
   /// relying on no lease first.
-  /// Whether a request may go as [goesAs] at all: a pooled bot's sign-in is
+  /// Whether a request may go as [goesAs] at all: a pooled bot's account is
   /// never granted by name, since a lease on it may still run.
-  static bool _mayGoAs(GoesAs goesAs, Set<SignIn> pooled) => switch (goesAs) {
-    GoesAsSignIn(:final signIn) => !pooled.contains(signIn),
+  static bool _mayGoAs(GoesAs goesAs, Set<Account> pooled) => switch (goesAs) {
+    GoesAsAccount(:final account) => !pooled.contains(account),
     GoesAsNobody() || GoesAsBotLeasedFrom() => true,
   };
 }

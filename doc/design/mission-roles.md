@@ -421,7 +421,7 @@ entry carries (`airlock.dart:1072`). The airlock checks through `entryOn`
 (`entry_index.dart:87`) that the event belongs to this trajectory and is the
 right kind, then reads who spoke from that event's body and checks
 `HoldsRole(PersonName)` against it. Neither the station's identity as writer
-nor a bot account's sign-in counts (airlock-39). This needs each module's
+nor a bot's account counts (airlock-39). This needs each module's
 translator to mark a person apart from a bot, from the platform's own flag,
 which it can't do today. That is the same prerequisite the hops-left design
 already has, not a second one. This is the same plumbing a crossing's okay

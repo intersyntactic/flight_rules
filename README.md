@@ -19,11 +19,11 @@ Each row grants one thing, somewhere, under a name unique in the table.
 Rows only ever add, so an action is allowed exactly when some row covers
 it, and nothing decides which row wins. No two fetch rows, nor two
 web-request rows, may be able to grant one request: for a trajectory both
-cover, going as the same sign-in (or both as nobody), to an address both
+cover, going as the same account (or both as nobody), to an address both
 reach. A table holding two such rows is refused and the refusal names
 both, even when they agree, so the order of rows never decides what a
 response keeps or where it may be redirected. An any-address row reaches
-every address under no sign-in, so it can't sit beside a row going as
+every address under no account, so it can't sit beside a row going as
 nobody for a trajectory it covers. A mission row and a trajectory row count
 as covering one trajectory, since the rules don't say which mission a
 trajectory's address is in.
@@ -81,7 +81,7 @@ be written:
   `MayPostThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
   and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
-  act, and an any-address row names no sign-in, so it can't hand one to a
+  act, and an any-address row names no account, so it can't hand one to a
   site the agent picks.
 - **needs first**, crossings only: `NeedsNothingFirst`, `NeedsOkayFrom(who)`
   or `NeedsProjection`.
@@ -133,7 +133,7 @@ newest.webRequestsGrantFor(teams, postPath, GoesAsBotLeasedFrom(teamsAgents),
     // the post grant's row, while postPath is under that endpoint
 ```
 
-A request names the one grant it goes as: nobody, a sign-in by name, or
+A request names the one grant it goes as: nobody, an account by name, or
 whichever bot a pool has leased the trajectory. Only a row going as exactly
 that answers it, and a pooled bot is never granted by name. For a request
 going as a pool's leased bot, the airlock sends it as the bot that pool
@@ -150,13 +150,13 @@ own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
 unless `MayFollowRedirect` rows cover the trajectory, when it is one
 redirect to any of their sites. `fetchGrantFor` also answers
 `redirectRows`, the rows that gave the redirect, so the airlock can record
-them. A sign-in in `pooled` is
+them. An account in `pooled` is
 never granted by name, so no rules, old or new, can let a trajectory post
 as a bot leased to another.
 
 - Fetch rows and web-request rows are kept apart, so a grant to make
   requests to a site never lets the trajectory read from it, and the
-  reverse. Each grant is where *and* who the request goes as: a sign-in,
+  reverse. Each grant is where *and* who the request goes as: an account,
   the bot this trajectory leases from a pool, or nobody. An address is
   never granted alone, and a path reaches under a prefix only when it goes
   deeper than it, so `/v1.0/drives/abc/` reaches neither `/v1.0/drives/abc`
@@ -186,7 +186,7 @@ as a bot leased to another.
   `MayFollowRedirect` row can send it on.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
-  redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no sign-in:
+  redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:
   the signed download a Graph `/content` read answers with, on the drive's
   own SharePoint site. Written
   `{"kind": "followRedirect", "to": [<https origin>, …]}`, with at least
@@ -197,10 +197,10 @@ as a bot leased to another.
   to its own site, so a row listing only that site gives it nothing. The
   sites apply to fetches only, never to web requests.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress`: any
-  address, under no sign-in, following no redirect of their own (a fetch
+  address, under no account, following no redirect of their own (a fetch
   may still follow a `MayFollowRedirect` row's sites; a web request never
   does), for one person's own
-  box where they trust the agent with everything. They have no sign-in
+  box where they trust the agent with everything. They have no account
   column, so a request as someone still needs a row for its site. A rules
   version is a logbook entry, so the logbook shows whenever one is in force.
 - `keeps`: every fetch and web-request grant, and both any-address rows,
@@ -220,11 +220,12 @@ as a bot leased to another.
   what the request proposed to keep. An allowlist names fields, not what
   they hold, and one name can mean two things: a Graph listing's `url`
   under `thumbnails`, and `webUrl` under an anonymous sharing link's
-  `link`, are links that work without a sign-in. Name the fields a tool
+  `link`, are links that work without an account. Name the fields a tool
   needs, as a folder listing keeps `value`'s `name`, `size`,
   `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
   so Graph's `@microsoft.graph.downloadUrl` never can.
-- Format: every table is `v4`, and a reader refuses any other. In `v4`
+- Format: every table is `v5`, and a reader refuses any other. In `v5` a
+  grant going as one account names it under `account`, and
   every grant row carries `keeps`, and the table carries
   `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
   conversation when its hops run out, holding `{rounds}` exactly once (at
@@ -247,7 +248,7 @@ as a bot leased to another.
   For a driver endpoint, `to` is built from the trajectory's own address.
   For a web endpoint it is the endpoint passed in, whose origin the rows
   checked.
-- `couldEverFetch(origin, path, signIn, pooled:, at:)`: whether some fetch
+- `couldEverFetch(origin, path, account, pooled:, at:)`: whether some fetch
   row covering the trajectory could ever let that fetch out, whatever the
   leases. A grant of a pooled bot by name never counts, since none is ever
   made. It decides nothing: the docking station's operator command warns

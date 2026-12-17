@@ -1,6 +1,6 @@
 import 'package:checked_json/checked_json.dart';
-import 'package:is_sign_in_vocabulary/bot_pool.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
+import 'package:is_account_vocabulary/bot_pool.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
@@ -435,17 +435,19 @@ AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
   );
 }
 
-/// Who a request to a granted address goes as: a [GoesAsSignIn], a
-/// [GoesAsBotLeasedFrom], or [GoesAsNobody]. Never null, so "no sign-in" cannot be read as "any
-/// sign-in", here or on the wire.
+/// Who a request to a granted address goes as: a [GoesAsAccount], a
+/// [GoesAsBotLeasedFrom], or [GoesAsNobody]. Never null, so "no account" cannot be read as "any
+/// account", here or on the wire.
 sealed class GoesAs {
   const GoesAs();
 
   static GoesAs _fromJson(JsonObject json, String field) {
     switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
-      case _GoesAsKind.signIn:
-        exactly(field, json, const {'kind', 'signIn'});
-        return GoesAsSignIn(decodeSignIn(json.raw('signIn'), '$field.signIn'));
+      case _GoesAsKind.account:
+        exactly(field, json, const {'kind', 'account'});
+        return GoesAsAccount(
+          decodeAccount(json.raw('account'), '$field.account'),
+        );
       case _GoesAsKind.botLeasedFrom:
         exactly(field, json, const {'kind', 'pool'});
         return GoesAsBotLeasedFrom(
@@ -460,27 +462,27 @@ sealed class GoesAs {
   JsonObject _toJson();
 }
 
-/// Requests go as [signIn].
-final class GoesAsSignIn extends GoesAs {
-  const GoesAsSignIn(this.signIn);
+/// Requests go as [account].
+final class GoesAsAccount extends GoesAs {
+  const GoesAsAccount(this.account);
 
-  final SignIn signIn;
+  final Account account;
 
   @override
   bool operator ==(Object other) =>
-      other is GoesAsSignIn && other.signIn == signIn;
+      other is GoesAsAccount && other.account == account;
 
   @override
-  int get hashCode => signIn.hashCode;
+  int get hashCode => account.hashCode;
 
   @override
   JsonObject _toJson() => JsonObject.of({
-    'kind': _GoesAsKind.signIn.name,
-    'signIn': encodeSignIn(signIn),
+    'kind': _GoesAsKind.account.name,
+    'account': encodeAccount(account),
   });
 }
 
-/// Requests go as the sign-in of the bot this trajectory leases from [pool],
+/// Requests go as the account of the bot this trajectory leases from [pool],
 /// whichever bot that is when the request is decided. A row is written
 /// before any bot is leased, and covers every trajectory its `where` covers,
 /// so a grant can't name the bot; granting every bot in the pool would let one trajectory
@@ -504,7 +506,7 @@ final class GoesAsBotLeasedFrom extends GoesAs {
   });
 }
 
-/// Requests go under no sign-in.
+/// Requests go under no account.
 final class GoesAsNobody extends GoesAs {
   const GoesAsNobody();
 
@@ -519,4 +521,4 @@ final class GoesAsNobody extends GoesAs {
 }
 
 /// The tag a [GoesAs] carries on the wire.
-enum _GoesAsKind { signIn, botLeasedFrom, nobody }
+enum _GoesAsKind { account, botLeasedFrom, nobody }
