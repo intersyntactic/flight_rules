@@ -1,3 +1,9 @@
+## 0.33.0
+
+Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). This package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
+
+- **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
+
 ## 0.32.0
 
 For r4, the release r4 uses (0.31.0 is not): is_model_vocabulary ^0.10.0, is_web_request_vocabulary ^0.13.0, is_conversation_vocabulary ^0.14.0, is_tool_definition_vocabulary ^0.13.1 and is_action_vocabulary ^0.4.0, which all take `Account` from is_account_vocabulary. "Sign-in" is gone from this package. The rules-file format stays `v5`.
