@@ -168,10 +168,11 @@ as a bot leased to another.
   spells one route a read may take, and every other route is refused
   rather than checked. Each segment is a literal, compared decoded as a
   prefix compares it, or `{name}`: one segment naming one thing, never
-  empty, never with a `/`, `\`, `:`, a look-alike of one or a control
-  character once decoded, never only dots (is_web_address_vocabulary's
-  `PathSegment`), and optionally followed by a fixed suffix, as in
-  `{name}:`. There is no
+  empty, and once decoded only what is_web_address_vocabulary's
+  `PathSegment.parse` accepts: no `/`, `\` or `:`, nothing that folds to
+  one, no control character, not only dots, and from a set of letters,
+  digits and ordinary punctuation; optionally followed by a fixed suffix,
+  as in `{name}:`. There is no
   wildcard and no "any depth"; a literal can't hold a `*`, so no pattern
   reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and

@@ -1376,13 +1376,63 @@ void main() {
       }
       // Graph reads an escaped slash in a name as a folder, so neither it
       // nor its doubly escaped spelling may name a file.
-      for (final name in ['a%252Fb', 'a%255Cb', '%252E%252E']) {
+      for (final name in [
+        'a%252Fb',
+        'a%255Cb',
+        'a%253Ab',
+        'a%253ab',
+        '%252E%252E',
+      ]) {
         final raw =
             '$at/$name.docx:/content?%40microsoft.graph.conflictBehavior=fail';
         expect(
           WebPath.parse(raw) == null || !pattern.matches(WebPath.parse(raw)!),
           isTrue,
           reason: raw,
+        );
+      }
+      // Characters Unicode 16's NFKC folds to `/`, `\`, `:`, `.`, `%`, `?`
+      // or `#`, which a server that normalises names would read as
+      // structure.
+      final folding = [
+        for (final (from, to) in [
+          (0x2024, 0x2026),
+          (0x2047, 0x2049),
+          (0x2100, 0x2101),
+          (0x2105, 0x2106),
+          (0x2488, 0x249B),
+          (0x2A74, 0x2A74),
+          (0x33C2, 0x33C2),
+          (0x33C7, 0x33C7),
+          (0x33D8, 0x33D8),
+          (0xFE13, 0xFE13),
+          (0xFE16, 0xFE16),
+          (0xFE19, 0xFE19),
+          (0xFE30, 0xFE30),
+          (0xFE52, 0xFE52),
+          (0xFE55, 0xFE56),
+          (0xFE5F, 0xFE5F),
+          (0xFE68, 0xFE68),
+          (0xFE6A, 0xFE6A),
+          (0xFF03, 0xFF03),
+          (0xFF05, 0xFF05),
+          (0xFF0E, 0xFF0F),
+          (0xFF1A, 0xFF1A),
+          (0xFF1F, 0xFF1F),
+          (0xFF3C, 0xFF3C),
+          (0x1F100, 0x1F100),
+        ])
+          for (var code = from; code <= to; code++) code,
+      ];
+      expect(folding, hasLength(52));
+      for (final code in folding) {
+        final name = Uri.encodeComponent('a${String.fromCharCode(code)}b');
+        final raw =
+            '$at/$name.docx:/content?%40microsoft.graph.conflictBehavior=fail';
+        expect(
+          WebPath.parse(raw) == null || !pattern.matches(WebPath.parse(raw)!),
+          isTrue,
+          reason: 'U+${code.toRadixString(16)}',
         );
       }
       // A name of dots never becomes a path for a pattern to see.
