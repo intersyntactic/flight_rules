@@ -1275,22 +1275,20 @@ final class RulesVersion {
     required TrajectoryAddress? at,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
-    for (final rule in rules.rules) {
-      if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
-        if (grant.goesAs != goesAs) continue;
-        if (grant.from.redirectsFor(site, path) case final redirects?) {
-          // A row that reads Word text answers only readingWordTextGrantFor,
-          // so its keeps never lets a plain fetch bring the document back.
-          if (grant.readsWordText != null) return null;
-          return _withMissionRedirects(
-            rule.name,
-            redirects,
-            grant.keeps,
-            site,
-            at,
-          );
-        }
-      }
+    if (_fetchRowFor(site, path, goesAs, at) case (
+      :final row,
+      :final redirects,
+    )) {
+      // A row that reads Word text answers only readingWordTextGrantFor,
+      // so its keeps never lets a plain fetch bring the document back.
+      if (row.grant.readsWordText != null) return null;
+      return _withMissionRedirects(
+        row.name,
+        redirects,
+        row.grant.keeps,
+        site,
+        at,
+      );
     }
     if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
@@ -1313,13 +1311,13 @@ final class RulesVersion {
   /// null when it may not. It answers from the row [fetchGrantFor] would,
   /// and only when that row's grant carries [GrantToFetch.readsWordText],
   /// which it returns as [reads]: no other row lends it one. A
-  /// [MayFetchFromAnyAddress] row never reads one.
+  /// [MayFetchFromAnyAddress] row never reads one. The row's `keeps` plays
+  /// no part: what comes back of a read is the window [reads] bounds.
   ({
     RuleName row,
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
-    ResponseBodyRule keeps,
     ReadsWordText reads,
   })?
   readingWordTextGrantFor(
@@ -1330,27 +1328,41 @@ final class RulesVersion {
     required TrajectoryAddress? at,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
+    final found = _fetchRowFor(site, path, goesAs, at);
+    if (found == null) return null;
+    final (:row, :redirects) = found;
+    final reads = row.grant.readsWordText;
+    if (reads == null) return null;
+    final granted = _withMissionRedirects(
+      row.name,
+      redirects,
+      row.grant.keeps,
+      site,
+      at,
+    );
+    return (
+      row: granted.row,
+      version: granted.version,
+      redirects: granted.redirects,
+      redirectRows: granted.redirectRows,
+      reads: reads,
+    );
+  }
+
+  /// The one [MayFetch] row covering [at] whose grant goes as [goesAs] and
+  /// reads [path] on [site], with the redirects its grant follows there;
+  /// null when none does. Both fetch lookups choose by it.
+  ({MayFetch row, RedirectRule redirects})? _fetchRowFor(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs,
+    TrajectoryAddress? at,
+  ) {
     for (final rule in rules.rules) {
       if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
         if (grant.goesAs != goesAs) continue;
         if (grant.from.redirectsFor(site, path) case final redirects?) {
-          final reads = grant.readsWordText;
-          if (reads == null) return null;
-          final granted = _withMissionRedirects(
-            rule.name,
-            redirects,
-            grant.keeps,
-            site,
-            at,
-          );
-          return (
-            row: granted.row,
-            version: granted.version,
-            redirects: granted.redirects,
-            redirectRows: granted.redirectRows,
-            keeps: granted.keeps,
-            reads: reads,
-          );
+          return (row: rule, redirects: redirects);
         }
       }
     }

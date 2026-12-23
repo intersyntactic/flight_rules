@@ -75,7 +75,6 @@ void main() {
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
-    ResponseBodyRule keeps,
     ReadsWordText reads,
   })?
   read(Origin site, String raw, GoesAs goesAs) => rules.readingWordTextGrantFor(
@@ -96,7 +95,6 @@ void main() {
       expect(granted?.row, named('reads-docx'));
       expect(granted?.version, entry);
       expect(granted?.reads, reads);
-      expect(granted?.keeps, const KeepsWholeBody());
       // The tempauth redirect to the tenant comes from the redirect row,
       // as for any fetch whose own grant follows none.
       expect(granted?.redirects, RedirectsTo.of([HttpsOrigin.of(tenant)!]));
@@ -177,13 +175,16 @@ void main() {
   });
 
   group('a fetch row that reads Word text, on the wire', () {
+    /// [value], a JSON object, as a plain map to edit; fails the test when
+    /// it is anything else.
+    Map<String, Object?> object(Object? value) => switch (value) {
+      final Map<String, Object?> map => map,
+      _ => fail('$value is not a JSON object'),
+    };
+
     /// [value] as plain JSON, to edit before reading it back.
     Map<String, Object?> plain(Object value) =>
-        jsonDecode(jsonEncode(value))
-            as Map<
-              String,
-              Object?
-            >; // cast-ok: every value here encodes to a JSON object
+        object(jsonDecode(jsonEncode(value)));
 
     /// A table holding only [row], read back strictly.
     RulesTable withRow(Map<String, Object?> row) => RulesTable.fromJson(
@@ -198,18 +199,7 @@ void main() {
     /// The reading row, its `readsWordText` replaced by [readsWordText].
     Map<String, Object?> readingRow(Object? readsWordText) {
       final row = plain(rules.rules.rules.first.toJson());
-      final allows =
-          row['allows']!
-              as Map<
-                String,
-                Object?
-              >; // cast-ok: a fetch row's allows is an object
-      final grant =
-          allows['grant']!
-              as Map<
-                String,
-                Object?
-              >; // cast-ok: a fetch row's grant is an object
+      final grant = object(object(row['allows'])['grant']);
       grant['readsWordText'] = readsWordText;
       return row;
     }
@@ -266,10 +256,10 @@ void main() {
 
     test('is refused on an any-address row', () {
       final row = plain(rules.rules.rules.last.toJson());
-      (row['allows']! as Map<String, Object?>)['readsWordText'] = {
+      object(row['allows'])['readsWordText'] = {
         'mostChars': 1,
         'readerVersion': '0.3.0',
-      }; // cast-ok: an any-address row's allows is an object
+      };
       expect(() => withRow(row), throwsFormatException);
     });
   });
