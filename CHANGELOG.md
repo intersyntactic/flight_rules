@@ -1,8 +1,31 @@
 ## 0.33.0
 
-Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). This package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
+Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1 and 0.32.2. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
 
 - **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
+
+## 0.32.2
+
+For r4's documents, on is_web_request_vocabulary ^0.13.2 and is_web_address_vocabulary ^0.4.5, where reading a body's text and sending a built body name a program rather than a Word document. **Not a drop-in for 0.32.1**, which is retracted: the read is renamed, with no old name kept, and `Rule` gains a subclass (an exhaustive switch over `Rule` stops compiling; no dependent on this machine has one). web_request renames its own read in 0.13.2 too, so a package that used the Word read names stops compiling on its next `dart pub upgrade` either way, and must rename in that commit; raise both floors together. The rules-file format stays `v5`; a 0.32.1 reader refuses a table using what's new, and this reader refuses a table written with `readsWordText`.
+
+- **Breaking:** the read is no longer Word's. `GrantToFetch.readsWordText` is `readsText` (`ReadsText`, whose reader is a `ProgramRelease`), `readingWordTextGrantFor` is `readingTextGrantFor`, and the denial `WordTextWindowDoesNotFit` is `TextWindowDoesNotFit`. On the wire, `readsWordText` is `readsText: {mostChars, reader: {name, version}}`, and the denial is `textWindowDoesNotFit`.
+- A new row, `MayCreateFromBuiltBody` (`createFromBuiltBody`): create at the paths its patterns match, as its `Account`, by a PUT whose body the driver builds with the builder its `BuildsBody` names, keeping a `jsonFields` rule without `morePages`, following no redirect. Which builder, and so what is created, is the row's data. A `BuildsBody` naming any method but PUT is refused.
+- The row never replaces, as far as its operator named the site's option rightly. Its required `refusesOverwriteBy: {option, word}` is built into every pattern as an option the path must carry once, with exactly that word as its whole value: a list holding the word, a second copy of the option, or the word in another case is refused, and a pattern may not name the option itself, in any case. **This package can't know which option a site reads, nor where it honours it: a row naming the wrong option or word, or a pattern where the site ignores it, grants writes that replace, and both are the operator's sign-off.** For Graph the pair is `@microsoft.graph.conflictBehavior` and `fail` (a path spells it `%40…`), and it governs only a create by name under a parent (`/items/<parent>:/{name}:/content`); a pattern addressing an item by its id replaces it.
+- `RulesVersion.createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only lookup that answers from such a row, with `({row, version, account, buildsBody, keeps})`. No other lookup answers from it, and no two such rows may share a path, whatever accounts they go as.
+- **Narrower:** is_web_address_vocabulary 0.4.5's `PathSegment` refuses `?` and `#` in a name even escaped, so a `{name}` hole no longer matches a document named with either; a fetch 0.32.1 granted, such as `Incident #2.docx`, is now refused. A server that decodes `%3F` before reading the path would otherwise start the query inside the name, and a pinned option after it would go unread.
+- From is_web_request_vocabulary 0.13.2: `GrantedRequest.under` refuses any built body, so one is sent only under `sendingBuiltBody`; and a changing request may name its path as a template and fills, resolved to the path these rules check before any lookup.
+
+## 0.32.1
+
+For r4's docx reading: is_web_request_vocabulary ^0.13.1 and is_web_address_vocabulary ^0.4.4. Every existing API keeps its shape, but this is not a drop-in: what `{name}` accepts narrows, a reading row refuses plain fetches, `DenialReason` gains a case (an exhaustive switch over it stops compiling; no dependent has one), and calling `webRequestsGrantFor` fails `dart analyze --fatal-infos`. The rules-file format stays `v5`; a 0.32.0 reader refuses a table using what's new.
+
+- A fetch grant may carry `readsWordText` (is_web_request_vocabulary's `ReadsWordText`, read and written by its codec): how many characters of a Word document's text a fetch may keep, and which docx reader release cuts them. An any-address row can't carry it.
+- `readingWordTextGrantFor` answers a fetch that reads Word text: from the row `fetchGrantFor` would choose, with its redirects, and only when that row carries `readsWordText`, which it returns as `reads`.
+- A row that carries `readsWordText` answers only `readingWordTextGrantFor`: `fetchGrantFor` refuses a plain fetch it covers, whatever that fetch keeps, so the row's `keeps` never lets a document's bytes back.
+- `webRequestsGrantForMethod` takes the request's `ChangingMethod`. A grant to the trajectory's own conversation answers POST and PUT, never DELETE or PATCH; a grant under an address prefix names no method yet and answers every one. `webRequestsGrantFor` is deprecated, since it never narrows by method.
+- A new denial, `WordTextWindowDoesNotFit` (`wordTextWindowDoesNotFit`), for a Word-text read whose window the row's `readsWordText` doesn't cover. A 0.32.0 reader refuses a denial written with it.
+- A path pattern's query option may be named like `@microsoft.graph.conflictBehavior` (dot-separated letters after an optional `@`). A path spells the `@` as `%40`.
+- A path pattern's `{name}` takes only a name is_web_address_vocabulary 0.4.4's `PathSegment.parse` accepts, once decoded: printable ASCII but `/`, `\` and `:`, and outside ASCII only letters, marks, digits, spaces, dashes, brackets, connectors, quotes and currency signs; no `%` before a letter or digit; nothing NFKC folds to structure; at most 255 UTF-16 code units. A file named with an emoji, a control character or punctuation such as `…` was readable before and is now refused.
 
 ## 0.32.0
 

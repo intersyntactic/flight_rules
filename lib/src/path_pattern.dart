@@ -7,8 +7,8 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`.
 /// A literal segment is compared decoded, as [PathPrefix] compares them,
 /// so `01F%3A` is `01F:`. `{name}` is one segment naming one thing in the
-/// place the literals before it lead to, never a way past it: not empty,
-/// no `/`, `\` or `:` once decoded, and not only dots. It may end in a
+/// place the literals before it lead to, never a way past it: once decoded,
+/// a name [PathSegment.parse] accepts. It may end in a
 /// fixed literal suffix, as `{name}:` does. There is no wildcard and no
 /// "any depth", so a pattern reaches exactly the paths it spells.
 final class PathPattern {
@@ -139,6 +139,32 @@ final class PathPattern {
   String toString() => path;
 }
 
+/// [pattern], also carrying [option] with exactly [word] as its whole
+/// value: not a list that holds it, nor another case of it. Null when the
+/// pattern names [option] in any case, since a site may read option names
+/// without regard to case, or [word] isn't letters only. Not exported: a
+/// rules file can't hold a pin's exactness, so only the grant that pins a
+/// pattern ever holds one.
+PathPattern? pinnedExactly(
+  PathPattern pattern,
+  QueryOptionName option,
+  String word,
+) {
+  final folded = option.value.toLowerCase();
+  if (pattern.queryOptions.keys.any((n) => n.value.toLowerCase() == folded) ||
+      !_word.hasMatch(word)) {
+    return null;
+  }
+  return PathPattern._(
+    pattern.path,
+    pattern._segments,
+    Map.unmodifiable({
+      ...pattern.queryOptions,
+      option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
+    }),
+  );
+}
+
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
@@ -151,10 +177,11 @@ bool _sameSegments(List<_Segment> a, List<_Segment> b) {
 final class QueryOptionName {
   const QueryOptionName._(this.value);
 
-  /// [raw] as an option name, or null unless it is letters, optionally
-  /// after one `$`.
+  /// [raw] as an option name, or null unless it is letters after one `$`,
+  /// or dot-separated runs of letters, optionally after one `@`, as
+  /// `@microsoft.graph.conflictBehavior` is.
   static QueryOptionName? parse(String raw) =>
-      RegExp(r'^\$?[A-Za-z]+$').hasMatch(raw) ? QueryOptionName._(raw) : null;
+      _optionName.hasMatch(raw) ? QueryOptionName._(raw) : null;
 
   final String value;
 
@@ -181,7 +208,7 @@ enum QueryOptionPresence { mayCarry, mustCarry }
 /// signed-in-by-nobody `downloadUrl` for `$select=*` or
 /// `$select=name,content.downloadUrl`.
 final class QueryOptionRule {
-  const QueryOptionRule._(this.presence, this.wordsFrom);
+  const QueryOptionRule._(this.presence, this.wordsFrom, [this._exact = false]);
 
   /// The rule, or null when [wordsFrom] is empty or a word in it isn't
   /// letters only.
@@ -198,18 +225,30 @@ final class QueryOptionRule {
   final QueryOptionPresence presence;
   final Set<String> wordsFrom;
 
-  bool _allowsValue(String value) => value.split(',').every(wordsFrom.contains);
+  /// Whether the value must be exactly the one word in [wordsFrom], never a
+  /// list: set only by [pinnedExactly].
+  final bool _exact;
+
+  bool _allowsValue(String value) => _exact
+      ? value == wordsFrom.single
+      : value.split(',').every(wordsFrom.contains);
 
   @override
   bool operator ==(Object other) =>
       other is QueryOptionRule &&
       other.presence == presence &&
+      other._exact == _exact &&
       other.wordsFrom.length == wordsFrom.length &&
       other.wordsFrom.containsAll(wordsFrom);
 
   @override
-  int get hashCode => Object.hash(presence, Object.hashAllUnordered(wordsFrom));
+  int get hashCode =>
+      Object.hash(presence, _exact, Object.hashAllUnordered(wordsFrom));
 }
+
+/// An option name: `$` then letters, or dot-separated letters after an
+/// optional `@`.
+final _optionName = RegExp(r'^(?:\$[A-Za-z]+|@?[A-Za-z]+(?:\.[A-Za-z]+)*)$');
 
 /// One word an option's value may list, such as a field name.
 final _word = RegExp(r'^[A-Za-z]+$');
@@ -274,9 +313,7 @@ final class _Name extends _Segment {
   bool matches(String decoded) {
     if (!decoded.endsWith(suffix)) return false;
     final name = decoded.substring(0, decoded.length - suffix.length);
-    return name.isNotEmpty &&
-        !name.contains(RegExp(r'[/\\:]')) &&
-        !RegExp(r'^\.+$').hasMatch(name);
+    return PathSegment.parse(name) != null;
   }
 
   @override

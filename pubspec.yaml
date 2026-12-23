@@ -20,8 +20,8 @@ dependencies:
   is_relative_path_vocabulary: ^0.2.2
   is_account_vocabulary: ^0.2.0
   is_tool_definition_vocabulary: ^0.14.0
-  is_web_address_vocabulary: ^0.4.2
-  is_web_request_vocabulary: ^0.13.0
+  is_web_address_vocabulary: ^0.4.5
+  is_web_request_vocabulary: ^0.13.2
 
 dev_dependencies:
   is_tool_expression_vocabulary: ^0.4.0

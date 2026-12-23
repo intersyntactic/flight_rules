@@ -168,8 +168,11 @@ as a bot leased to another.
   spells one route a read may take, and every other route is refused
   rather than checked. Each segment is a literal, compared decoded as a
   prefix compares it, or `{name}`: one segment naming one thing, never
-  empty, never with a `/`, `\` or `:` once decoded, never only dots, and
-  optionally followed by a fixed suffix, as in `{name}:`. There is no
+  empty, and once decoded only what is_web_address_vocabulary's
+  `PathSegment.parse` accepts: no `/`, `\` or `:`, nothing that folds to
+  one, no control character, not only dots, and from a set of letters,
+  digits and ordinary punctuation; optionally followed by a fixed suffix,
+  as in `{name}:`. There is no
   wildcard and no "any depth"; a literal can't hold a `*`, so no pattern
   reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and
@@ -180,10 +183,57 @@ as a bot leased to another.
   signed in as nobody for no `$select`, `$select=*` and
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
-  it refused, so a bare `/children` never matches. A read it grants follows
+  it refused, so a bare `/children` never matches. An option's name is
+  letters after one `$`, or dot-separated letters after an optional `@`,
+  as Graph's `@microsoft.graph.conflictBehavior` is; a path spells the `@`
+  as `%40`, and the pattern compares names decoded. A read it grants follows
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
+- `readsText`: a fetch grant may add
+  `"readsText": {"mostChars": <1 to 1,000,000>, "reader": {"name": "<program>", "version": "<x.y.z>"}}`,
+  is_web_request_vocabulary's `ReadsText`. A fetch may then keep a
+  window of the body's text of at most `mostChars`, cut only by that
+  release of that reader (for a Word document,
+  `is_docx_module.docx_to_text`), never the bytes. Without it no fetch
+  under the grant reads one, and an any-address row can't carry it.
+  `readingTextGrantFor` answers from the row `fetchGrantFor` would,
+  only when that row carries it, and returns it as `reads`;
+  `fetchGrantFor` refuses a plain fetch such a row covers, so only a
+  text window ever comes back under it.
+- `MayCreateFromBuiltBody(name:, where:, grant:)`: a trajectory may create
+  something at a path one of the grant's patterns matches on its `origin`,
+  as its `account`, by a PUT whose body the driver builds from the
+  request's text with the builder the grant's `buildsBody` names
+  (is_web_request_vocabulary's `BuildsBody`: builder, media type, method,
+  most source bytes). A Word document from Markdown is one such builder;
+  which one is the row's data. Written
+  `{"kind": "createFromBuiltBody", "grant": {"origin": …, "patterns": […],
+  "account": …, "buildsBody": …, "keeps": …, "refusesOverwriteBy":
+  {"option": …, "word": …}}}`. The method is PUT only, and `keeps` is a
+  `jsonFields` rule without `morePages`; it follows no redirect.
+
+  **It never replaces.** A PUT to a path that already holds something
+  replaces it unless the site is told not to, and Graph replaces by
+  default. So `refusesOverwriteBy` is required, and the reader builds it
+  into every pattern as a query option the path must carry once, with
+  exactly that word as its whole value: not a list holding it, not twice,
+  not in another case. A pattern may not name that option itself. For
+  Graph it is `{"option": "@microsoft.graph.conflictBehavior", "word":
+  "fail"}`, which a path spells `%40microsoft.graph.conflictBehavior=fail`:
+  a web path never holds a raw `@`. This package knows no site's
+  vocabulary, so it can't check that a site honours the pair where a
+  pattern points: **a row naming the wrong option or word, or a pattern
+  where the site ignores it, grants writes that replace, and both are the
+  operator's sign-off.** For Graph the option governs a create by name
+  under a parent, `/items/<parent>:/{name}:/content`; a pattern addressing
+  an existing item by its id, `/items/{name}/content`, replaces it.
+
+  `createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only
+  lookup that answers from such a row, with `({row, version, account,
+  buildsBody, keeps})`; the caller refuses a proposal going as anyone but
+  `account` and grants it only by `GrantedRequest.sendingBuiltBody`. No two
+  such rows may share a path, whatever accounts they name.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:

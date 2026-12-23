@@ -9,6 +9,7 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
         JsonFieldName,
         JsonFieldsToKeep,
@@ -405,6 +406,56 @@ void main() {
         ),
         postsToOwnConversation,
       );
+    });
+
+    test('answers a new message and a replaced one, never a delete', () {
+      const activities =
+          '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities';
+      GrantToMakeWebRequests? sent(ChangingMethod method, String raw) =>
+          webRequestGrantOf(
+            rules,
+            rules.webRequestsGrantForMethod(
+              teams,
+              path(raw),
+              GoesAsAccount(bot),
+              method: method,
+              pooled: const {},
+              postEndpoint: PostsUnderWebAddress(endpoint),
+              at: null,
+            ),
+          );
+      expect(sent(ChangingMethod.post, activities), postsToOwnConversation);
+      expect(sent(ChangingMethod.put, '$activities/1'), postsToOwnConversation);
+      expect(sent(ChangingMethod.delete, '$activities/1'), isNull);
+      expect(sent(ChangingMethod.patch, '$activities/1'), isNull);
+      // A grant under a prefix names no method yet, so answers every one.
+      final fetchAndRequests = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToAddressesUnder(driveAbc),
+            GoesAsAccount(bot),
+            keeps: const KeepsWholeBody(),
+          ),
+        ],
+      );
+      for (final method in ChangingMethod.values) {
+        expect(
+          webRequestGrantOf(
+            fetchAndRequests,
+            fetchAndRequests.webRequestsGrantForMethod(
+              graph,
+              path('/v1.0/drives/abc/items/x'),
+              GoesAsAccount(bot),
+              method: method,
+              pooled: const {},
+              postEndpoint: null,
+              at: null,
+            ),
+          ),
+          isNotNull,
+          reason: '$method',
+        );
+      }
     });
 
     test('never another conversation', () {
@@ -1069,11 +1120,16 @@ void main() {
     );
 
     test('reads a file in the folder by name, following no redirect', () {
-      const name = 'Incident%20report%20%232.docx';
+      const name = 'Incident%20report%202.docx';
       expect(
         redirects(graph, '$folderAt:/$name:/content'),
         const FollowsNoRedirect(),
       );
+      // A `#` or `?` in a name would begin a fragment or query for a server
+      // that decodes before reading the path, so neither names a file.
+      for (final named in ['Incident%20report%20%232.docx', 'a%3Fb.docx']) {
+        expect(redirects(graph, '$folderAt:/$named:/content'), isNull);
+      }
       // `%3A` is `:`, as Graph and PathPrefix both read it.
       expect(
         redirects(graph, '/v1.0/drives/b!d_1/items/01F%3A/a.docx%3A/content'),
@@ -1233,9 +1289,169 @@ void main() {
       ]) {
         expect(matches(raw), isFalse, reason: raw);
       }
-      for (final raw in ['', 'select\$', r'$$a', 'a-b', r'$']) {
+      for (final raw in [
+        '',
+        'select\$',
+        r'$$a',
+        'a-b',
+        r'$',
+        '@',
+        '@@a',
+        '@a.',
+        '.a',
+        'a..b',
+        r'$a.b',
+        r'@$a',
+        'a.b@',
+      ]) {
         expect(QueryOptionName.parse(raw), isNull, reason: raw);
       }
+      for (final raw in ['@microsoft.graph.conflictBehavior', 'a.b', '@a']) {
+        expect(QueryOptionName.parse(raw)?.value, raw, reason: raw);
+      }
+    });
+
+    test('a create-only PUT can be made to carry conflictBehavior=fail', () {
+      final pattern = PathPattern.parse(
+        '/drives/b!D/items/01F:/{name}.docx:/content',
+        queryOptions: {
+          QueryOptionName.parse('@microsoft.graph.conflictBehavior')!:
+              QueryOptionRule.of(QueryOptionPresence.mustCarry, ['fail'])!,
+        },
+      )!;
+      // WebPath takes `@` in a query only escaped, and a pattern compares
+      // option names decoded.
+      bool matches(String raw) => pattern.matches(path(raw));
+      const at = '/drives/b!D/items/01F:';
+      expect(
+        matches('$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail'),
+        isTrue,
+      );
+      // A letter has one spelling: WebPath refuses an escaped unreserved
+      // character, so no second spelling of the name or value is a path.
+      // `%40` itself has no letter to spell in another case.
+      for (final query in [
+        '%40%6Dicrosoft.graph.conflictBehavior=fail',
+        '%40microsoft%2Egraph.conflictBehavior=fail',
+        '%40microsoft.graph.conflictBehavior=f%61il',
+        '%40microsoft.graph.conflictBehavior=%46ail',
+        // Nor an escape in lower case: each byte has one spelling.
+        '%40microsoft.graph.conflictBehavior=fail%2creplace',
+      ]) {
+        expect(WebPath.parse('$at/a.docx:/content?$query'), isNull);
+      }
+      // What other spellings remain are decoded before comparing, so they
+      // name the same option and value or are refused.
+      for (final raw in [
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail%2Creplace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail+',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail%20',
+      ]) {
+        expect(matches(raw), isFalse, reason: raw);
+      }
+      for (final raw in [
+        // Graph's PUT replaces an existing file when the option is absent.
+        '$at/a.docx:/content',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=rename',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail,replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=Fail',
+        '$at/a.docx:/content?%40Microsoft.Graph.ConflictBehavior=fail',
+        '$at/a.docx:/content'
+            '?%40microsoft.graph.conflictBehavior=fail'
+            '&%40microsoft.graph.conflictBehavior=replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail&x=y',
+        // Names that could reach past the folder, or carry a control
+        // character once decoded.
+        '$at/a%2Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%5Cb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%00.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%0Ab.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%7F.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%C2%85.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        // A query or fragment begun inside the name, which a server that
+        // decodes before reading the path would leave conflictBehavior out
+        // of.
+        '$at/a%3Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%23b.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        // Look-alikes of a separator, and a byte order mark.
+        '$at/a%EF%BC%8Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%E2%88%95b.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%EF%BC%9Ab.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/%EF%BB%BF.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a.pdf:/content?%40microsoft.graph.conflictBehavior=fail',
+      ]) {
+        expect(matches(raw), isFalse, reason: raw);
+      }
+      // Graph reads an escaped slash in a name as a folder, so neither it
+      // nor its doubly escaped spelling may name a file.
+      for (final name in [
+        'a%252Fb',
+        'a%255Cb',
+        'a%253Ab',
+        'a%253ab',
+        '%252E%252E',
+      ]) {
+        final raw =
+            '$at/$name.docx:/content?%40microsoft.graph.conflictBehavior=fail';
+        expect(
+          WebPath.parse(raw) == null || !pattern.matches(WebPath.parse(raw)!),
+          isTrue,
+          reason: raw,
+        );
+      }
+      // Characters Unicode 16's NFKC folds to `/`, `\`, `:`, `.`, `%`, `?`
+      // or `#`, which a server that normalises names would read as
+      // structure.
+      final folding = [
+        for (final (from, to) in [
+          (0x2024, 0x2026),
+          (0x2047, 0x2049),
+          (0x2100, 0x2101),
+          (0x2105, 0x2106),
+          (0x2488, 0x249B),
+          (0x2A74, 0x2A74),
+          (0x33C2, 0x33C2),
+          (0x33C7, 0x33C7),
+          (0x33D8, 0x33D8),
+          (0xFE13, 0xFE13),
+          (0xFE16, 0xFE16),
+          (0xFE19, 0xFE19),
+          (0xFE30, 0xFE30),
+          (0xFE52, 0xFE52),
+          (0xFE55, 0xFE56),
+          (0xFE5F, 0xFE5F),
+          (0xFE68, 0xFE68),
+          (0xFE6A, 0xFE6A),
+          (0xFF03, 0xFF03),
+          (0xFF05, 0xFF05),
+          (0xFF0E, 0xFF0F),
+          (0xFF1A, 0xFF1A),
+          (0xFF1F, 0xFF1F),
+          (0xFF3C, 0xFF3C),
+          (0x1F100, 0x1F100),
+        ])
+          for (var code = from; code <= to; code++) code,
+      ];
+      expect(folding, hasLength(52));
+      for (final code in folding) {
+        final name = Uri.encodeComponent('a${String.fromCharCode(code)}b');
+        final raw =
+            '$at/$name.docx:/content?%40microsoft.graph.conflictBehavior=fail';
+        expect(
+          WebPath.parse(raw) == null || !pattern.matches(WebPath.parse(raw)!),
+          isTrue,
+          reason: 'U+${code.toRadixString(16)}',
+        );
+      }
+      // A name of dots never becomes a path for a pattern to see.
+      expect(
+        WebPath.parse(
+          '$at/%2E%2E.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        ),
+        isNull,
+      );
     });
 
     test('a query option a pattern must carry is never left off', () {
