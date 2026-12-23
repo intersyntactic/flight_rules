@@ -263,6 +263,17 @@ final class KeepRuleDoesNotFit extends GrantDoesNotFit {
   String get why => 'a keep rule can not be granted to its request';
 }
 
+/// A read of a Word document's text asks for a window the rules' consent
+/// doesn't cover: wider than it lets one keep, or cut by another reader.
+final class WordTextWindowDoesNotFit extends GrantDoesNotFit {
+  const WordTextWindowDoesNotFit();
+
+  @override
+  String get why =>
+      'the text window asked for is wider than the rules let a read keep, '
+      'or cut by another reader';
+}
+
 /// The post, as its endpoint's writer drew it, can't be sent to that
 /// endpoint, or the writer threw while drawing it.
 final class PostDoesNotFitEndpoint extends GrantDoesNotFit {
@@ -583,6 +594,7 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
+  WordTextWindowDoesNotFit() => 'wordTextWindowDoesNotFit',
   PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
   NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
   RefusedByRules(:final why) => {'refusedByRules': why},
@@ -727,6 +739,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
+  (_DenialCase.wordTextWindowDoesNotFit, _) => const WordTextWindowDoesNotFit(),
   (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
   (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
   (_DenialCase.noModelDriverForAccount, final body) => atField(
@@ -845,6 +858,7 @@ enum _DenialCase implements WireCase {
   noRulesEntry(bare: true),
   redirectRuleDoesNotFit(bare: true),
   keepRuleDoesNotFit(bare: true),
+  wordTextWindowDoesNotFit(bare: true),
   postDoesNotFitEndpoint(bare: true),
   noDriverForPostEndpoint(bare: true),
   noModelDriverForAccount(),
