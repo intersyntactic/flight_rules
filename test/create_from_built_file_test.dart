@@ -16,20 +16,7 @@ void main() {
   final writer = Account.parse('ens-cam-docx-writer')!;
   final otherWriter = Account.parse('ens-cam-other-writer')!;
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;
-  final builder = ProgramRelease.parse(
-    name: 'is_docx_module.markdown_to_docx',
-    version: '0.4.0',
-  )!;
-  final docx = ContentType.parse(
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  )!;
-  BuildsBody builds({ChangingMethod method = ChangingMethod.put}) =>
-      BuildsBody.of(
-        builder: builder,
-        sends: docx,
-        method: method,
-        mostSourceBytes: 64 * 1024,
-      )!;
+  final sends = SendsBuiltFile.upTo(4 * 1024 * 1024)!;
   final keeps = KeepsJsonFields(
     JsonFieldsToKeep.of({
       for (final name in ['name', 'size', 'webUrl'])
@@ -44,22 +31,22 @@ void main() {
   WebPath path(String raw) => WebPath.parse(raw)!;
   const refusesToReplace = '%40microsoft.graph.conflictBehavior=fail';
 
-  GrantToCreateFromBuiltBody grantIn(
+  GrantToCreateFromBuiltFile grantIn(
     String folder, {
     Origin? origin,
     Account? account,
     RefusesOverwriteBy? refusesOverwriteBy,
-  }) => GrantToCreateFromBuiltBody.of(
+  }) => GrantToCreateFromBuiltFile.of(
     origin: origin ?? graph,
     patterns: [pattern(folder)],
     account: account ?? writer,
-    buildsBody: builds(),
+    sendsBuiltFile: sends,
     keeps: keeps,
     refusesOverwriteBy: refusesOverwriteBy ?? refuses,
   )!;
 
-  Rule createRow(String name, GrantToCreateFromBuiltBody grant) =>
-      MayCreateFromBuiltBody(
+  Rule createRow(String name, GrantToCreateFromBuiltFile grant) =>
+      MayCreateFromBuiltFile(
         name: named(name),
         where: const Anywhere(),
         grant: grant,
@@ -97,28 +84,33 @@ void main() {
 
   const report = '/v1.0/drives/b!d_1/items/01W:/Q3.docx:/content';
 
-  group('createFromBuiltBodyGrantFor', () {
+  group('createFromBuiltFileGrantFor', () {
     ({
       RuleName row,
       EntryId version,
       Account account,
-      BuildsBody buildsBody,
+      SendsBuiltFile sendsBuiltFile,
       KeepsJsonFields keeps,
     })?
-    lookUp(String raw, {Origin? site, Set<Account> pooled = const {}}) =>
-        rules.createFromBuiltBodyGrantFor(
-          site ?? graph,
-          path(raw),
-          pooled: pooled,
-          at: null,
-        );
+    lookUp(
+      String raw, {
+      Origin? site,
+      Set<Account> pooled = const {},
+      ChangingMethod method = ChangingMethod.put,
+    }) => rules.createFromBuiltFileGrantFor(
+      site ?? graph,
+      path(raw),
+      method: method,
+      pooled: pooled,
+      at: null,
+    );
 
-    test("answers with the row's account, builder and keeps", () {
+    test("answers with the row's account, cap and keeps", () {
       final found = lookUp('$report?$refusesToReplace')!;
       expect(found.row, named('writes-reports'));
       expect(found.version, entry);
       expect(found.account, writer);
-      expect(found.buildsBody, builds());
+      expect(found.sendsBuiltFile, sends);
       expect(found.keeps, keeps);
     });
 
@@ -191,37 +183,18 @@ void main() {
       expect(plain.row, named('any-graph-request'));
     });
 
-    test("grants web_request's built body under what it answers", () {
-      final found = lookUp('$report?$refusesToReplace')!;
-      final proposed = ProposedRequest.change(
-        graph,
-        method: ChangingMethod.put,
-        path: path('$report?$refusesToReplace'),
-        body: RequestBody.builtFrom(
-          '# Q3\n\nDone.',
-          builder: builder,
-          contentType: docx,
-        ),
-        account: found.account,
-        keep: BodyToKeep.text,
-      );
-      expect(
-        GrantedRequest.sendingBuiltBody(
-          proposed,
-          const FollowsNoRedirect(),
-          builds: found.buildsBody,
-          keeps: found.keeps,
-        ),
-        isNotNull,
-      );
-      expect(
-        GrantedRequest.under(
-          proposed,
-          const FollowsNoRedirect(),
-          keeps: found.keeps,
-        ),
-        isNull,
-      );
+    test('answers only a PUT', () {
+      for (final method in [
+        ChangingMethod.post,
+        ChangingMethod.patch,
+        ChangingMethod.delete,
+      ]) {
+        expect(
+          lookUp('$report?$refusesToReplace', method: method),
+          isNull,
+          reason: method.name,
+        );
+      }
     });
   });
 
@@ -262,29 +235,18 @@ void main() {
     });
   });
 
-  group('GrantToCreateFromBuiltBody.of', () {
-    GrantToCreateFromBuiltBody? build({
+  group('GrantToCreateFromBuiltFile.of', () {
+    GrantToCreateFromBuiltFile? build({
       List<PathPattern>? patterns,
-      BuildsBody? buildsBody,
       KeepsJsonFields? keepsFields,
-    }) => GrantToCreateFromBuiltBody.of(
+    }) => GrantToCreateFromBuiltFile.of(
       origin: graph,
       patterns: patterns ?? [pattern('01W')],
       account: writer,
-      buildsBody: buildsBody ?? builds(),
+      sendsBuiltFile: sends,
       keeps: keepsFields ?? keeps,
       refusesOverwriteBy: refuses,
     );
-
-    test('refuses any method but PUT', () {
-      for (final method in [
-        ChangingMethod.post,
-        ChangingMethod.patch,
-        ChangingMethod.delete,
-      ]) {
-        expect(build(buildsBody: builds(method: method)), isNull);
-      }
-    });
 
     test('refuses keeping whether there are more pages', () {
       expect(
@@ -352,9 +314,9 @@ void main() {
 
     test('reads back as it was written', () {
       final back = withRow(createRowJson());
-      expect(back.rules.single, isA<MayCreateFromBuiltBody>());
+      expect(back.rules.single, isA<MayCreateFromBuiltFile>());
       expect(
-        (back.rules.single as MayCreateFromBuiltBody).grant,
+        (back.rules.single as MayCreateFromBuiltFile).grant,
         grantIn('01W'),
       );
     });
@@ -371,7 +333,7 @@ void main() {
           'queryOptions': <Object?>[],
         },
       ]);
-      expect(object(grant['buildsBody'])['method'], 'put');
+      expect(grant['sendsBuiltFile'], {'mostBytes': 4 * 1024 * 1024});
     });
 
     test('refuses each way a grant could be wrong', () {
@@ -433,9 +395,21 @@ void main() {
           (g) => g['patterns'] = <Object?>[],
           'patterns: names no pattern',
         ),
-        'a POST': (
-          (g) => object(g['buildsBody'])['method'] = 'post',
-          'buildsBody.method: not PUT',
+        'no cap on the built file': (
+          (g) => g.remove('sendsBuiltFile'),
+          'grant.sendsBuiltFile',
+        ),
+        'a cap of nothing': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 0},
+          'sendsBuiltFile.mostBytes: not a whole number',
+        ),
+        'a cap past the largest': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 16 * 1024 * 1024 + 1},
+          'sendsBuiltFile.mostBytes: not a whole number',
+        ),
+        'a builder, which a create row no longer names': (
+          (g) => g['buildsBody'] = <String, Object?>{},
+          'a key it does not know',
         ),
         'the whole answer kept': (
           (g) => g['keeps'] = {'rule': 'wholeBody'},

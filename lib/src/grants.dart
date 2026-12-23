@@ -10,20 +10,17 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
-        BuildsBody,
         ChangingMethod,
         FollowsNoRedirect,
         KeepsJsonFields,
         KeepsWholeBody,
-        ReadsText,
+        SavesBodyToFile,
         RedirectRule,
         RedirectsStayUnder,
         ResponseBodyRule,
-        decodeBuildsBody,
-        decodeReadsText,
+        decodeSavesBodyToFile,
         decodeResponseBodyRule,
-        encodeBuildsBody,
-        encodeReadsText,
+        encodeSavesBodyToFile,
         encodeResponseBodyRule;
 
 import 'path_pattern.dart';
@@ -32,14 +29,14 @@ import 'read_strictly.dart';
 /// A grant to fetch [from] somewhere, going as [goesAs], keeping what
 /// [keeps] lets through of each response: one grant, never the addresses
 /// alone, since every bot of a kind reads from the same sites. With
-/// [readsText], a fetch may instead keep a window of the body's text, cut
-/// by the reader that rule names, as it bounds it.
+/// [savesToFile], a fetch instead saves the body to a file the trajectory
+/// never reads, of at most that rule's bytes, and keeps none of it.
 final class GrantToFetch {
   const GrantToFetch(
     this.from,
     this.goesAs, {
     required this.keeps,
-    this.readsText,
+    this.savesToFile,
   });
 
   /// [json] read back, strictly: a key it does not know, or a part that is
@@ -47,13 +44,13 @@ final class GrantToFetch {
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'from', 'goesAs', 'keeps', 'readsText'});
+    exactly(field, json, const {'from', 'goesAs', 'keeps', 'savesToFile'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
       keeps: readKeeps(json),
-      readsText: json.has('readsText')
-          ? decodeReadsText(json.value('readsText'))
+      savesToFile: json.has('savesToFile')
+          ? decodeSavesBodyToFile(json.value('savesToFile'))
           : null,
     );
   }
@@ -65,9 +62,9 @@ final class GrantToFetch {
   /// copies whole into the granted request.
   final ResponseBodyRule keeps;
 
-  /// How much of a body's text a fetch may keep, and which reader cuts it;
-  /// null when no fetch under this grant may read one.
-  final ReadsText? readsText;
+  /// How many bytes a fetch may save to a file; null when no fetch under
+  /// this grant saves one.
+  final SavesBodyToFile? savesToFile;
 
   @override
   bool operator ==(Object other) =>
@@ -75,16 +72,17 @@ final class GrantToFetch {
       other.from == from &&
       other.goesAs == goesAs &&
       other.keeps == keeps &&
-      other.readsText == readsText;
+      other.savesToFile == savesToFile;
 
   @override
-  int get hashCode => Object.hash(from, goesAs, keeps, readsText);
+  int get hashCode => Object.hash(from, goesAs, keeps, savesToFile);
 
   JsonObject toJson() => JsonObject.of({
     'from': from._toJson(),
     'goesAs': goesAs._toJson(),
     'keeps': encodeResponseBodyRule(keeps),
-    if (readsText case final reads?) 'readsText': encodeReadsText(reads),
+    if (savesToFile case final saves?)
+      'savesToFile': encodeSavesBodyToFile(saves),
   });
 }
 
@@ -267,11 +265,11 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
 }
 
 /// A grant to create things on [origin], at the paths one of [patterns]
-/// matches, as [account]: a PUT whose body the driver builds from the
-/// request's text with the builder [buildsBody] names, sent as the media
-/// type it names, keeping what [keeps] lets through of the answer and
-/// following no redirect. Which builder, and so what is created (a Word
-/// document from Markdown, say), is the row's data.
+/// matches, as [account]: a PUT whose body is a built file, one a program
+/// made in the suit's `built/` folder, of at most [sendsBuiltFile]'s bytes,
+/// keeping what [keeps] lets through of the answer and following no
+/// redirect. Which program built it (a Word document from Markdown, say) is
+/// the program row's to decide, never this one's.
 ///
 /// A PUT to a path that already holds something replaces it unless the
 /// site is told not to, and Graph replaces one by default. So the grant
@@ -281,36 +279,30 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
 /// paths it honours it, is the operator's to know: a row naming the wrong
 /// option, or a pattern where the site ignores it, grants writes that
 /// replace.
-final class GrantToCreateFromBuiltBody {
-  const GrantToCreateFromBuiltBody._(
+final class GrantToCreateFromBuiltFile {
+  const GrantToCreateFromBuiltFile._(
     this.origin,
     this.patterns,
     this._pinned,
     this.account,
-    this.buildsBody,
+    this.sendsBuiltFile,
     this.keeps,
     this.refusesOverwriteBy,
   );
 
   /// The grant, or null when [patterns] names none, one of them names
-  /// [refusesOverwriteBy]'s option in any case, [buildsBody]'s method isn't PUT,
-  /// or [keeps] keeps whether there are more pages, which no write keeps.
-  /// Only PUT, since no site yet creates from uploaded bytes by another
-  /// method, and each method a row could name is more to reason about.
-  static GrantToCreateFromBuiltBody? of({
+  /// [refusesOverwriteBy]'s option in any case or spells an escape, or
+  /// [keeps] keeps whether there are more pages, which no write keeps.
+  static GrantToCreateFromBuiltFile? of({
     required Origin origin,
     required Iterable<PathPattern> patterns,
     required Account account,
-    required BuildsBody buildsBody,
+    required SendsBuiltFile sendsBuiltFile,
     required KeepsJsonFields keeps,
     required RefusesOverwriteBy refusesOverwriteBy,
   }) {
     final written = Set<PathPattern>.unmodifiable(patterns);
-    if (written.isEmpty ||
-        buildsBody.method != ChangingMethod.put ||
-        keeps.keepsWhetherMorePages) {
-      return null;
-    }
+    if (written.isEmpty || keeps.keepsWhetherMorePages) return null;
     final pinned = <PathPattern>{};
     for (final pattern in written) {
       final narrowed = pinnedExactly(
@@ -321,12 +313,12 @@ final class GrantToCreateFromBuiltBody {
       if (narrowed == null) return null;
       pinned.add(narrowed);
     }
-    return GrantToCreateFromBuiltBody._(
+    return GrantToCreateFromBuiltFile._(
       origin,
       written,
       Set.unmodifiable(pinned),
       account,
-      buildsBody,
+      sendsBuiltFile,
       keeps,
       refusesOverwriteBy,
     );
@@ -334,12 +326,12 @@ final class GrantToCreateFromBuiltBody {
 
   /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
   /// parts.
-  static GrantToCreateFromBuiltBody fromJson(JsonObject json, String field) {
+  static GrantToCreateFromBuiltFile fromJson(JsonObject json, String field) {
     exactly(field, json, const {
       'origin',
       'patterns',
       'account',
-      'buildsBody',
+      'sendsBuiltFile',
       'keeps',
       'refusesOverwriteBy',
     });
@@ -368,10 +360,10 @@ final class GrantToCreateFromBuiltBody {
         );
       }
     }
-    final buildsBody = decodeBuildsBody(json.value('buildsBody'));
-    if (buildsBody.method != ChangingMethod.put) {
-      throw refused('$field.buildsBody.method', 'not PUT');
-    }
+    final sends = SendsBuiltFile._fromJson(
+      json.object('sendsBuiltFile'),
+      '$field.sendsBuiltFile',
+    );
     final jsonFields = switch (readKeeps(json)) {
       final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
       KeepsJsonFields() || KeepsWholeBody() => throw refused(
@@ -384,11 +376,11 @@ final class GrantToCreateFromBuiltBody {
           origin: decodeOrigin(json.value('origin')),
           patterns: patterns,
           account: decodeAccount(json.raw('account'), '$field.account'),
-          buildsBody: buildsBody,
+          sendsBuiltFile: sends,
           keeps: jsonFields,
           refusesOverwriteBy: refuses,
         ) ??
-        (throw refused(field, 'not a grant to create from a built body'));
+        (throw refused(field, 'not a grant to create from a built file'));
   }
 
   final Origin origin;
@@ -406,9 +398,8 @@ final class GrantToCreateFromBuiltBody {
   /// so it is never nobody, and never a pool's leased bot.
   final Account account;
 
-  /// Which builder makes the body from the request's text, the media type
-  /// and method it is sent with, and how much text it may take.
-  final BuildsBody buildsBody;
+  /// How many bytes the built file sent may hold.
+  final SendsBuiltFile sendsBuiltFile;
 
   /// What of the site's answer reaches the trajectory.
   final KeepsJsonFields keeps;
@@ -420,18 +411,18 @@ final class GrantToCreateFromBuiltBody {
       site == origin && _pinned.any((pattern) => pattern.matches(path));
 
   /// Whether some write could be covered by both this and [other].
-  bool sharesAPathWith(GrantToCreateFromBuiltBody other) =>
+  bool sharesAPathWith(GrantToCreateFromBuiltFile other) =>
       origin == other.origin &&
       _pinned.any((pattern) => other._pinned.any(pattern.sharesAPathWith));
 
   @override
   bool operator ==(Object other) =>
-      other is GrantToCreateFromBuiltBody &&
+      other is GrantToCreateFromBuiltFile &&
       other.origin == origin &&
       other.patterns.length == patterns.length &&
       other.patterns.containsAll(patterns) &&
       other.account == account &&
-      other.buildsBody == buildsBody &&
+      other.sendsBuiltFile == sendsBuiltFile &&
       other.keeps == keeps &&
       other.refusesOverwriteBy == refusesOverwriteBy;
 
@@ -440,7 +431,7 @@ final class GrantToCreateFromBuiltBody {
     origin,
     Object.hashAllUnordered(patterns),
     account,
-    buildsBody,
+    sendsBuiltFile,
     keeps,
     refusesOverwriteBy,
   );
@@ -449,10 +440,49 @@ final class GrantToCreateFromBuiltBody {
     'origin': encodeOrigin(origin),
     'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
     'account': encodeAccount(account),
-    'buildsBody': encodeBuildsBody(buildsBody),
+    'sendsBuiltFile': sendsBuiltFile._toJson(),
     'keeps': encodeResponseBodyRule(keeps),
     'refusesOverwriteBy': refusesOverwriteBy._toJson(),
   });
+}
+
+/// How many bytes a built file sent under a [GrantToCreateFromBuiltFile]
+/// may hold: from 1 to [largestCap].
+final class SendsBuiltFile {
+  const SendsBuiltFile._(this.mostBytes);
+
+  /// The most bytes any row may let one built file hold, as many as a fetch
+  /// may save.
+  static const largestCap = SavesBodyToFile.largestCap;
+
+  /// The cap, or null unless [mostBytes] is 1 to [largestCap].
+  static SendsBuiltFile? upTo(int mostBytes) =>
+      mostBytes >= 1 && mostBytes <= largestCap
+      ? SendsBuiltFile._(mostBytes)
+      : null;
+
+  static SendsBuiltFile _fromJson(JsonObject json, String field) {
+    exactly(field, json, const {'mostBytes'});
+    return switch (json.raw('mostBytes')) {
+          final int most => upTo(most),
+          _ => null,
+        } ??
+        (throw refused(
+          '$field.mostBytes',
+          'not a whole number from 1 to $largestCap',
+        ));
+  }
+
+  final int mostBytes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SendsBuiltFile && other.mostBytes == mostBytes;
+
+  @override
+  int get hashCode => mostBytes.hashCode;
+
+  JsonObject _toJson() => JsonObject.of({'mostBytes': mostBytes});
 }
 
 /// The query [option] whose value [word] tells a site to refuse a write to

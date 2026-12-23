@@ -1,11 +1,14 @@
-## 0.32.3
+## 0.33.0
 
-Narrows `createFromBuiltBody` rows only; nothing else changes, and the rules-file format stays `v5`.
+For r4.1's documents on files (web_request_driver's `doc/design/docx-on-files.md`): the web driver only makes web requests, a fetched document goes to a file no program of the trajectory reads, and a built one is sent from a file. Draft: program rows and the move to is_web_request_vocabulary 0.14.0 and is_program_request_vocabulary 0.8.0 are still to come. 0.32.3 was never released; its fixes are here. The rules-file format stays `v5`; a 0.32.2 reader refuses a table using what's new, and this reader refuses one written with `readsText` or `createFromBuiltBody`.
 
-- **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. Fetch rows still compare decoded.
-- **Narrower:** the name in a create row's path must be spelled as `PathTemplate.fill` writes it, `PathSegment.encoded`: `Q3%20report%20%26%20plan.docx`, never `a;x.docx`, `a+b.docx` or `a,x=y.docx` raw, which a site might read before decoding. A proposal that resolves its path from a template and fills gets that spelling; a raw path in any other spelling is refused.
-- **Narrower:** a create row's pattern may not spell a literal or its suffix with a `%` escape (`01W%3A`), refused at `…patterns[i].path`; matched as written, an escaped `:` would allow only the escaped form.
-- A name cut at a suffix that starts with a hex digit (`{name}Budget.xlsx:` against `x%2Budget.xlsx:`) is refused; it threw an uncaught `ArgumentError` in a build of this release before review.
+- **Breaking:** the text read is gone: `GrantToFetch.readsText`, `readingTextGrantFor` and the denial `TextWindowDoesNotFit` (`textWindowDoesNotFit`). A program reads a fetched file now, under its own row.
+- A fetch grant may carry `savesToFile: {mostBytes}` (`SavesBodyToFile`, 1 to 16 MiB). Such a row answers only `savingToFileGrantFor`, returning `({row, version, redirects, redirectRows, saves})`; `fetchGrantFor` refuses a plain fetch it covers, so the file's bytes never come back through its `keeps`.
+- **Breaking:** `createFromBuiltBody` is `createFromBuiltFile` (`MayCreateFromBuiltFile`, `GrantToCreateFromBuiltFile`, `createFromBuiltFileGrantFor`). Its `buildsBody` is gone: a create row takes a built file of at most `sendsBuiltFile.mostBytes` (`SendsBuiltFile`, 1 to 16 MiB). `createFromBuiltFileGrantFor` takes the request's `method` and answers only a PUT. Everything else about the row, `refusesOverwriteBy` included, is as 0.32.2 had it, with:
+  - **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. Fetch rows still compare decoded.
+  - **Narrower:** the name in a create row's path must be spelled as `PathTemplate.fill` writes it, `PathSegment.encoded`: `Q3%20report%20%26%20plan.docx`, never `a;x.docx`, `a+b.docx` or `a,x=y.docx` raw, which a site might read before decoding. A proposal that resolves its path from a template and fills gets that spelling; a raw path in any other spelling is refused.
+  - **Narrower:** a create row's pattern may not spell a literal or its suffix with a `%` escape (`01W%3A`), refused at `…patterns[i].path`; matched as written, an escaped `:` would allow only the escaped form.
+  - A name cut at a suffix that starts with a hex digit (`{name}Budget.xlsx:` against `x%2Budget.xlsx:`) is refused; it threw an uncaught `ArgumentError` in a build of this release before review.
 
 ## 0.32.2
 
