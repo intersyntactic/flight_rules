@@ -16,9 +16,11 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        BuildsBody,
         ChangingMethod,
         FollowsNoRedirect,
-        ReadsWordText,
+        KeepsJsonFields,
+        ReadsText,
         RedirectRule,
         RedirectsTo,
         ResponseBodyRule,
@@ -536,11 +538,8 @@ sealed class Rule {
       _RuleKind.postThroughDriver ||
       _RuleKind.followRedirect ||
       _RuleKind.fetchFromAnyAddress ||
-      _RuleKind.makeWebRequestsToAnyAddress => const {
-        'name',
-        'where',
-        'allows',
-      },
+      _RuleKind.makeWebRequestsToAnyAddress ||
+      _RuleKind.createFromBuiltBody => const {'name', 'where', 'allows'},
     });
     final name =
         RuleName.parse(json.string('name')) ??
@@ -624,6 +623,13 @@ sealed class Rule {
           name: name,
           where: where,
           keeps: readKeeps(allows),
+        );
+      case _RuleKind.createFromBuiltBody:
+        exactly(at, allows, const {'kind', 'grant'});
+        return MayCreateFromBuiltBody(
+          name: name,
+          where: where,
+          grant: grant(GrantToCreateFromBuiltBody.fromJson),
         );
     }
   }
@@ -896,10 +902,36 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   });
 }
 
-/// Whether [a] and [b] could both grant one fetch, or one web request: for
-/// a trajectory both cover, going as the same [GoesAs], to an address both
-/// reach. Rows going as different [GoesAs] never compete, since a request
-/// names the one it goes as.
+/// A trajectory may create things from a built body as [grant] lets it, and
+/// never replace one: every path it reaches carries the grant's
+/// [GrantToCreateFromBuiltBody.refusesOverwriteBy].
+final class MayCreateFromBuiltBody extends Rule {
+  const MayCreateFromBuiltBody({
+    required RuleName name,
+    required Where where,
+    required this.grant,
+  }) : super(name, where);
+
+  _RuleKind get _kind => _RuleKind.createFromBuiltBody;
+
+  final GrantToCreateFromBuiltBody grant;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+  });
+}
+
+/// Whether [a] and [b] could both grant one fetch, one web request, or one
+/// creation from a built body: for a trajectory both cover, to an address
+/// both reach. Fetch and web-request rows going as different [GoesAs] never
+/// compete, since a request names the one it goes as; two creation rows
+/// compete whoever they go as, since their lookup answers with the account.
 bool _couldGrantOneRequest(Rule a, Rule b) =>
     _couldCoverOneTrajectory(a.where, b.where) &&
     switch ((_requestGrantOf(a), _requestGrantOf(b))) {
@@ -918,29 +950,39 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
     GoesAsNobody(),
     null,
   ),
+  MayCreateFromBuiltBody(:final grant) => _CreateFromBuiltBodyGrant(grant),
   MayChooseCallSettings() ||
   MaySendToMission() ||
   MayPostThroughDriver() ||
   MayFollowRedirect() => null,
 };
 
-/// A fetch or a web request a row grants, going as [goesAs].
+/// A fetch, a web request or a creation from a built body a row grants,
+/// going as [goesAs]. A creation's [goesAs] is its account, never compared.
 sealed class _RequestGrant {
   const _RequestGrant(this.goesAs);
 
   final GoesAs goesAs;
 
-  /// Whether a request this grants could also be granted by [other].
-  bool couldGrantOneRequestWith(_RequestGrant other) =>
+  /// Whether a request this grants could also be granted by [other]. Two
+  /// creation grants compete whoever they go as, since the lookup answers
+  /// with the account rather than taking one.
+  bool couldGrantOneRequestWith(_RequestGrant other) => switch ((this, other)) {
+    (_FetchGrant(from: final x), _FetchGrant(from: final y)) =>
       goesAs == other.goesAs &&
-      switch ((this, other)) {
-        (_FetchGrant(from: final x), _FetchGrant(from: final y)) =>
-          x == null || y == null || x.sharesAnAddressWith(y),
-        (_WebRequestGrant(to: final x), _WebRequestGrant(to: final y)) =>
-          x == null || y == null || x.sharesAnAddressWith(y),
-        (_FetchGrant(), _WebRequestGrant()) ||
-        (_WebRequestGrant(), _FetchGrant()) => false,
-      };
+          (x == null || y == null || x.sharesAnAddressWith(y)),
+    (_WebRequestGrant(to: final x), _WebRequestGrant(to: final y)) =>
+      goesAs == other.goesAs &&
+          (x == null || y == null || x.sharesAnAddressWith(y)),
+    (
+      _CreateFromBuiltBodyGrant(grant: final x),
+      _CreateFromBuiltBodyGrant(grant: final y),
+    ) =>
+      x.sharesAPathWith(y),
+    (_FetchGrant(), _WebRequestGrant() || _CreateFromBuiltBodyGrant()) ||
+    (_WebRequestGrant(), _FetchGrant() || _CreateFromBuiltBodyGrant()) ||
+    (_CreateFromBuiltBodyGrant(), _FetchGrant() || _WebRequestGrant()) => false,
+  };
 }
 
 /// A fetch from [from], or from any address when it is null.
@@ -955,6 +997,13 @@ final class _WebRequestGrant extends _RequestGrant {
   const _WebRequestGrant(super.goesAs, this.to);
 
   final WhereWebRequestsGo? to;
+}
+
+/// A creation from a built body as [grant] lets it.
+final class _CreateFromBuiltBodyGrant extends _RequestGrant {
+  _CreateFromBuiltBodyGrant(this.grant) : super(GoesAsAccount(grant.account));
+
+  final GrantToCreateFromBuiltBody grant;
 }
 
 /// Whether one trajectory could be covered by both [a] and [b]. Which
@@ -981,6 +1030,7 @@ enum _RuleKind {
   followRedirect,
   fetchFromAnyAddress,
   makeWebRequestsToAnyAddress,
+  createFromBuiltBody,
 }
 
 /// The format a rules table is written in, named on every table. A reader
@@ -998,9 +1048,9 @@ enum RulesTableFormat {
 /// when some row covers it, and nothing decides which row wins.
 ///
 /// No two rows share a name, every person a row names is on [people], and
-/// no two fetch rows, nor two web-request rows, could grant one request.
-/// None can be built otherwise, so at most one row answers a fetch or a web
-/// request, and the order of the rows never decides what it keeps or where
+/// no two fetch rows, nor two web-request rows, nor two rows creating from
+/// a built body, could grant one request. None can be built otherwise, so at
+/// most one row answers a fetch, a web request or a creation, and the order of the rows never decides what it keeps or where
 /// it may be redirected.
 final class RulesTable {
   RulesTable._(
@@ -1011,7 +1061,8 @@ final class RulesTable {
   );
 
   /// The table, or null when two of [rules] share a name, one names a
-  /// person not on [people], or two could grant one fetch or web request.
+  /// person not on [people], or two could grant one fetch, web request or
+  /// creation from a built body.
   static RulesTable? of({
     required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
@@ -1224,6 +1275,7 @@ final class RulesVersion {
       MayFollowRedirect() ||
       MayFetchFromAnyAddress() ||
       MayMakeWebRequestsToAnyAddress() ||
+      MayCreateFromBuiltBody() ||
       null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
     };
   }
@@ -1254,8 +1306,8 @@ final class RulesVersion {
   /// its own keeps them, and [redirectRows] is empty. A
   /// [MayFetchFromAnyAddress] row answers only a fetch going as nobody. At
   /// most one row answers any fetch, since a [RulesTable] holds no two that
-  /// could. A row carrying [GrantToFetch.readsWordText] answers none: only
-  /// [readingWordTextGrantFor] answers from it, so a plain fetch there is
+  /// could. A row carrying [GrantToFetch.readsText] answers none: only
+  /// [readingTextGrantFor] answers from it, so a plain fetch there is
   /// refused.
   ///
   /// [keeps] is the row's rule for what of the response comes back, which
@@ -1281,9 +1333,9 @@ final class RulesVersion {
       :final row,
       :final redirects,
     )) {
-      // A row that reads Word text answers only readingWordTextGrantFor,
+      // A row that reads text answers only readingTextGrantFor,
       // so its keeps never lets a plain fetch bring the document back.
-      if (row.grant.readsWordText != null) return null;
+      if (row.grant.readsText != null) return null;
       return _withMissionRedirects(
         row.name,
         redirects,
@@ -1309,9 +1361,9 @@ final class RulesVersion {
   }
 
   /// The grant for a fetch of [path] on [site] that keeps a window of a
-  /// Word document's text, going as [goesAs], for a trajectory at [at];
+  /// body's text, going as [goesAs], for a trajectory at [at];
   /// null when it may not. It answers from the row [fetchGrantFor] would,
-  /// and only when that row's grant carries [GrantToFetch.readsWordText],
+  /// and only when that row's grant carries [GrantToFetch.readsText],
   /// which it returns as [reads]: no other row lends it one. A
   /// [MayFetchFromAnyAddress] row never reads one. The row's `keeps` plays
   /// no part: what comes back of a read is the window [reads] bounds.
@@ -1320,9 +1372,9 @@ final class RulesVersion {
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
-    ReadsWordText reads,
+    ReadsText reads,
   })?
-  readingWordTextGrantFor(
+  readingTextGrantFor(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1333,7 +1385,7 @@ final class RulesVersion {
     final found = _fetchRowFor(site, path, goesAs, at);
     if (found == null) return null;
     final (:row, :redirects) = found;
-    final reads = row.grant.readsWordText;
+    final reads = row.grant.readsText;
     if (reads == null) return null;
     final granted = _withMissionRedirects(
       row.name,
@@ -1431,7 +1483,7 @@ final class RulesVersion {
   }) => rules.rules.any(
     (rule) => switch (rule) {
       MayFetch(:final grant, :final where) =>
-        grant.readsWordText == null &&
+        grant.readsText == null &&
             where.covers(at) &&
             grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
@@ -1447,7 +1499,8 @@ final class RulesVersion {
       MayMakeWebRequests() ||
       MayPostThroughDriver() ||
       MayFollowRedirect() ||
-      MayMakeWebRequestsToAnyAddress() => false,
+      MayMakeWebRequestsToAnyAddress() ||
+      MayCreateFromBuiltBody() => false,
     },
   );
 
@@ -1577,6 +1630,51 @@ final class RulesVersion {
             keeps: rule.keeps,
           );
         }
+      }
+    }
+    return null;
+  }
+
+  /// The grant for a PUT that creates something from a built body at [path]
+  /// on [site], for a trajectory at [at]: the one [MayCreateFromBuiltBody] row covering
+  /// both, with this version, the [account] the PUT must go as, the
+  /// [buildsBody] consent the driver builds its body under, and what of the
+  /// answer it [keeps]. Null
+  /// when no row does, or when the row's account is in [pooled], which is
+  /// as [webRequestsGrantForMethod] takes it.
+  ///
+  /// It answers only this kind of write: neither [webRequestsGrantForMethod]
+  /// nor [fetchGrantFor] answers from such a row, and this answers from no
+  /// other. The caller refuses a proposal going as anyone but [account],
+  /// and grants it only by `GrantedRequest.sendingBuiltBody`, which
+  /// follows no redirect. At most one row answers, since a [RulesTable]
+  /// holds no two that could. Every path a row reaches carries its
+  /// [GrantToCreateFromBuiltBody.refusesOverwriteBy], so the site refuses a
+  /// write where a document already is rather than replacing it.
+  ({
+    RuleName row,
+    EntryId version,
+    Account account,
+    BuildsBody buildsBody,
+    KeepsJsonFields keeps,
+  })?
+  createFromBuiltBodyGrantFor(
+    Origin site,
+    WebPath path, {
+    required Set<Account> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    for (final rule in rules.rules) {
+      if (rule case MayCreateFromBuiltBody(:final grant)
+          when rule.where.covers(at) && grant.covers(site, path)) {
+        if (pooled.contains(grant.account)) return null;
+        return (
+          row: rule.name,
+          version: entry,
+          account: grant.account,
+          buildsBody: grant.buildsBody,
+          keeps: grant.keeps,
+        );
       }
     }
     return null;

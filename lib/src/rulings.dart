@@ -263,10 +263,10 @@ final class KeepRuleDoesNotFit extends GrantDoesNotFit {
   String get why => 'a keep rule can not be granted to its request';
 }
 
-/// A read of a Word document's text asks for a window the rules' consent
+/// A read of a body's text asks for a window the rules' consent
 /// doesn't cover: wider than it lets one keep, or cut by another reader.
-final class WordTextWindowDoesNotFit extends GrantDoesNotFit {
-  const WordTextWindowDoesNotFit();
+final class TextWindowDoesNotFit extends GrantDoesNotFit {
+  const TextWindowDoesNotFit();
 
   @override
   String get why =>
@@ -594,7 +594,7 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
-  WordTextWindowDoesNotFit() => 'wordTextWindowDoesNotFit',
+  TextWindowDoesNotFit() => 'textWindowDoesNotFit',
   PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
   NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
   RefusedByRules(:final why) => {'refusedByRules': why},
@@ -739,7 +739,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
-  (_DenialCase.wordTextWindowDoesNotFit, _) => const WordTextWindowDoesNotFit(),
+  (_DenialCase.textWindowDoesNotFit, _) => const TextWindowDoesNotFit(),
   (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
   (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
   (_DenialCase.noModelDriverForAccount, final body) => atField(
@@ -858,7 +858,7 @@ enum _DenialCase implements WireCase {
   noRulesEntry(bare: true),
   redirectRuleDoesNotFit(bare: true),
   keepRuleDoesNotFit(bare: true),
-  wordTextWindowDoesNotFit(bare: true),
+  textWindowDoesNotFit(bare: true),
   postDoesNotFitEndpoint(bare: true),
   noDriverForPostEndpoint(bare: true),
   noModelDriverForAccount(),

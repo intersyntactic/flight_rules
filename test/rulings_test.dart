@@ -37,7 +37,7 @@ void main() {
     HopsSpent(spentAt: id('a')),
     NoModelDriverForAccount(Account.parse('claude-team')!),
     const RedirectRuleDoesNotFit(),
-    const WordTextWindowDoesNotFit(),
+    const TextWindowDoesNotFit(),
     const KeepRuleDoesNotFit(),
     const PostDoesNotFitEndpoint(),
     const NoDriverForPostEndpoint(),
