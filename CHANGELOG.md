@@ -1,8 +1,19 @@
 ## 0.33.0
 
-Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
+Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1 and 0.32.2. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
 
 - **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
+
+## 0.32.2
+
+For r4's documents, on is_web_request_vocabulary ^0.13.2 and is_web_address_vocabulary ^0.4.5, where reading a body's text and sending a built body name a program rather than a Word document. **Not a drop-in for 0.32.1**, which is retracted: the read is renamed, with no old name kept, and `Rule` gains a subclass (an exhaustive switch over `Rule` stops compiling; no dependent on this machine has one). web_request renames its own read in 0.13.2 too, so a package that used the Word read names stops compiling on its next `dart pub upgrade` either way, and must rename in that commit; raise both floors together. The rules-file format stays `v5`; a 0.32.1 reader refuses a table using what's new, and this reader refuses a table written with `readsWordText`.
+
+- **Breaking:** the read is no longer Word's. `GrantToFetch.readsWordText` is `readsText` (`ReadsText`, whose reader is a `ProgramRelease`), `readingWordTextGrantFor` is `readingTextGrantFor`, and the denial `WordTextWindowDoesNotFit` is `TextWindowDoesNotFit`. On the wire, `readsWordText` is `readsText: {mostChars, reader: {name, version}}`, and the denial is `textWindowDoesNotFit`.
+- A new row, `MayCreateFromBuiltBody` (`createFromBuiltBody`): create at the paths its patterns match, as its `Account`, by a PUT whose body the driver builds with the builder its `BuildsBody` names, keeping a `jsonFields` rule without `morePages`, following no redirect. Which builder, and so what is created, is the row's data. A `BuildsBody` naming any method but PUT is refused.
+- The row never replaces, as far as its operator named the site's option rightly. Its required `refusesOverwriteBy: {option, word}` is built into every pattern as an option the path must carry once, with exactly that word as its whole value: a list holding the word, a second copy of the option, or the word in another case is refused, and a pattern may not name the option itself, in any case. **This package can't know which option a site reads, nor where it honours it: a row naming the wrong option or word, or a pattern where the site ignores it, grants writes that replace, and both are the operator's sign-off.** For Graph the pair is `@microsoft.graph.conflictBehavior` and `fail` (a path spells it `%40…`), and it governs only a create by name under a parent (`/items/<parent>:/{name}:/content`); a pattern addressing an item by its id replaces it.
+- `RulesVersion.createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only lookup that answers from such a row, with `({row, version, account, buildsBody, keeps})`. No other lookup answers from it, and no two such rows may share a path, whatever accounts they go as.
+- **Narrower:** is_web_address_vocabulary 0.4.5's `PathSegment` refuses `?` and `#` in a name even escaped, so a `{name}` hole no longer matches a document named with either; a fetch 0.32.1 granted, such as `Incident #2.docx`, is now refused. A server that decodes `%3F` before reading the path would otherwise start the query inside the name, and a pinned option after it would go unread.
+- From is_web_request_vocabulary 0.13.2: `GrantedRequest.under` refuses any built body, so one is sent only under `sendingBuiltBody`; and a changing request may name its path as a template and fills, resolved to the path these rules check before any lookup.
 
 ## 0.32.1
 
