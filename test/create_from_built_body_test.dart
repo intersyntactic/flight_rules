@@ -393,7 +393,22 @@ void main() {
               ],
             },
           ],
-          'names the option refusesOverwriteBy pins',
+          'names the option refusesOverwriteBy pins, in some case',
+        ),
+        'a pattern naming the pinned option in another case': (
+          (g) => g['patterns'] = [
+            {
+              'path': '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
+              'queryOptions': [
+                {
+                  'name': '@Microsoft.Graph.CONFLICTBEHAVIOR',
+                  'presence': 'mayCarry',
+                  'wordsFrom': ['replace'],
+                },
+              ],
+            },
+          ],
+          'names the option refusesOverwriteBy pins, in some case',
         ),
         'no pattern': (
           (g) => g['patterns'] = <Object?>[],

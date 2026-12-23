@@ -220,9 +220,14 @@ as a bot leased to another.
   exactly that word as its whole value: not a list holding it, not twice,
   not in another case. A pattern may not name that option itself. For
   Graph it is `{"option": "@microsoft.graph.conflictBehavior", "word":
-  "fail"}`. This package knows no site's vocabulary, so it can't check
-  the pair: **a row naming the wrong option or word grants writes that
-  replace, and writing the right pair is the operator's sign-off.**
+  "fail"}`, which a path spells `%40microsoft.graph.conflictBehavior=fail`:
+  a web path never holds a raw `@`. This package knows no site's
+  vocabulary, so it can't check that a site honours the pair where a
+  pattern points: **a row naming the wrong option or word, or a pattern
+  where the site ignores it, grants writes that replace, and both are the
+  operator's sign-off.** For Graph the option governs a create by name
+  under a parent, `/items/<parent>:/{name}:/content`; a pattern addressing
+  an existing item by its id, `/items/{name}/content`, replaces it.
 
   `createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only
   lookup that answers from such a row, with `({row, version, account,

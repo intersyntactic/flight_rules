@@ -1,11 +1,15 @@
 import 'package:is_flight_rules/is_flight_rules.dart';
+import 'package:is_flight_rules/src/path_pattern.dart' show pinnedExactly;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:test/test.dart';
 
 void main() {
   final option = QueryOptionName.parse('@microsoft.graph.conflictBehavior')!;
-  final pattern = PathPattern.parse('/drives/b!D/items/01F:/{name}:/content')!
-      .mustCarryExactly(option, 'fail')!;
+  final pattern = pinnedExactly(
+    PathPattern.parse('/drives/b!D/items/01F:/{name}:/content')!,
+    option,
+    'fail',
+  )!;
 
   bool matches(String path) => pattern.matches(WebPath.parse(path)!);
   const base = '/drives/b!D/items/01F:/report.docx:/content';
@@ -76,12 +80,31 @@ void main() {
         option: QueryOptionRule.of(QueryOptionPresence.mayCarry, ['replace'])!,
       },
     )!;
-    expect(named.mustCarryExactly(option, 'fail'), isNull);
+    expect(pinnedExactly(named, option, 'fail'), isNull);
+  });
+
+  test('refuses to pin an option the pattern names in another case', () {
+    for (final spelling in [
+      '@Microsoft.Graph.ConflictBehavior',
+      '@MICROSOFT.GRAPH.CONFLICTBEHAVIOR',
+      '@microsoft.graph.conflictbehavior',
+    ]) {
+      final named = PathPattern.parse(
+        '/drives/b!D/items/01F:/{name}:/content',
+        queryOptions: {
+          QueryOptionName.parse(spelling)!: QueryOptionRule.of(
+            QueryOptionPresence.mayCarry,
+            ['replace'],
+          )!,
+        },
+      )!;
+      expect(pinnedExactly(named, option, 'fail'), isNull, reason: spelling);
+    }
   });
 
   test('refuses a word that is not letters only', () {
     final plain = PathPattern.parse('/drives/b!D/items/01F:/{name}:/content')!;
-    expect(plain.mustCarryExactly(option, 'fail,replace'), isNull);
-    expect(plain.mustCarryExactly(option, ''), isNull);
+    expect(pinnedExactly(plain, option, 'fail,replace'), isNull);
+    expect(pinnedExactly(plain, option, ''), isNull);
   });
 }

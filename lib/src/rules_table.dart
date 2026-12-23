@@ -928,10 +928,10 @@ final class MayCreateFromBuiltBody extends Rule {
 }
 
 /// Whether [a] and [b] could both grant one fetch, one web request, or one
-/// creation from a built body: for
-/// a trajectory both cover, going as the same [GoesAs], to an address both
-/// reach. Rows going as different [GoesAs] never compete, since a request
-/// names the one it goes as.
+/// creation from a built body: for a trajectory both cover, to an address
+/// both reach. Fetch and web-request rows going as different [GoesAs] never
+/// compete, since a request names the one it goes as; two creation rows
+/// compete whoever they go as, since their lookup answers with the account.
 bool _couldGrantOneRequest(Rule a, Rule b) =>
     _couldCoverOneTrajectory(a.where, b.where) &&
     switch ((_requestGrantOf(a), _requestGrantOf(b))) {
@@ -957,7 +957,8 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
   MayFollowRedirect() => null,
 };
 
-/// A fetch or a web request a row grants, going as [goesAs].
+/// A fetch, a web request or a creation from a built body a row grants,
+/// going as [goesAs]. A creation's [goesAs] is its account, never compared.
 sealed class _RequestGrant {
   const _RequestGrant(this.goesAs);
 

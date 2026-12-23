@@ -220,7 +220,7 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
 }
 
 /// [pattern] as a rules file writes it.
-Map<String, Object?> _pathPatternToJson(PathPattern pattern) => {
+JsonObject _pathPatternToJson(PathPattern pattern) => JsonObject.of({
   'path': pattern.path,
   'queryOptions': [
     for (final MapEntry(key: name, value: rule) in pattern.queryOptions.entries)
@@ -230,7 +230,7 @@ Map<String, Object?> _pathPatternToJson(PathPattern pattern) => {
         'wordsFrom': [...rule.wordsFrom],
       },
   ],
-};
+});
 
 /// [json] as a [PathPattern], read strictly.
 PathPattern _pathPatternFromJson(JsonObject json, String field) {
@@ -277,21 +277,23 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
 /// site is told not to, and Graph replaces one by default. So the grant
 /// names, in [refusesOverwriteBy], the query option and word that tell its
 /// site to refuse instead, and every one of [patterns] must carry exactly
-/// that word under that option. Which option a site reads is the operator's
-/// to know: one naming the wrong option grants writes that replace.
+/// that word under that option. Which option a site reads, and on which
+/// paths it honours it, is the operator's to know: a row naming the wrong
+/// option, or a pattern where the site ignores it, grants writes that
+/// replace.
 final class GrantToCreateFromBuiltBody {
   const GrantToCreateFromBuiltBody._(
     this.origin,
     this.patterns,
-    this._writtenPatterns,
+    this._pinned,
     this.account,
     this.buildsBody,
     this.keeps,
     this.refusesOverwriteBy,
   );
 
-  /// The grant, or null when [patterns] names none, one of them already
-  /// names [refusesOverwriteBy]'s option, [buildsBody]'s method isn't PUT,
+  /// The grant, or null when [patterns] names none, one of them names
+  /// [refusesOverwriteBy]'s option in any case, [buildsBody]'s method isn't PUT,
   /// or [keeps] keeps whether there are more pages, which no write keeps.
   /// Only PUT, since no site yet creates from uploaded bytes by another
   /// method, and each method a row could name is more to reason about.
@@ -309,19 +311,20 @@ final class GrantToCreateFromBuiltBody {
         keeps.keepsWhetherMorePages) {
       return null;
     }
-    final carrying = <PathPattern>{};
+    final pinned = <PathPattern>{};
     for (final pattern in written) {
-      final narrowed = pattern.mustCarryExactly(
+      final narrowed = pinnedExactly(
+        pattern,
         refusesOverwriteBy.option,
         refusesOverwriteBy.word,
       );
       if (narrowed == null) return null;
-      carrying.add(narrowed);
+      pinned.add(narrowed);
     }
     return GrantToCreateFromBuiltBody._(
       origin,
-      Set.unmodifiable(carrying),
       written,
+      Set.unmodifiable(pinned),
       account,
       buildsBody,
       keeps,
@@ -350,10 +353,12 @@ final class GrantToCreateFromBuiltBody {
     ];
     if (patterns.isEmpty) throw refused('$field.patterns', 'names no pattern');
     for (final (i, pattern) in patterns.indexed) {
-      if (pattern.queryOptions.containsKey(refuses.option)) {
+      // The word is already checked, so only naming the option, in any
+      // case, makes the pin fail.
+      if (pinnedExactly(pattern, refuses.option, refuses.word) == null) {
         throw refused(
           '$field.patterns[$i].queryOptions',
-          'names the option refusesOverwriteBy pins',
+          'names the option refusesOverwriteBy pins, in some case',
         );
       }
     }
@@ -382,12 +387,14 @@ final class GrantToCreateFromBuiltBody {
 
   final Origin origin;
 
-  /// The paths a document may be created at: each pattern as written, also
-  /// carrying exactly [refusesOverwriteBy]'s word under its option.
+  /// The paths something may be created at, as written. A write matches
+  /// one only also carrying [refusesOverwriteBy]'s option once, with
+  /// exactly its word.
   final Set<PathPattern> patterns;
 
-  /// [patterns] as written, before [refusesOverwriteBy] was added.
-  final Set<PathPattern> _writtenPatterns;
+  /// [patterns], each also carrying [refusesOverwriteBy] exactly. Never
+  /// handed out, since a rules file can't hold that exactness.
+  final Set<PathPattern> _pinned;
 
   /// Who every write under this grant goes as. A write is always someone's,
   /// so it is never nobody, and never a pool's leased bot.
@@ -404,19 +411,19 @@ final class GrantToCreateFromBuiltBody {
 
   /// Whether a write to [path] on [site] is one this grant covers.
   bool covers(Origin site, WebPath path) =>
-      site == origin && patterns.any((pattern) => pattern.matches(path));
+      site == origin && _pinned.any((pattern) => pattern.matches(path));
 
   /// Whether some write could be covered by both this and [other].
   bool sharesAPathWith(GrantToCreateFromBuiltBody other) =>
       origin == other.origin &&
-      patterns.any((pattern) => other.patterns.any(pattern.sharesAPathWith));
+      _pinned.any((pattern) => other._pinned.any(pattern.sharesAPathWith));
 
   @override
   bool operator ==(Object other) =>
       other is GrantToCreateFromBuiltBody &&
       other.origin == origin &&
-      other._writtenPatterns.length == _writtenPatterns.length &&
-      other._writtenPatterns.containsAll(_writtenPatterns) &&
+      other.patterns.length == patterns.length &&
+      other.patterns.containsAll(patterns) &&
       other.account == account &&
       other.buildsBody == buildsBody &&
       other.keeps == keeps &&
@@ -425,7 +432,7 @@ final class GrantToCreateFromBuiltBody {
   @override
   int get hashCode => Object.hash(
     origin,
-    Object.hashAllUnordered(_writtenPatterns),
+    Object.hashAllUnordered(patterns),
     account,
     buildsBody,
     keeps,
@@ -434,9 +441,7 @@ final class GrantToCreateFromBuiltBody {
 
   JsonObject toJson() => JsonObject.of({
     'origin': encodeOrigin(origin),
-    'patterns': [
-      for (final pattern in _writtenPatterns) _pathPatternToJson(pattern),
-    ],
+    'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
     'account': encodeAccount(account),
     'buildsBody': encodeBuildsBody(buildsBody),
     'keeps': encodeResponseBodyRule(keeps),

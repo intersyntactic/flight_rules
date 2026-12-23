@@ -42,22 +42,6 @@ final class PathPattern {
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
 
-  /// This pattern, also carrying [option] with exactly [word] as its whole
-  /// value: not a list that holds it, nor another spelling of it. Null when
-  /// the pattern already names [option], or [word] isn't letters only, so
-  /// no pattern pins the option two ways.
-  PathPattern? mustCarryExactly(QueryOptionName option, String word) {
-    if (queryOptions.containsKey(option) || !_word.hasMatch(word)) return null;
-    return PathPattern._(
-      path,
-      _segments,
-      Map.unmodifiable({
-        ...queryOptions,
-        option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
-      }),
-    );
-  }
-
   /// Whether this pattern matches [path], its query included.
   bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
@@ -155,6 +139,32 @@ final class PathPattern {
   String toString() => path;
 }
 
+/// [pattern], also carrying [option] with exactly [word] as its whole
+/// value: not a list that holds it, nor another case of it. Null when the
+/// pattern names [option] in any case, since a site may read option names
+/// without regard to case, or [word] isn't letters only. Not exported: a
+/// rules file can't hold a pin's exactness, so only the grant that pins a
+/// pattern ever holds one.
+PathPattern? pinnedExactly(
+  PathPattern pattern,
+  QueryOptionName option,
+  String word,
+) {
+  final folded = option.value.toLowerCase();
+  if (pattern.queryOptions.keys.any((n) => n.value.toLowerCase() == folded) ||
+      !_word.hasMatch(word)) {
+    return null;
+  }
+  return PathPattern._(
+    pattern.path,
+    pattern._segments,
+    Map.unmodifiable({
+      ...pattern.queryOptions,
+      option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
+    }),
+  );
+}
+
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
@@ -216,7 +226,7 @@ final class QueryOptionRule {
   final Set<String> wordsFrom;
 
   /// Whether the value must be exactly the one word in [wordsFrom], never a
-  /// list: set only by [PathPattern.mustCarryExactly].
+  /// list: set only by [pinnedExactly].
   final bool _exact;
 
   bool _allowsValue(String value) => _exact
