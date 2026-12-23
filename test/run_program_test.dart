@@ -1,0 +1,394 @@
+import 'dart:convert';
+
+import 'package:checked_json/checked_json.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_flight_rules/is_flight_rules.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
+    show EntryId, PersonAccounts, RuleName;
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final entry = EntryId.parse('1'.padLeft(64, '0'))!;
+  final docxToText = ProgramName.parse('docx_to_text')!;
+  final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
+  RuleName named(String name) => RuleName.parse(name)!;
+
+  final readGrant = GrantToRunProgram.of(
+    program: docxToText,
+    stdin: const TakesFetchedFile(),
+    flags: [
+      WholeNumberFlag.of('--offset', from: 0, to: 100000000)!,
+      WholeNumberFlag.of('--max-chars', from: 1, to: 20000)!,
+    ],
+    stdout: StdoutToTextWindow.upTo(20000)!,
+    timeLimit: RunTimeLimit.of(const Duration(seconds: 30)),
+  )!;
+  final writeGrant = GrantToRunProgram.of(
+    program: markdownToDocx,
+    stdin: TakesText.upTo(64 * 1024)!,
+    flags: const [],
+    stdout: StdoutToBuiltFile.upTo(4 * 1024 * 1024)!,
+  )!;
+
+  Rule row(String name, GrantToRunProgram grant) =>
+      MayRunProgram(name: named(name), where: const Anywhere(), grant: grant);
+
+  RulesTable? table(List<Rule> rules) => RulesTable.of(
+    askWhetherToGoOn: AskWhetherToGoOnText.parse(
+      "We've gone {rounds} rounds without a person. Should we keep going?",
+    )!,
+    startingModel: ModelAndAccount(
+      account: Account.parse('claude-team')!,
+      model: ModelName.parse('claude-opus-5-5')!,
+    ),
+    people: PersonAccounts.of(const {}),
+    rules: rules,
+  );
+
+  final rules = RulesVersion(
+    entry,
+    table([row('reads-docx', readGrant), row('writes-docx', writeGrant)])!,
+  );
+
+  final fetched = {'kind': 'fetchedFile', 'sha256': 'ab${'0' * 62}'};
+
+  /// [args] and [stdin] as the flight director reads them off a proposal.
+  Args args(List<String> args, {Object? stdin, String? inFolder}) =>
+      Args.fromJson(
+        JsonValue.decode(
+          jsonEncode({
+            'args': args,
+            'stdin': stdin ?? fetched,
+            'inFolder': ?inFolder,
+          }),
+        ),
+      );
+
+  group('runGrantFor', () {
+    test("answers a run within the row with its stdout and time limit", () {
+      final found = rules.runGrantFor(
+        docxToText,
+        args(['--offset', '0', '--max-chars', '20000']),
+        at: null,
+      )!;
+      expect(found.row, named('reads-docx'));
+      expect(found.version, entry);
+      expect(found.timeLimit?.seconds, 30);
+      expect(found.stdout, isA<StdoutToTextWindow>());
+      expect((found.stdout as StdoutToTextWindow).mostChars, 20000);
+      expect(found.stdin, const TakesFetchedFile());
+    });
+
+    test('takes the flags in either order', () {
+      expect(
+        rules.runGrantFor(
+          docxToText,
+          args(['--max-chars', '1', '--offset', '100000000']),
+          at: null,
+        ),
+        isNotNull,
+      );
+    });
+
+    test('refuses arguments the row does not spell exactly', () {
+      for (final given in [
+        <String>[],
+        ['--offset', '0'],
+        ['--offset', '0', '--max-chars', '20001'],
+        ['--offset', '0', '--max-chars', '0'],
+        ['--offset', '0', '--offset', '1'],
+        ['--offset', '0', '--max-chars', '1', '--extra', '1'],
+        ['--offset', '0', '--max-chars', '01'],
+        ['--offset', '-1', '--max-chars', '1'],
+        ['--offset', '+1', '--max-chars', '1'],
+        ['--offset', '1e3', '--max-chars', '1'],
+        ['--offset', ' 1', '--max-chars', '1'],
+        ['--offset', '0x10', '--max-chars', '1'],
+        ['--offset', '99999999999', '--max-chars', '1'],
+        ['--offset=0', '--max-chars=1'],
+        ['--offset', '0', '--max-chars', '1', '/etc/passwd'],
+        ['0', '--offset', '1', '--max-chars'],
+      ]) {
+        expect(
+          rules.runGrantFor(docxToText, args(given), at: null),
+          isNull,
+          reason: '$given',
+        );
+      }
+    });
+
+    test('refuses stdin the row does not allow', () {
+      final flags = ['--offset', '0', '--max-chars', '1'];
+      expect(
+        rules.runGrantFor(
+          docxToText,
+          args(flags, stdin: {'kind': 'text', 'text': 'hi'}),
+          at: null,
+        ),
+        isNull,
+      );
+      expect(
+        rules.runGrantFor(
+          docxToText,
+          args(flags, stdin: {'kind': 'none'}),
+          at: null,
+        ),
+        isNull,
+      );
+      expect(
+        rules.runGrantFor(
+          markdownToDocx,
+          args(const [], stdin: {'kind': 'text', 'text': 'é' * 32768}),
+          at: null,
+        ),
+        isNotNull,
+        reason: 'exactly 64 KiB in UTF-8',
+      );
+      expect(
+        rules.runGrantFor(
+          markdownToDocx,
+          args(const [], stdin: {'kind': 'text', 'text': '${'é' * 32768}a'}),
+          at: null,
+        ),
+        isNull,
+        reason: 'one byte over',
+      );
+      expect(
+        rules.runGrantFor(markdownToDocx, args(const []), at: null),
+        isNull,
+        reason: 'a fetched file where text is allowed',
+      );
+    });
+
+    test('refuses a run outside the driver root', () {
+      expect(
+        rules.runGrantFor(
+          docxToText,
+          args(['--offset', '0', '--max-chars', '1'], inFolder: 'sub'),
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
+    test('refuses a program no row names', () {
+      expect(
+        rules.runGrantFor(
+          ProgramName.parse('sh')!,
+          args(const [], stdin: {'kind': 'none'}),
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
+    test('has no time limit when the row sets none', () {
+      final found = rules.runGrantFor(
+        markdownToDocx,
+        args(const [], stdin: {'kind': 'text', 'text': '# Q3'}),
+        at: null,
+      )!;
+      expect(found.timeLimit, isNull);
+      expect((found.stdout as StdoutToBuiltFile).mostBytes, 4 * 1024 * 1024);
+    });
+  });
+
+  group('two program rows', () {
+    test('naming one program are refused', () {
+      expect(table([row('a', readGrant), row('b', readGrant)]), isNull);
+    });
+
+    test('naming different programs are allowed', () {
+      expect(table([row('a', readGrant), row('b', writeGrant)]), isNotNull);
+    });
+  });
+
+  group('GrantToRunProgram.of and WholeNumberFlag.of', () {
+    test('refuse a flag named twice', () {
+      expect(
+        GrantToRunProgram.of(
+          program: docxToText,
+          stdin: const TakesNoStdin(),
+          flags: [
+            WholeNumberFlag.of('--a', from: 0, to: 1)!,
+            WholeNumberFlag.of('--a', from: 0, to: 2)!,
+          ],
+          stdout: const StdoutToOutcome(),
+        ),
+        isNull,
+      );
+    });
+
+    test('refuse a flag that is not --words, or bounds out of order', () {
+      for (final (flag, from, to) in [
+        ('-a', 0, 1),
+        ('a', 0, 1),
+        ('--', 0, 1),
+        ('--A', 0, 1),
+        ('--a_b', 0, 1),
+        ('--a=b', 0, 1),
+        ('--a-', 0, 1),
+        ('--a', -1, 1),
+        ('--a', 2, 1),
+        ('--a', 0, WholeNumberFlag.largestBound + 1),
+      ]) {
+        expect(
+          WholeNumberFlag.of(flag, from: from, to: to),
+          isNull,
+          reason: '$flag $from $to',
+        );
+      }
+      expect(WholeNumberFlag.of('--max-chars', from: 1, to: 1), isNotNull);
+    });
+  });
+
+  group('a program row on the wire', () {
+    Map<String, Object?> object(Object? value) => switch (value) {
+      final Map<String, Object?> map => map,
+      _ => fail('$value is not a JSON object'),
+    };
+
+    Map<String, Object?> plain(Object value) =>
+        object(jsonDecode(jsonEncode(value)));
+
+    RulesTable withRow(Map<String, Object?> row) => RulesTable.fromJson(
+      JsonObject.decode(
+        jsonEncode({
+          ...plain(table(const [])!.toJson()),
+          'rules': [row],
+        }),
+      ),
+    );
+
+    Map<String, Object?> readRowJson() =>
+        plain(rules.rules.rules.first.toJson());
+
+    Map<String, Object?> grantOf(Map<String, Object?> row) =>
+        object(object(row['allows'])['grant']);
+
+    test('reads back as it was written', () {
+      for (final rule in rules.rules.rules) {
+        final back = withRow(plain(rule.toJson()));
+        expect(
+          (back.rules.single as MayRunProgram).grant,
+          (rule as MayRunProgram).grant,
+        );
+      }
+    });
+
+    test('is written as the README shows', () {
+      final grant = grantOf(readRowJson());
+      expect(grant['program'], 'docx_to_text');
+      expect(grant['stdin'], {'kind': 'fetchedFile'});
+      expect(grant['flags'], [
+        {
+          'flag': '--offset',
+          'wholeNumber': {'from': 0, 'to': 100000000},
+        },
+        {
+          'flag': '--max-chars',
+          'wholeNumber': {'from': 1, 'to': 20000},
+        },
+      ]);
+      expect(grant['timeLimit'], 30);
+      expect(
+        grantOf(plain(rules.rules.rules.last.toJson()))
+            .containsKey('timeLimit'),
+        isFalse,
+      );
+    });
+
+    test('refuses each way a grant could be wrong', () {
+      final bad = <String, (void Function(Map<String, Object?>), String)>{
+        'not a program name': (
+          (g) => g['program'] = '',
+          'grant.program: not a program name',
+        ),
+        'a flag named twice': (
+          (g) => g['flags'] = [
+            {
+              'flag': '--a',
+              'wholeNumber': {'from': 0, 'to': 1},
+            },
+            {
+              'flag': '--a',
+              'wholeNumber': {'from': 0, 'to': 1},
+            },
+          ],
+          'grant.flags: names a flag twice',
+        ),
+        'a flag that is not --words': (
+          (g) => g['flags'] = [
+            {
+              'flag': '-a',
+              'wholeNumber': {'from': 0, 'to': 1},
+            },
+          ],
+          'grant.flags[0]: not a --flag',
+        ),
+        'bounds out of order': (
+          (g) => g['flags'] = [
+            {
+              'flag': '--a',
+              'wholeNumber': {'from': 2, 'to': 1},
+            },
+          ],
+          'grant.flags[0]: not a --flag',
+        ),
+        'a bound that is not a whole number': (
+          (g) => g['flags'] = [
+            {
+              'flag': '--a',
+              'wholeNumber': {'from': '0', 'to': 1},
+            },
+          ],
+          'wholeNumber.from: not a whole number',
+        ),
+        'a free-text argument': (
+          (g) => g['flags'] = [
+            {'flag': '--path', 'text': true},
+          ],
+          'grant.flags[0]: a key it does not know',
+        ),
+        'a stdin kind it does not know': (
+          (g) => g['stdin'] = {'kind': 'path'},
+          'grant.stdin.kind',
+        ),
+        'text stdin with no cap': (
+          (g) => g['stdin'] = {'kind': 'text'},
+          'grant.stdin.mostBytes: not a whole number',
+        ),
+        'text stdin over the largest cap': (
+          (g) => g['stdin'] = {'kind': 'text', 'mostBytes': 1024 * 1024 + 1},
+          'grant.stdin.mostBytes: not a whole number',
+        ),
+        'a stdout route it does not know': (
+          (g) => g['stdout'] = {'kind': 'socket'},
+          'stdout',
+        ),
+        'a time limit of nothing': ((g) => g['timeLimit'] = 0, 'timeLimit'),
+        'a key it does not know': (
+          (g) => g['inFolder'] = 'sub',
+          'grant: a key it does not know',
+        ),
+      };
+      for (final MapEntry(key: why, value: (change, names)) in bad.entries) {
+        final row = readRowJson();
+        change(grantOf(row));
+        expect(
+          () => withRow(row),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(names),
+            ),
+          ),
+          reason: why,
+        );
+      }
+    });
+  });
+}

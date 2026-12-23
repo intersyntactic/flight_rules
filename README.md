@@ -240,6 +240,25 @@ as a bot leased to another.
   proposal going as anyone but `account` and grants it only by
   is_web_request_vocabulary's grant for a built file, which no other grant
   gives. No two such rows may share a path, whatever accounts they name.
+- `MayRunProgram(name:, where:, grant:)`: a trajectory may run the
+  grant's `program`, when its makeup lets it run that program too: a run
+  needs both. Written `{"kind": "runProgram", "grant": {"program": …,
+  "stdin": …, "flags": […], "stdout": …, "timeLimit"?: <seconds>}}`.
+  `stdin` is `{"kind": "none"}`, `{"kind": "text", "mostBytes": <1 to 1
+  MiB>}` or `{"kind": "fetchedFile"}`, a file the web driver fetched,
+  which the program driver reads and the trajectory never does. `flags` is
+  every argument the program may be given: each
+  `{"flag": "--<words>", "wholeNumber": {"from": …, "to": …}}`, given once
+  as the flag then digits in bounds, in any order. There is no free-text
+  argument, so no row can hand a program a path, and a run must be in the
+  driver's root folder. `stdout` is is_program_request_vocabulary's
+  `StdoutRoute` (the outcome, a built file of at most N bytes, or a text
+  window of at most N characters), and `timeLimit`, when given, shortens
+  the driver's own. `runGrantFor(program, args, at:)` checks the proposed
+  `Args` itself and answers `({row, version, timeLimit, stdout, stdin})`;
+  the caller sends `stdout` and `timeLimit` on its allow, never taking
+  them from the proposal. No two such rows may name one program for one
+  trajectory.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:

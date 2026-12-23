@@ -13,6 +13,8 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
 import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
+    show Args, ProgramName, RunTimeLimit, StdoutRoute;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
@@ -20,6 +22,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
         FollowsNoRedirect,
         KeepsJsonFields,
         SavesBodyToFile,
+        SendsBuiltFile,
         RedirectRule,
         RedirectsTo,
         ResponseBodyRule,
@@ -27,6 +30,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
+import 'program_grants.dart';
 import 'read_strictly.dart';
 
 /// Where a trajectory's conversation is: its own [address], and the
@@ -538,7 +542,8 @@ sealed class Rule {
       _RuleKind.followRedirect ||
       _RuleKind.fetchFromAnyAddress ||
       _RuleKind.makeWebRequestsToAnyAddress ||
-      _RuleKind.createFromBuiltFile => const {'name', 'where', 'allows'},
+      _RuleKind.createFromBuiltFile ||
+      _RuleKind.runProgram => const {'name', 'where', 'allows'},
     });
     final name =
         RuleName.parse(json.string('name')) ??
@@ -629,6 +634,13 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToCreateFromBuiltFile.fromJson),
+        );
+      case _RuleKind.runProgram:
+        exactly(at, allows, const {'kind', 'grant'});
+        return MayRunProgram(
+          name: name,
+          where: where,
+          grant: grant(GrantToRunProgram.fromJson),
         );
     }
   }
@@ -926,6 +938,30 @@ final class MayCreateFromBuiltFile extends Rule {
   });
 }
 
+/// A trajectory may run a program as [grant] lets it, when its makeup
+/// lets it run that program too: both must allow a run.
+final class MayRunProgram extends Rule {
+  const MayRunProgram({
+    required RuleName name,
+    required Where where,
+    required this.grant,
+  }) : super(name, where);
+
+  _RuleKind get _kind => _RuleKind.runProgram;
+
+  final GrantToRunProgram grant;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+  });
+}
+
 /// Whether [a] and [b] could both grant one fetch, one web request, or one
 /// creation from a built file: for a trajectory both cover, to an address
 /// both reach. Fetch and web-request rows going as different [GoesAs] never
@@ -933,9 +969,15 @@ final class MayCreateFromBuiltFile extends Rule {
 /// compete whoever they go as, since their lookup answers with the account.
 bool _couldGrantOneRequest(Rule a, Rule b) =>
     _couldCoverOneTrajectory(a.where, b.where) &&
-    switch ((_requestGrantOf(a), _requestGrantOf(b))) {
-      (null, _) || (_, null) => false,
-      (final x?, final y?) => x.couldGrantOneRequestWith(y),
+    switch ((a, b)) {
+      // Two rows running one program compete, so no row's order decides
+      // where its stdout goes or how long it may run.
+      (MayRunProgram(grant: final x), MayRunProgram(grant: final y)) =>
+        x.program == y.program,
+      _ => switch ((_requestGrantOf(a), _requestGrantOf(b))) {
+        (null, _) || (_, null) => false,
+        (final x?, final y?) => x.couldGrantOneRequestWith(y),
+      },
     };
 
 /// The request [rule] grants, or null when it grants none. Every kind of
@@ -953,7 +995,8 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
   MayChooseCallSettings() ||
   MaySendToMission() ||
   MayPostThroughDriver() ||
-  MayFollowRedirect() => null,
+  MayFollowRedirect() ||
+  MayRunProgram() => null,
 };
 
 /// A fetch, a web request or a creation from a built file a row grants,
@@ -1030,6 +1073,7 @@ enum _RuleKind {
   fetchFromAnyAddress,
   makeWebRequestsToAnyAddress,
   createFromBuiltFile,
+  runProgram,
 }
 
 /// The format a rules table is written in, named on every table. A reader
@@ -1275,6 +1319,7 @@ final class RulesVersion {
       MayFetchFromAnyAddress() ||
       MayMakeWebRequestsToAnyAddress() ||
       MayCreateFromBuiltFile() ||
+      MayRunProgram() ||
       null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
     };
   }
@@ -1499,7 +1544,8 @@ final class RulesVersion {
       MayPostThroughDriver() ||
       MayFollowRedirect() ||
       MayMakeWebRequestsToAnyAddress() ||
-      MayCreateFromBuiltFile() => false,
+      MayCreateFromBuiltFile() ||
+      MayRunProgram() => false,
     },
   );
 
@@ -1676,6 +1722,45 @@ final class RulesVersion {
           account: grant.account,
           sendsBuiltFile: grant.sendsBuiltFile,
           keeps: grant.keeps,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// The grant for running [program] with [args], for a trajectory at [at]:
+  /// the one [MayRunProgram] row covering [at] that names [program] and
+  /// whose grant [GrantToRunProgram.allows] [args], with this version, how
+  /// long the run may take ([timeLimit], null for the driver's own), where
+  /// its [stdout] goes, and the [stdin] rule [args] met. Null when no row
+  /// does. At most one row names a program for any trajectory, since a
+  /// [RulesTable] holds no two that could.
+  ///
+  /// The caller also needs the trajectory's makeup to let it run
+  /// [program]: a run needs both. It sends [stdout] and [timeLimit] to the
+  /// program driver on its allow, never taking either from [args].
+  ({
+    RuleName row,
+    EntryId version,
+    RunTimeLimit? timeLimit,
+    StdoutRoute stdout,
+    StdinRule stdin,
+  })?
+  runGrantFor(
+    ProgramName program,
+    Args args, {
+    required TrajectoryAddress? at,
+  }) {
+    for (final rule in rules.rules) {
+      if (rule case MayRunProgram(:final grant)
+          when grant.program == program && rule.where.covers(at)) {
+        if (!grant.allows(args)) return null;
+        return (
+          row: rule.name,
+          version: entry,
+          timeLimit: grant.timeLimit,
+          stdout: grant.stdout,
+          stdin: grant.stdin,
         );
       }
     }

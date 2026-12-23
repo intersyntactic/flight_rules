@@ -228,6 +228,10 @@ Each kind of row is its own class, named for what it grants:
   carry the grant's `refusesOverwriteBy` option exactly once, with exactly
   its word, so the site refuses a write where something already is. Only
   `createFromBuiltFileGrantFor` answers from it.
+- `MayRunProgram(grant)`: the trajectory may run the grant's program, its
+  makeup allowing it too, with stdin as the grant allows, arguments only
+  its whole-number flags, in the driver's root, its stdout routed and its
+  time bounded as the row says. Only `runGrantFor` answers from it.
 - `MayPostThroughDriver(goesAs)`: the trajectory may post as the account
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's

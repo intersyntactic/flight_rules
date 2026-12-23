@@ -15,12 +15,15 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
         KeepsJsonFields,
         KeepsWholeBody,
         SavesBodyToFile,
+        SendsBuiltFile,
         RedirectRule,
         RedirectsStayUnder,
         ResponseBodyRule,
         decodeSavesBodyToFile,
+        decodeSendsBuiltFile,
         decodeResponseBodyRule,
         encodeSavesBodyToFile,
+        encodeSendsBuiltFile,
         encodeResponseBodyRule;
 
 import 'path_pattern.dart';
@@ -360,10 +363,7 @@ final class GrantToCreateFromBuiltFile {
         );
       }
     }
-    final sends = SendsBuiltFile._fromJson(
-      json.object('sendsBuiltFile'),
-      '$field.sendsBuiltFile',
-    );
+    final sends = decodeSendsBuiltFile(json.value('sendsBuiltFile'));
     final jsonFields = switch (readKeeps(json)) {
       final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
       KeepsJsonFields() || KeepsWholeBody() => throw refused(
@@ -440,49 +440,10 @@ final class GrantToCreateFromBuiltFile {
     'origin': encodeOrigin(origin),
     'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
     'account': encodeAccount(account),
-    'sendsBuiltFile': sendsBuiltFile._toJson(),
+    'sendsBuiltFile': encodeSendsBuiltFile(sendsBuiltFile),
     'keeps': encodeResponseBodyRule(keeps),
     'refusesOverwriteBy': refusesOverwriteBy._toJson(),
   });
-}
-
-/// How many bytes a built file sent under a [GrantToCreateFromBuiltFile]
-/// may hold: from 1 to [largestCap].
-final class SendsBuiltFile {
-  const SendsBuiltFile._(this.mostBytes);
-
-  /// The most bytes any row may let one built file hold, as many as a fetch
-  /// may save.
-  static const largestCap = SavesBodyToFile.largestCap;
-
-  /// The cap, or null unless [mostBytes] is 1 to [largestCap].
-  static SendsBuiltFile? upTo(int mostBytes) =>
-      mostBytes >= 1 && mostBytes <= largestCap
-      ? SendsBuiltFile._(mostBytes)
-      : null;
-
-  static SendsBuiltFile _fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'mostBytes'});
-    return switch (json.raw('mostBytes')) {
-          final int most => upTo(most),
-          _ => null,
-        } ??
-        (throw refused(
-          '$field.mostBytes',
-          'not a whole number from 1 to $largestCap',
-        ));
-  }
-
-  final int mostBytes;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SendsBuiltFile && other.mostBytes == mostBytes;
-
-  @override
-  int get hashCode => mostBytes.hashCode;
-
-  JsonObject _toJson() => JsonObject.of({'mostBytes': mostBytes});
 }
 
 /// The query [option] whose value [word] tells a site to refuse a write to

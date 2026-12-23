@@ -401,11 +401,11 @@ void main() {
         ),
         'a cap of nothing': (
           (g) => g['sendsBuiltFile'] = {'mostBytes': 0},
-          'sendsBuiltFile.mostBytes: not a whole number',
+          'sendsBuiltFile.mostBytes` is not a whole number from 1',
         ),
         'a cap past the largest': (
           (g) => g['sendsBuiltFile'] = {'mostBytes': 16 * 1024 * 1024 + 1},
-          'sendsBuiltFile.mostBytes: not a whole number',
+          'sendsBuiltFile.mostBytes` is not a whole number from 1',
         ),
         'a builder, which a create row no longer names': (
           (g) => g['buildsBody'] = <String, Object?>{},
