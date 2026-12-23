@@ -1,3 +1,12 @@
+## 0.32.1
+
+For r4's docx reading: is_web_request_vocabulary ^0.13.1 and is_web_address_vocabulary ^0.4.3. Additive: every existing row reads and grants as before, and `fetchGrantFor` and `postGrantFor` answer in the same shape. The rules-file format stays `v5`; a 0.32.0 reader refuses a table using what's new.
+
+- A fetch grant may carry `readsWordText` (is_web_request_vocabulary's `ReadsWordText`, read and written by its codec): how many characters of a Word document's text a fetch may keep, and which docx reader release cuts them. An any-address row can't carry it.
+- `readingWordTextGrantFor` answers a fetch that reads Word text: from the row `fetchGrantFor` would choose, with its redirects, and only when that row carries `readsWordText`, which it returns as `reads`.
+- A path pattern's query option may be named like `@microsoft.graph.conflictBehavior` (dot-separated letters after an optional `@`). A path spells the `@` as `%40`.
+- A path pattern's `{name}` takes only a name is_web_address_vocabulary's `PathSegment.parse` accepts, once decoded: no control character, U+FEFF, lone surrogate or look-alike of `.`, `/`, `\` or `:`, and at most 255 UTF-16 code units. A request naming a file that way was granted before and is now refused.
+
 ## 0.32.0
 
 For r4, the release r4 uses (0.31.0 is not): is_model_vocabulary ^0.10.0, is_web_request_vocabulary ^0.13.0, is_conversation_vocabulary ^0.14.0, is_tool_definition_vocabulary ^0.13.1 and is_action_vocabulary ^0.4.0, which all take `Account` from is_account_vocabulary. "Sign-in" is gone from this package. The rules-file format stays `v5`.

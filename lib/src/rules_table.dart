@@ -17,6 +17,7 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
         FollowsNoRedirect,
+        ReadsWordText,
         RedirectRule,
         RedirectsTo,
         ResponseBodyRule,
@@ -1296,6 +1297,55 @@ final class RulesVersion {
             rule.keeps,
             site,
             at,
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The grant for a fetch of [path] on [site] that keeps a window of a
+  /// Word document's text, going as [goesAs], for a trajectory at [at];
+  /// null when it may not. It answers from the row [fetchGrantFor] would,
+  /// and only when that row's grant carries [GrantToFetch.readsWordText],
+  /// which it returns as [reads]: no other row lends it one. A
+  /// [MayFetchFromAnyAddress] row never reads one.
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    Set<RuleName> redirectRows,
+    ResponseBodyRule keeps,
+    ReadsWordText reads,
+  })?
+  readingWordTextGrantFor(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required Set<Account> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    if (!_mayGoAs(goesAs, pooled)) return null;
+    for (final rule in rules.rules) {
+      if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
+        if (grant.goesAs != goesAs) continue;
+        if (grant.from.redirectsFor(site, path) case final redirects?) {
+          final reads = grant.readsWordText;
+          if (reads == null) return null;
+          final granted = _withMissionRedirects(
+            rule.name,
+            redirects,
+            grant.keeps,
+            site,
+            at,
+          );
+          return (
+            row: granted.row,
+            version: granted.version,
+            redirects: granted.redirects,
+            redirectRows: granted.redirectRows,
+            keeps: granted.keeps,
+            reads: reads,
           );
         }
       }

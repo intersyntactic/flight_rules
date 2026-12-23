@@ -1233,9 +1233,114 @@ void main() {
       ]) {
         expect(matches(raw), isFalse, reason: raw);
       }
-      for (final raw in ['', 'select\$', r'$$a', 'a-b', r'$']) {
+      for (final raw in [
+        '',
+        'select\$',
+        r'$$a',
+        'a-b',
+        r'$',
+        '@',
+        '@@a',
+        '@a.',
+        '.a',
+        'a..b',
+        r'$a.b',
+        r'@$a',
+        'a.b@',
+      ]) {
         expect(QueryOptionName.parse(raw), isNull, reason: raw);
       }
+      for (final raw in ['@microsoft.graph.conflictBehavior', 'a.b', '@a']) {
+        expect(QueryOptionName.parse(raw)?.value, raw, reason: raw);
+      }
+    });
+
+    test('a create-only PUT can be made to carry conflictBehavior=fail', () {
+      final pattern = PathPattern.parse(
+        '/drives/b!D/items/01F:/{name}.docx:/content',
+        queryOptions: {
+          QueryOptionName.parse('@microsoft.graph.conflictBehavior')!:
+              QueryOptionRule.of(QueryOptionPresence.mustCarry, ['fail'])!,
+        },
+      )!;
+      // WebPath takes `@` in a query only escaped, and a pattern compares
+      // option names decoded.
+      bool matches(String raw) => pattern.matches(path(raw));
+      const at = '/drives/b!D/items/01F:';
+      expect(
+        matches('$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail'),
+        isTrue,
+      );
+      // A letter has one spelling: WebPath refuses an escaped unreserved
+      // character, so no second spelling of the name or value is a path.
+      // `%40` itself has no letter to spell in another case.
+      for (final query in [
+        '%40%6Dicrosoft.graph.conflictBehavior=fail',
+        '%40microsoft%2Egraph.conflictBehavior=fail',
+        '%40microsoft.graph.conflictBehavior=f%61il',
+        '%40microsoft.graph.conflictBehavior=%46ail',
+        // Nor an escape in lower case: each byte has one spelling.
+        '%40microsoft.graph.conflictBehavior=fail%2creplace',
+      ]) {
+        expect(WebPath.parse('$at/a.docx:/content?$query'), isNull);
+      }
+      // What other spellings remain are decoded before comparing, so they
+      // name the same option and value or are refused.
+      for (final raw in [
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail%2Creplace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail+',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail%20',
+      ]) {
+        expect(matches(raw), isFalse, reason: raw);
+      }
+      for (final raw in [
+        // Graph's PUT replaces an existing file when the option is absent.
+        '$at/a.docx:/content',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=rename',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail,replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=Fail',
+        '$at/a.docx:/content?%40Microsoft.Graph.ConflictBehavior=fail',
+        '$at/a.docx:/content'
+            '?%40microsoft.graph.conflictBehavior=fail'
+            '&%40microsoft.graph.conflictBehavior=replace',
+        '$at/a.docx:/content?%40microsoft.graph.conflictBehavior=fail&x=y',
+        // Names that could reach past the folder, or carry a control
+        // character once decoded.
+        '$at/a%2Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%5Cb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%00.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%0Ab.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%7F.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%C2%85.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        // Look-alikes of a separator, and a byte order mark.
+        '$at/a%EF%BC%8Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%E2%88%95b.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%EF%BC%9Ab.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/%EF%BB%BF.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a.pdf:/content?%40microsoft.graph.conflictBehavior=fail',
+      ]) {
+        expect(matches(raw), isFalse, reason: raw);
+      }
+      // Graph reads an escaped slash in a name as a folder, so neither it
+      // nor its doubly escaped spelling may name a file.
+      for (final name in ['a%252Fb', 'a%255Cb', '%252E%252E']) {
+        final raw =
+            '$at/$name.docx:/content?%40microsoft.graph.conflictBehavior=fail';
+        expect(
+          WebPath.parse(raw) == null || !pattern.matches(WebPath.parse(raw)!),
+          isTrue,
+          reason: raw,
+        );
+      }
+      // A name of dots never becomes a path for a pattern to see.
+      expect(
+        WebPath.parse(
+          '$at/%2E%2E.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        ),
+        isNull,
+      );
     });
 
     test('a query option a pattern must carry is never left off', () {

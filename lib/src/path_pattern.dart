@@ -7,8 +7,8 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`.
 /// A literal segment is compared decoded, as [PathPrefix] compares them,
 /// so `01F%3A` is `01F:`. `{name}` is one segment naming one thing in the
-/// place the literals before it lead to, never a way past it: not empty,
-/// no `/`, `\` or `:` once decoded, and not only dots. It may end in a
+/// place the literals before it lead to, never a way past it: once decoded,
+/// a name [PathSegment.parse] accepts. It may end in a
 /// fixed literal suffix, as `{name}:` does. There is no wildcard and no
 /// "any depth", so a pattern reaches exactly the paths it spells.
 final class PathPattern {
@@ -151,10 +151,11 @@ bool _sameSegments(List<_Segment> a, List<_Segment> b) {
 final class QueryOptionName {
   const QueryOptionName._(this.value);
 
-  /// [raw] as an option name, or null unless it is letters, optionally
-  /// after one `$`.
+  /// [raw] as an option name, or null unless it is letters after one `$`,
+  /// or dot-separated runs of letters, optionally after one `@`, as
+  /// `@microsoft.graph.conflictBehavior` is.
   static QueryOptionName? parse(String raw) =>
-      RegExp(r'^\$?[A-Za-z]+$').hasMatch(raw) ? QueryOptionName._(raw) : null;
+      _optionName.hasMatch(raw) ? QueryOptionName._(raw) : null;
 
   final String value;
 
@@ -210,6 +211,10 @@ final class QueryOptionRule {
   @override
   int get hashCode => Object.hash(presence, Object.hashAllUnordered(wordsFrom));
 }
+
+/// An option name: `$` then letters, or dot-separated letters after an
+/// optional `@`.
+final _optionName = RegExp(r'^(?:\$[A-Za-z]+|@?[A-Za-z]+(?:\.[A-Za-z]+)*)$');
 
 /// One word an option's value may list, such as a field name.
 final _word = RegExp(r'^[A-Za-z]+$');
@@ -274,9 +279,7 @@ final class _Name extends _Segment {
   bool matches(String decoded) {
     if (!decoded.endsWith(suffix)) return false;
     final name = decoded.substring(0, decoded.length - suffix.length);
-    return name.isNotEmpty &&
-        !name.contains(RegExp(r'[/\\:]')) &&
-        !RegExp(r'^\.+$').hasMatch(name);
+    return PathSegment.parse(name) != null;
   }
 
   @override

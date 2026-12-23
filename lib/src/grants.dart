@@ -11,10 +11,13 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
         FollowsNoRedirect,
+        ReadsWordText,
         RedirectRule,
         RedirectsStayUnder,
         ResponseBodyRule,
+        decodeReadsWordText,
         decodeResponseBodyRule,
+        encodeReadsWordText,
         encodeResponseBodyRule;
 
 import 'path_pattern.dart';
@@ -22,20 +25,30 @@ import 'read_strictly.dart';
 
 /// A grant to fetch [from] somewhere, going as [goesAs], keeping what
 /// [keeps] lets through of each response: one grant, never the addresses
-/// alone, since every bot of a kind reads from the same sites.
+/// alone, since every bot of a kind reads from the same sites. With
+/// [readsWordText], a fetch may instead keep a window of a Word document's
+/// text, as that rule bounds it.
 final class GrantToFetch {
-  const GrantToFetch(this.from, this.goesAs, {required this.keeps});
+  const GrantToFetch(
+    this.from,
+    this.goesAs, {
+    required this.keeps,
+    this.readsWordText,
+  });
 
   /// [json] read back, strictly: a key it does not know, or a part that is
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'from', 'goesAs', 'keeps'});
+    exactly(field, json, const {'from', 'goesAs', 'keeps', 'readsWordText'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
       keeps: readKeeps(json),
+      readsWordText: json.has('readsWordText')
+          ? decodeReadsWordText(json.value('readsWordText'))
+          : null,
     );
   }
 
@@ -46,20 +59,27 @@ final class GrantToFetch {
   /// copies whole into the granted request.
   final ResponseBodyRule keeps;
 
+  /// How much of a Word document's text a fetch may keep, and which reader
+  /// cuts it; null when no fetch under this grant may read one.
+  final ReadsWordText? readsWordText;
+
   @override
   bool operator ==(Object other) =>
       other is GrantToFetch &&
       other.from == from &&
       other.goesAs == goesAs &&
-      other.keeps == keeps;
+      other.keeps == keeps &&
+      other.readsWordText == readsWordText;
 
   @override
-  int get hashCode => Object.hash(from, goesAs, keeps);
+  int get hashCode => Object.hash(from, goesAs, keeps, readsWordText);
 
   JsonObject toJson() => JsonObject.of({
     'from': from._toJson(),
     'goesAs': goesAs._toJson(),
     'keeps': encodeResponseBodyRule(keeps),
+    if (readsWordText case final reads?)
+      'readsWordText': encodeReadsWordText(reads),
   });
 }
 
