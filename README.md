@@ -229,9 +229,11 @@ as a bot leased to another.
   under a parent, `/items/<parent>:/{name}:/content`; a pattern addressing
   an existing item by its id, `/items/{name}/content`, replaces it.
 
-  A create row's patterns match their literals, and the suffix after
-  `{name}`, as written, byte for byte: `01W:` is never matched by
-  `01W%3A`. Only the name between them is decoded.
+  A create row's patterns are spelled with no `%` escape and match their
+  literals, and the suffix after `{name}`, as written, byte for byte:
+  `01W:` is never matched by `01W%3A`. The name between them must be
+  spelled as `PathTemplate.fill` writes it (`PathSegment.encoded`), and is
+  then decoded and checked.
 
   `createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only
   lookup that answers from such a row, with `({row, version, account,

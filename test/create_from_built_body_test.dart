@@ -420,6 +420,15 @@ void main() {
           ],
           'names the option refusesOverwriteBy pins, in some case',
         ),
+        'a pattern spelled with an escape': (
+          (g) => g['patterns'] = [
+            {
+              'path': '/v1.0/drives/b!d_1/items/01W%3A/{name}:/content',
+              'queryOptions': <Object?>[],
+            },
+          ],
+          'spells a literal or suffix with an escape',
+        ),
         'no pattern': (
           (g) => g['patterns'] = <Object?>[],
           'patterns: names no pattern',

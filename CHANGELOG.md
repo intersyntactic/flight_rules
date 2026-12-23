@@ -2,7 +2,10 @@
 
 Narrows `createFromBuiltBody` rows only; nothing else changes, and the rules-file format stays `v5`.
 
-- **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. The name itself is still decoded and checked by `PathSegment`, so `Q3%20report.docx` is still `Q3 report.docx`. Fetch rows still compare decoded.
+- **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. Fetch rows still compare decoded.
+- **Narrower:** the name in a create row's path must be spelled as `PathTemplate.fill` writes it, `PathSegment.encoded`: `Q3%20report%20%26%20plan.docx`, never `a;x.docx`, `a+b.docx` or `a,x=y.docx` raw, which a site might read before decoding. A proposal that resolves its path from a template and fills gets that spelling; a raw path in any other spelling is refused.
+- **Narrower:** a create row's pattern may not spell a literal or its suffix with a `%` escape (`01W%3A`), refused at `…patterns[i].path`; matched as written, an escaped `:` would allow only the escaped form.
+- A name cut at a suffix that starts with a hex digit (`{name}Budget.xlsx:` against `x%2Budget.xlsx:`) is refused; it threw an uncaught `ArgumentError` in a build of this release before review.
 
 ## 0.32.2
 

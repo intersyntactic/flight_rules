@@ -353,8 +353,14 @@ final class GrantToCreateFromBuiltBody {
     ];
     if (patterns.isEmpty) throw refused('$field.patterns', 'names no pattern');
     for (final (i, pattern) in patterns.indexed) {
-      // The word is already checked, so only naming the option, in any
-      // case, makes the pin fail.
+      if (spellsAnEscape(pattern)) {
+        throw refused(
+          '$field.patterns[$i].path',
+          'spells a literal or suffix with an escape',
+        );
+      }
+      // The word and the spelling are already checked, so only naming the
+      // option, in any case, makes the pin fail.
       if (pinnedExactly(pattern, refuses.option, refuses.word) == null) {
         throw refused(
           '$field.patterns[$i].queryOptions',

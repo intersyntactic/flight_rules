@@ -140,13 +140,51 @@ void main() {
       );
     });
 
-    test('two pins spelled differently are different patterns', () {
-      PathPattern pin(String path) =>
-          pinnedExactly(PathPattern.parse(path)!, option, 'fail')!;
-      final plain = pin('/v1.0/drives/D/items/P:/{name}:/content');
-      final escaped = pin('/v1.0/drives/D/items/P%3A/{name}:/content');
-      expect(plain == escaped, isFalse);
-      expect({plain, escaped}, hasLength(2));
+    test('takes a name only in the one spelling PathTemplate.fill writes', () {
+      for (final raw in [
+        'a;x.docx',
+        'a,x=y.docx',
+        'a+b.docx',
+        r'a$b.docx',
+        'Q3 report.docx'.replaceAll(' ', '%20').replaceFirst('Q', '%51'),
+      ]) {
+        final path = WebPath.parse(
+          '/v1.0/drives/D/items/P:/$raw:/content?$fail',
+        );
+        expect(path == null || !pinned.matches(path), isTrue, reason: raw);
+      }
+      for (final name in [
+        'Q3 report & plan.docx',
+        'Résumé 2026.docx',
+        '50%.docx',
+      ]) {
+        final encoded = PathSegment.parse(name)!.encoded;
+        expect(
+          pinnedMatches('/v1.0/drives/D/items/P:/$encoded:/content?$fail'),
+          isTrue,
+          reason: name,
+        );
+      }
+    });
+
+    test('refuses a raw colon inside the name', () {
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a:b.docx:/content?$fail'),
+        isFalse,
+      );
+    });
+
+    test('refuses to pin a pattern spelled with an escape', () {
+      for (final path in [
+        '/v1.0/drives/D/items/P%3A/{name}:/content',
+        '/v1.0/drives/D/items/P:/{name}%3A/content',
+      ]) {
+        expect(
+          pinnedExactly(PathPattern.parse(path)!, option, 'fail'),
+          isNull,
+          reason: path,
+        );
+      }
     });
 
     test('a pattern that is not pinned still compares decoded', () {
