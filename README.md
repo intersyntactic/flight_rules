@@ -168,8 +168,11 @@ as a bot leased to another.
   spells one route a read may take, and every other route is refused
   rather than checked. Each segment is a literal, compared decoded as a
   prefix compares it, or `{name}`: one segment naming one thing, never
-  empty, never with a `/`, `\` or `:` once decoded, never only dots, and
-  optionally followed by a fixed suffix, as in `{name}:`. There is no
+  empty, and once decoded only what is_web_address_vocabulary's
+  `PathSegment.parse` accepts: no `/`, `\` or `:`, nothing that folds to
+  one, no control character, not only dots, and from a set of letters,
+  digits and ordinary punctuation; optionally followed by a fixed suffix,
+  as in `{name}:`. There is no
   wildcard and no "any depth"; a literal can't hold a `*`, so no pattern
   reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and
@@ -180,10 +183,23 @@ as a bot leased to another.
   signed in as nobody for no `$select`, `$select=*` and
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
-  it refused, so a bare `/children` never matches. A read it grants follows
+  it refused, so a bare `/children` never matches. An option's name is
+  letters after one `$`, or dot-separated letters after an optional `@`,
+  as Graph's `@microsoft.graph.conflictBehavior` is; a path spells the `@`
+  as `%40`, and the pattern compares names decoded. A read it grants follows
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
+- `readsWordText`: a fetch grant may add
+  `"readsWordText": {"mostChars": <1 to 1,000,000>, "readerVersion": "<x.y.z>"}`,
+  is_web_request_vocabulary's `ReadsWordText`. A fetch may then keep a
+  window of a Word document's text of at most `mostChars`, cut only by
+  that release of the docx reader, never the bytes. Without it no fetch
+  under the grant reads one, and an any-address row can't carry it.
+  `readingWordTextGrantFor` answers from the row `fetchGrantFor` would,
+  only when that row carries it, and returns it as `reads`;
+  `fetchGrantFor` refuses a plain fetch such a row covers, so only a
+  text window ever comes back under it.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:

@@ -16,7 +16,9 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
+        ReadsWordText,
         RedirectRule,
         RedirectsTo,
         ResponseBodyRule,
@@ -36,7 +38,7 @@ typedef TrajectoryAddress = ({
 
 /// A post the rules allow: [to] is where it is sent, [account] whom it is
 /// sent as, [goesAs] the grant it goes as, which each of its requests
-/// names to [RulesVersion.webRequestsGrantFor], and [row] and [version]
+/// names to [RulesVersion.webRequestsGrantForMethod], and [row] and [version]
 /// what allowed it. What [to] is confined to is as
 /// [RulesVersion.postGrantFor] says for each kind of endpoint.
 typedef PostGrant = ({
@@ -1243,7 +1245,7 @@ final class RulesVersion {
   /// The row whose grant lets a fetch from [path] on [site] go as [goesAs],
   /// for a trajectory at [at], with this version and the redirects the
   /// grant lets the fetch follow, its own limit carried whole; null when
-  /// none does. [pooled] is as [webRequestsGrantFor] takes it.
+  /// none does. [pooled] is as [webRequestsGrantForMethod] takes it.
   ///
   /// Where the grant follows no redirect, the sites of every
   /// [MayFollowRedirect] row covering [at] are added together into its one
@@ -1252,7 +1254,9 @@ final class RulesVersion {
   /// its own keeps them, and [redirectRows] is empty. A
   /// [MayFetchFromAnyAddress] row answers only a fetch going as nobody. At
   /// most one row answers any fetch, since a [RulesTable] holds no two that
-  /// could.
+  /// could. A row carrying [GrantToFetch.readsWordText] answers none: only
+  /// [readingWordTextGrantFor] answers from it, so a plain fetch there is
+  /// refused.
   ///
   /// [keeps] is the row's rule for what of the response comes back, which
   /// the airlock copies whole into the granted request. Whether it pairs
@@ -1273,19 +1277,20 @@ final class RulesVersion {
     required TrajectoryAddress? at,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
-    for (final rule in rules.rules) {
-      if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
-        if (grant.goesAs != goesAs) continue;
-        if (grant.from.redirectsFor(site, path) case final redirects?) {
-          return _withMissionRedirects(
-            rule.name,
-            redirects,
-            grant.keeps,
-            site,
-            at,
-          );
-        }
-      }
+    if (_fetchRowFor(site, path, goesAs, at) case (
+      :final row,
+      :final redirects,
+    )) {
+      // A row that reads Word text answers only readingWordTextGrantFor,
+      // so its keeps never lets a plain fetch bring the document back.
+      if (row.grant.readsWordText != null) return null;
+      return _withMissionRedirects(
+        row.name,
+        redirects,
+        row.grant.keeps,
+        site,
+        at,
+      );
     }
     if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
@@ -1297,6 +1302,69 @@ final class RulesVersion {
             site,
             at,
           );
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The grant for a fetch of [path] on [site] that keeps a window of a
+  /// Word document's text, going as [goesAs], for a trajectory at [at];
+  /// null when it may not. It answers from the row [fetchGrantFor] would,
+  /// and only when that row's grant carries [GrantToFetch.readsWordText],
+  /// which it returns as [reads]: no other row lends it one. A
+  /// [MayFetchFromAnyAddress] row never reads one. The row's `keeps` plays
+  /// no part: what comes back of a read is the window [reads] bounds.
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    Set<RuleName> redirectRows,
+    ReadsWordText reads,
+  })?
+  readingWordTextGrantFor(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required Set<Account> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    if (!_mayGoAs(goesAs, pooled)) return null;
+    final found = _fetchRowFor(site, path, goesAs, at);
+    if (found == null) return null;
+    final (:row, :redirects) = found;
+    final reads = row.grant.readsWordText;
+    if (reads == null) return null;
+    final granted = _withMissionRedirects(
+      row.name,
+      redirects,
+      row.grant.keeps,
+      site,
+      at,
+    );
+    return (
+      row: granted.row,
+      version: granted.version,
+      redirects: granted.redirects,
+      redirectRows: granted.redirectRows,
+      reads: reads,
+    );
+  }
+
+  /// The one [MayFetch] row covering [at] whose grant goes as [goesAs] and
+  /// reads [path] on [site], with the redirects its grant follows there;
+  /// null when none does. Both fetch lookups choose by it.
+  ({MayFetch row, RedirectRule redirects})? _fetchRowFor(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs,
+    TrajectoryAddress? at,
+  ) {
+    for (final rule in rules.rules) {
+      if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
+        if (grant.goesAs != goesAs) continue;
+        if (grant.from.redirectsFor(site, path) case final redirects?) {
+          return (row: rule, redirects: redirects);
         }
       }
     }
@@ -1363,7 +1431,8 @@ final class RulesVersion {
   }) => rules.rules.any(
     (rule) => switch (rule) {
       MayFetch(:final grant, :final where) =>
-        where.covers(at) &&
+        grant.readsWordText == null &&
+            where.covers(at) &&
             grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
               GoesAsNobody() => account == null,
@@ -1411,6 +1480,10 @@ final class RulesVersion {
   /// [fetchGrantFor]. [keeps] is the row's
   /// rule for what of the response comes back, as [fetchGrantFor] answers
   /// it.
+  ///
+  /// It never asks the request's method, so a grant answers every method:
+  /// [webRequestsGrantForMethod] is the lookup to use.
+  @Deprecated('pass the method: use webRequestsGrantForMethod')
   ({
     RuleName row,
     EntryId version,
@@ -1424,12 +1497,65 @@ final class RulesVersion {
     required Set<Account> pooled,
     required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
+  }) => _webRequestsGrant(
+    site,
+    path,
+    goesAs,
+    pooled: pooled,
+    postEndpoint: postEndpoint,
+    at: at,
+    method: null,
+  );
+
+  /// As [webRequestsGrantFor], for a request sent with [method]: a grant
+  /// answers only the methods its destination allows
+  /// ([WhereWebRequestsGo.allows]), so a row posting into the trajectory's
+  /// own conversation never lets a message be deleted.
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    ResponseBodyRule keeps,
+  })?
+  webRequestsGrantForMethod(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required ChangingMethod method,
+    required Set<Account> pooled,
+    required PostEndpoint? postEndpoint,
+    required TrajectoryAddress? at,
+  }) => _webRequestsGrant(
+    site,
+    path,
+    goesAs,
+    pooled: pooled,
+    postEndpoint: postEndpoint,
+    at: at,
+    method: method,
+  );
+
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    ResponseBodyRule keeps,
+  })?
+  _webRequestsGrant(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required Set<Account> pooled,
+    required PostEndpoint? postEndpoint,
+    required TrajectoryAddress? at,
+    required ChangingMethod? method,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
     for (final rule in rules.rules) {
       if (rule case MayMakeWebRequests(:final grant)
           when rule.where.covers(at)) {
         if (grant.goesAs != goesAs) continue;
+        if (method != null && !grant.to.allows(method)) continue;
         if (grant.to.redirectsFor(site, path, postEndpoint)
             case final redirects?) {
           return (
@@ -1483,7 +1609,7 @@ final class RulesVersion {
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] is each bot this trajectory
   /// holds a lease on right now, by the pool it came from; [pooled] is as
-  /// [webRequestsGrantFor] takes it.
+  /// [webRequestsGrantForMethod] takes it.
   PostGrant? postGrantFor({
     required PostEndpoint postEndpoint,
     required Map<BotPool, Account> leasedNow,
