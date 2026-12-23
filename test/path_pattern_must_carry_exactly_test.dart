@@ -187,6 +187,26 @@ void main() {
       }
     });
 
+    test('pins an extension in the suffix', () {
+      final docxOnly = pinnedExactly(
+        PathPattern.parse('/v1.0/drives/D/items/P:/{name}.docx:/content')!,
+        option,
+        'fail',
+      )!;
+      bool docx(String name) => switch (WebPath.parse(
+        '/v1.0/drives/D/items/P:/$name:/content?$fail',
+      )) {
+        final path? => docxOnly.matches(path),
+        null => false,
+      };
+      expect(docx('Q3%20report.docx'), isTrue);
+      expect(docx('Q3.html'), isFalse);
+      expect(docx('Q3.docx.html'), isFalse);
+      expect(docx('Q3.DOCX'), isFalse);
+      expect(docx('Q3%2Edocx'), isFalse, reason: 'no WebPath, or no match');
+      expect(docx('.docx'), isFalse, reason: 'no name before the extension');
+    });
+
     test('a pattern that is not pinned still compares decoded', () {
       final fetch = PathPattern.parse(
         '/v1.0/drives/D/items/P:/{name}:/content',
