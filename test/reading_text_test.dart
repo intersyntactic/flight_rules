@@ -85,7 +85,7 @@ void main() {
     at: null,
   );
 
-  group('a fetch that reads Word text', () {
+  group('a fetch that reads text', () {
     test("is granted by a row that opted in, with that row's rule", () {
       final granted = read(
         graph,
@@ -102,7 +102,7 @@ void main() {
     });
 
     test("leaves no plain fetch to the row's keeps", () {
-      // Only readingTextGrantFor answers from a row that reads Word
+      // Only readingTextGrantFor answers from a row that reads
       // text, so a fetch keeping the body, whatever it proposes to keep, is
       // refused rather than handed the row's keeps.
       expect(
@@ -197,7 +197,7 @@ void main() {
     });
   });
 
-  group('a fetch row that reads Word text, on the wire', () {
+  group('a fetch row that reads text, on the wire', () {
     /// [value], a JSON object, as a plain map to edit; fails the test when
     /// it is anything else.
     Map<String, Object?> object(Object? value) => switch (value) {
