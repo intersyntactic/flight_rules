@@ -152,6 +152,16 @@ void main() {
       );
     });
 
+    test('refuses a colon the pattern writes, spelled escaped', () {
+      for (final raw in [
+        '/v1.0/drives/b!d_1/items/01W%3A/Q3.docx%3A/content',
+        '/v1.0/drives/b!d_1/items/01W:/Q3.docx%3A/content',
+        '/v1.0/drives/b!d_1/items/01W%3A/Q3.docx:/content',
+      ]) {
+        expect(lookUp('$raw?$refusesToReplace'), isNull, reason: raw);
+      }
+    });
+
     test('refuses a row whose account is pooled', () {
       expect(lookUp('$report?$refusesToReplace', pooled: {writer}), isNull);
     });

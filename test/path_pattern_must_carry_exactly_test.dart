@@ -73,6 +73,64 @@ void main() {
     expect(matches('$base?%40microsoft.graph.conflictBehavior=FAIL'), isFalse);
   });
 
+  group('spelled as written', () {
+    final pinned = pinnedExactly(
+      PathPattern.parse('/v1.0/drives/D/items/P:/{name}:/content')!,
+      option,
+      'fail',
+    )!;
+    bool pinnedMatches(String raw) => pinned.matches(WebPath.parse(raw)!);
+
+    test('matches literals and the suffix as the pattern writes them', () {
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a.docx:/content?$fail'),
+        isTrue,
+      );
+    });
+
+    test('refuses an escaped colon in a literal or the suffix', () {
+      for (final raw in [
+        '/v1.0/drives/D/items/P%3A/a.docx%3A/content',
+        '/v1.0/drives/D/items/P:/a.docx%3A/content',
+        '/v1.0/drives/D/items/P%3A/a.docx:/content',
+      ]) {
+        expect(WebPath.parse('$raw?$fail'), isNotNull, reason: raw);
+        expect(pinnedMatches('$raw?$fail'), isFalse, reason: raw);
+      }
+    });
+
+    test('still decodes and checks the name itself', () {
+      expect(
+        pinnedMatches(
+          '/v1.0/drives/D/items/P:/Q3%20report%20%26%20plan.docx:/content?$fail',
+        ),
+        isTrue,
+      );
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a%3Ab.docx:/content?$fail'),
+        isFalse,
+        reason: 'a name holding a colon is refused, escaped or not',
+      );
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/:/content?$fail'),
+        isFalse,
+        reason: 'no name before the suffix',
+      );
+    });
+
+    test('a pattern that is not pinned still compares decoded', () {
+      final fetch = PathPattern.parse(
+        '/v1.0/drives/D/items/P:/{name}:/content',
+      )!;
+      expect(
+        fetch.matches(
+          WebPath.parse('/v1.0/drives/D/items/P%3A/a.docx%3A/content')!,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   test('refuses to pin an option the pattern already names', () {
     final named = PathPattern.parse(
       '/drives/b!D/items/01F:/{name}:/content',

@@ -1,3 +1,9 @@
+## 0.32.3
+
+Narrows `createFromBuiltBody` rows only; nothing else changes, and the rules-file format stays `v5`.
+
+- **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. The name itself is still decoded and checked by `PathSegment`, so `Q3%20report.docx` is still `Q3 report.docx`. Fetch rows still compare decoded.
+
 ## 0.32.2
 
 For r4's documents, on is_web_request_vocabulary ^0.13.2 and is_web_address_vocabulary ^0.4.5, where reading a body's text and sending a built body name a program rather than a Word document. **Not a drop-in for 0.32.1**, which is retracted: the read is renamed, with no old name kept, and `Rule` gains a subclass (an exhaustive switch over `Rule` stops compiling; no dependent on this machine has one). web_request renames its own read in 0.13.2 too, so a package that used the Word read names stops compiling on its next `dart pub upgrade` either way, and must rename in that commit; raise both floors together. The rules-file format stays `v5`; a 0.32.1 reader refuses a table using what's new, and this reader refuses a table written with `readsWordText`.

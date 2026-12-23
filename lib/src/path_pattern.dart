@@ -12,7 +12,12 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// fixed literal suffix, as `{name}:` does. There is no wildcard and no
 /// "any depth", so a pattern reaches exactly the paths it spells.
 final class PathPattern {
-  const PathPattern._(this.path, this._segments, this.queryOptions);
+  const PathPattern._(
+    this.path,
+    this._segments,
+    this.queryOptions, [
+    this._asWritten = false,
+  ]);
 
   /// [path] as a pattern whose query carries each of [queryOptions] as its
   /// [QueryOptionRule] says, and nothing else; with none, it carries no
@@ -42,6 +47,13 @@ final class PathPattern {
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
 
+  /// Whether a path's literals and a name's suffix must be spelled as
+  /// [path] spells them, byte for byte, rather than compared decoded: set
+  /// only by [pinnedExactly], so `01F%3A` never stands in for `01F:` in a
+  /// write, where a site that reads `:` before decoding would see another
+  /// path.
+  final bool _asWritten;
+
   /// Whether this pattern matches [path], its query included.
   bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
@@ -51,12 +63,37 @@ final class PathPattern {
     }
     final rawSegments = raw.substring(1).split('/');
     if (rawSegments.length != _segments.length) return false;
+    final written = this.path.substring(1).split('/');
     for (var i = 0; i < _segments.length; i++) {
+      if (_asWritten) {
+        if (!_spelledAsWritten(_segments[i], written[i], rawSegments[i])) {
+          return false;
+        }
+        continue;
+      }
       final decoded = _decoded(rawSegments[i]);
       if (decoded == null || !_segments[i].matches(decoded)) return false;
     }
     return true;
   }
+
+  /// Whether [raw], one segment as a path spells it, is [segment] as
+  /// [written] spells it: a literal byte for byte, and a name as its
+  /// suffix is written, after a name that decodes to one [PathSegment.parse]
+  /// accepts.
+  static bool _spelledAsWritten(_Segment segment, String written, String raw) =>
+      switch (segment) {
+        _Literal() => raw == written,
+        _Name() => switch (written.substring(_Name.placeholder.length)) {
+          final suffix when raw.endsWith(suffix) => switch (_decoded(
+            raw.substring(0, raw.length - suffix.length),
+          )) {
+            final name? => PathSegment.parse(name) != null,
+            null => false,
+          },
+          _ => false,
+        },
+      };
 
   /// Whether [query], or no query when it is null, carries each option at
   /// most once, only options [queryOptions] names, each with words its rule
@@ -120,6 +157,7 @@ final class PathPattern {
   @override
   bool operator ==(Object other) =>
       other is PathPattern &&
+      other._asWritten == _asWritten &&
       _sameSegments(other._segments, _segments) &&
       other.queryOptions.length == queryOptions.length &&
       queryOptions.entries.every(
@@ -128,6 +166,7 @@ final class PathPattern {
 
   @override
   int get hashCode => Object.hash(
+    _asWritten,
     Object.hashAll(_segments),
     Object.hashAllUnordered([
       for (final entry in queryOptions.entries)
@@ -140,7 +179,9 @@ final class PathPattern {
 }
 
 /// [pattern], also carrying [option] with exactly [word] as its whole
-/// value: not a list that holds it, nor another case of it. Null when the
+/// value: not a list that holds it, nor another case of it, and with its
+/// literals and a name's suffix spelled as [PathPattern.path] spells them,
+/// never escaped otherwise. Null when the
 /// pattern names [option] in any case, since a site may read option names
 /// without regard to case, or [word] isn't letters only. Not exported: a
 /// rules file can't hold a pin's exactness, so only the grant that pins a
@@ -162,6 +203,7 @@ PathPattern? pinnedExactly(
       ...pattern.queryOptions,
       option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
     }),
+    true,
   );
 }
 
