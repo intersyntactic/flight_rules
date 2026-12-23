@@ -80,16 +80,24 @@ final class PathPattern {
   /// Whether [raw], one segment as a path spells it, is [segment] as
   /// [written] spells it: a literal byte for byte, and a name as its
   /// suffix is written, after a name that decodes to one [PathSegment.parse]
-  /// accepts.
+  /// accepts. Cutting at the suffix can split an escape (`%2B` before
+  /// `Budget`), so the name must be a path segment on its own before it is
+  /// decoded.
   static bool _spelledAsWritten(_Segment segment, String written, String raw) =>
       switch (segment) {
         _Literal() => raw == written,
         _Name() => switch (written.substring(_Name.placeholder.length)) {
-          final suffix when raw.endsWith(suffix) => switch (_decoded(
-            raw.substring(0, raw.length - suffix.length),
+          final suffix when raw.endsWith(suffix) => switch (raw.substring(
+            0,
+            raw.length - suffix.length,
           )) {
-            final name? => PathSegment.parse(name) != null,
-            null => false,
+            final name when WebPath.parse('/$name') != null => switch (_decoded(
+              name,
+            )) {
+              final decoded? => PathSegment.parse(decoded) != null,
+              null => false,
+            },
+            _ => false,
           },
           _ => false,
         },
@@ -158,6 +166,7 @@ final class PathPattern {
   bool operator ==(Object other) =>
       other is PathPattern &&
       other._asWritten == _asWritten &&
+      (!_asWritten || other.path == path) &&
       _sameSegments(other._segments, _segments) &&
       other.queryOptions.length == queryOptions.length &&
       queryOptions.entries.every(
@@ -167,6 +176,7 @@ final class PathPattern {
   @override
   int get hashCode => Object.hash(
     _asWritten,
+    _asWritten ? path : null,
     Object.hashAll(_segments),
     Object.hashAllUnordered([
       for (final entry in queryOptions.entries)

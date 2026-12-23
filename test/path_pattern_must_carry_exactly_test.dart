@@ -118,6 +118,37 @@ void main() {
       );
     });
 
+    test('refuses, never throws, when the suffix cuts an escape in two', () {
+      final budget = pinnedExactly(
+        PathPattern.parse(
+          '/v1.0/drives/D/items/P:/{name}Budget.xlsx:/content',
+        )!,
+        option,
+        'fail',
+      )!;
+      final cut = WebPath.parse(
+        '/v1.0/drives/D/items/P:/x%2Budget.xlsx:/content?$fail',
+      )!;
+      expect(budget.matches(cut), isFalse);
+      expect(
+        budget.matches(
+          WebPath.parse(
+            '/v1.0/drives/D/items/P:/Q3Budget.xlsx:/content?$fail',
+          )!,
+        ),
+        isTrue,
+      );
+    });
+
+    test('two pins spelled differently are different patterns', () {
+      PathPattern pin(String path) =>
+          pinnedExactly(PathPattern.parse(path)!, option, 'fail')!;
+      final plain = pin('/v1.0/drives/D/items/P:/{name}:/content');
+      final escaped = pin('/v1.0/drives/D/items/P%3A/{name}:/content');
+      expect(plain == escaped, isFalse);
+      expect({plain, escaped}, hasLength(2));
+    });
+
     test('a pattern that is not pinned still compares decoded', () {
       final fetch = PathPattern.parse(
         '/v1.0/drives/D/items/P:/{name}:/content',
