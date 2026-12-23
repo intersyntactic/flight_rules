@@ -103,6 +103,22 @@ void main() {
       expect(granted?.redirectRows, {named('tenant-download')});
     });
 
+    test("leaves no plain fetch to the row's keeps", () {
+      // Only readingWordTextGrantFor answers from a row that reads Word
+      // text, so a fetch keeping the body, whatever it proposes to keep, is
+      // refused rather than handed the row's keeps.
+      expect(
+        rules.fetchGrantFor(
+          graph,
+          path('/v1.0/drives/b!d_1/items/01R:/a.docx:/content'),
+          GoesAsAccount(reader),
+          pooled: const {},
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
     test('is never granted by a row that did not opt in', () {
       const plain = '/v1.0/drives/b!d_1/items/01P:/a.docx:/content';
       expect(read(graph, plain, GoesAsAccount(reader)), isNull);

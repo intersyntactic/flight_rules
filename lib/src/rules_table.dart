@@ -16,6 +16,7 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
         ReadsWordText,
         RedirectRule,
@@ -1278,6 +1279,9 @@ final class RulesVersion {
       if (rule case MayFetch(:final grant) when rule.where.covers(at)) {
         if (grant.goesAs != goesAs) continue;
         if (grant.from.redirectsFor(site, path) case final redirects?) {
+          // A row that reads Word text answers only readingWordTextGrantFor,
+          // so its keeps never lets a plain fetch bring the document back.
+          if (grant.readsWordText != null) return null;
           return _withMissionRedirects(
             rule.name,
             redirects,
@@ -1461,6 +1465,10 @@ final class RulesVersion {
   /// [fetchGrantFor]. [keeps] is the row's
   /// rule for what of the response comes back, as [fetchGrantFor] answers
   /// it.
+  ///
+  /// It never asks the request's method, so a grant answers every method:
+  /// [webRequestsGrantForMethod] is the lookup to use.
+  @Deprecated('pass the method: use webRequestsGrantForMethod')
   ({
     RuleName row,
     EntryId version,
@@ -1474,12 +1482,65 @@ final class RulesVersion {
     required Set<Account> pooled,
     required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
+  }) => _webRequestsGrant(
+    site,
+    path,
+    goesAs,
+    pooled: pooled,
+    postEndpoint: postEndpoint,
+    at: at,
+    method: null,
+  );
+
+  /// As [webRequestsGrantFor], for a request sent with [method]: a grant
+  /// answers only the methods its destination allows
+  /// ([WhereWebRequestsGo.allows]), so a row posting into the trajectory's
+  /// own conversation never lets a message be deleted.
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    ResponseBodyRule keeps,
+  })?
+  webRequestsGrantForMethod(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required ChangingMethod method,
+    required Set<Account> pooled,
+    required PostEndpoint? postEndpoint,
+    required TrajectoryAddress? at,
+  }) => _webRequestsGrant(
+    site,
+    path,
+    goesAs,
+    pooled: pooled,
+    postEndpoint: postEndpoint,
+    at: at,
+    method: method,
+  );
+
+  ({
+    RuleName row,
+    EntryId version,
+    RedirectRule redirects,
+    ResponseBodyRule keeps,
+  })?
+  _webRequestsGrant(
+    Origin site,
+    WebPath path,
+    GoesAs goesAs, {
+    required Set<Account> pooled,
+    required PostEndpoint? postEndpoint,
+    required TrajectoryAddress? at,
+    required ChangingMethod? method,
   }) {
     if (!_mayGoAs(goesAs, pooled)) return null;
     for (final rule in rules.rules) {
       if (rule case MayMakeWebRequests(:final grant)
           when rule.where.covers(at)) {
         if (grant.goesAs != goesAs) continue;
+        if (method != null && !grant.to.allows(method)) continue;
         if (grant.to.redirectsFor(site, path, postEndpoint)
             case final redirects?) {
           return (

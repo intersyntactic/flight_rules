@@ -9,6 +9,7 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
         JsonFieldName,
         JsonFieldsToKeep,
@@ -405,6 +406,56 @@ void main() {
         ),
         postsToOwnConversation,
       );
+    });
+
+    test('answers a new message and a replaced one, never a delete', () {
+      const activities =
+          '/amer/v3/conversations/19%3Aabc%40thread.tacv2%3Bmessageid%3D123/activities';
+      GrantToMakeWebRequests? sent(ChangingMethod method, String raw) =>
+          webRequestGrantOf(
+            rules,
+            rules.webRequestsGrantForMethod(
+              teams,
+              path(raw),
+              GoesAsAccount(bot),
+              method: method,
+              pooled: const {},
+              postEndpoint: PostsUnderWebAddress(endpoint),
+              at: null,
+            ),
+          );
+      expect(sent(ChangingMethod.post, activities), postsToOwnConversation);
+      expect(sent(ChangingMethod.put, '$activities/1'), postsToOwnConversation);
+      expect(sent(ChangingMethod.delete, '$activities/1'), isNull);
+      expect(sent(ChangingMethod.patch, '$activities/1'), isNull);
+      // A grant under a prefix names no method yet, so answers every one.
+      final fetchAndRequests = version(
+        webRequests: [
+          GrantToMakeWebRequests(
+            ToAddressesUnder(driveAbc),
+            GoesAsAccount(bot),
+            keeps: const KeepsWholeBody(),
+          ),
+        ],
+      );
+      for (final method in ChangingMethod.values) {
+        expect(
+          webRequestGrantOf(
+            fetchAndRequests,
+            fetchAndRequests.webRequestsGrantForMethod(
+              graph,
+              path('/v1.0/drives/abc/items/x'),
+              GoesAsAccount(bot),
+              method: method,
+              pooled: const {},
+              postEndpoint: null,
+              at: null,
+            ),
+          ),
+          isNotNull,
+          reason: '$method',
+        );
+      }
     });
 
     test('never another conversation', () {

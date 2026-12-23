@@ -10,6 +10,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
         ReadsWordText,
         RedirectRule,
@@ -337,6 +338,9 @@ sealed class WhereWebRequestsGo {
     PostEndpoint? postEndpoint,
   );
 
+  /// Whether a request sent with [method] may go here.
+  bool allows(ChangingMethod method);
+
   /// Whether some request could go both here and to [other]. A post
   /// endpoint is known only from the event that starts a trajectory, so one
   /// on an origin a prefix is on counts as sharing an address with it.
@@ -374,6 +378,11 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
     WebPath path,
     PostEndpoint? postEndpoint,
   ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
+
+  /// Every method: no rule names one yet. Rules should name their methods
+  /// before a row under a prefix lets out more than reads.
+  @override
+  bool allows(ChangingMethod method) => true;
 
   @override
   bool operator ==(Object other) =>
@@ -424,6 +433,14 @@ final class ToTrajectoryConversation extends WhereWebRequestsGo {
     PostsWithPinnedBodyFields() ||
     PostsThroughDriverToAddress() ||
     null => null,
+  };
+
+  /// POST, a new message, and PUT, which replaces one already sent: Teams
+  /// lets a bot replace only its own messages. Never DELETE or PATCH.
+  @override
+  bool allows(ChangingMethod method) => switch (method) {
+    ChangingMethod.post || ChangingMethod.put => true,
+    ChangingMethod.patch || ChangingMethod.delete => false,
   };
 
   @override

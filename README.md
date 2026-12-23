@@ -197,7 +197,8 @@ as a bot leased to another.
   under the grant reads one, and an any-address row can't carry it.
   `readingWordTextGrantFor` answers from the row `fetchGrantFor` would,
   only when that row carries it, and returns it as `reads`;
-  `fetchGrantFor` never looks at it.
+  `fetchGrantFor` refuses a plain fetch such a row covers, so only a
+  text window ever comes back under it.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:
