@@ -379,8 +379,8 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
     PostEndpoint? postEndpoint,
   ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
 
-  /// Every method: no rule names one yet. Rules should name their methods
-  /// before a row under a prefix lets out more than reads.
+  /// Every method, DELETE and PATCH included: no row names its methods
+  /// yet, so a row under a prefix lets out whatever a request there does.
   @override
   bool allows(ChangingMethod method) => true;
 

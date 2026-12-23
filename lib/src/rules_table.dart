@@ -38,7 +38,7 @@ typedef TrajectoryAddress = ({
 
 /// A post the rules allow: [to] is where it is sent, [account] whom it is
 /// sent as, [goesAs] the grant it goes as, which each of its requests
-/// names to [RulesVersion.webRequestsGrantFor], and [row] and [version]
+/// names to [RulesVersion.webRequestsGrantForMethod], and [row] and [version]
 /// what allowed it. What [to] is confined to is as
 /// [RulesVersion.postGrantFor] says for each kind of endpoint.
 typedef PostGrant = ({
@@ -1245,7 +1245,7 @@ final class RulesVersion {
   /// The row whose grant lets a fetch from [path] on [site] go as [goesAs],
   /// for a trajectory at [at], with this version and the redirects the
   /// grant lets the fetch follow, its own limit carried whole; null when
-  /// none does. [pooled] is as [webRequestsGrantFor] takes it.
+  /// none does. [pooled] is as [webRequestsGrantForMethod] takes it.
   ///
   /// Where the grant follows no redirect, the sites of every
   /// [MayFollowRedirect] row covering [at] are added together into its one
@@ -1254,7 +1254,9 @@ final class RulesVersion {
   /// its own keeps them, and [redirectRows] is empty. A
   /// [MayFetchFromAnyAddress] row answers only a fetch going as nobody. At
   /// most one row answers any fetch, since a [RulesTable] holds no two that
-  /// could.
+  /// could. A row carrying [GrantToFetch.readsWordText] answers none: only
+  /// [readingWordTextGrantFor] answers from it, so a plain fetch there is
+  /// refused.
   ///
   /// [keeps] is the row's rule for what of the response comes back, which
   /// the airlock copies whole into the granted request. Whether it pairs
@@ -1429,7 +1431,8 @@ final class RulesVersion {
   }) => rules.rules.any(
     (rule) => switch (rule) {
       MayFetch(:final grant, :final where) =>
-        where.covers(at) &&
+        grant.readsWordText == null &&
+            where.covers(at) &&
             grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
               GoesAsNobody() => account == null,
@@ -1606,7 +1609,7 @@ final class RulesVersion {
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] is each bot this trajectory
   /// holds a lease on right now, by the pool it came from; [pooled] is as
-  /// [webRequestsGrantFor] takes it.
+  /// [webRequestsGrantForMethod] takes it.
   PostGrant? postGrantFor({
     required PostEndpoint postEndpoint,
     required Map<BotPool, Account> leasedNow,

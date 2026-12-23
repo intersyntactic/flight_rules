@@ -1,6 +1,6 @@
 ## 0.32.1
 
-For r4's docx reading: is_web_request_vocabulary ^0.13.1 and is_web_address_vocabulary ^0.4.4. Every API keeps its shape, so a package on ^0.32.0 compiles unchanged, but what `{name}` accepts narrows (below), and `webRequestsGrantFor` is deprecated. The rules-file format stays `v5`; a 0.32.0 reader refuses a table using what's new.
+For r4's docx reading: is_web_request_vocabulary ^0.13.1 and is_web_address_vocabulary ^0.4.4. Every existing API keeps its shape, but this is not a drop-in: what `{name}` accepts narrows, a reading row refuses plain fetches, `DenialReason` gains a case (an exhaustive switch over it stops compiling; no dependent has one), and calling `webRequestsGrantFor` fails `dart analyze --fatal-infos`. The rules-file format stays `v5`; a 0.32.0 reader refuses a table using what's new.
 
 - A fetch grant may carry `readsWordText` (is_web_request_vocabulary's `ReadsWordText`, read and written by its codec): how many characters of a Word document's text a fetch may keep, and which docx reader release cuts them. An any-address row can't carry it.
 - `readingWordTextGrantFor` answers a fetch that reads Word text: from the row `fetchGrantFor` would choose, with its redirects, and only when that row carries `readsWordText`, which it returns as `reads`.

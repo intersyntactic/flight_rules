@@ -117,6 +117,29 @@ void main() {
       );
     });
 
+    test('leaves no plain fetch a written version could count on', () {
+      expect(
+        rules.couldEverFetch(
+          graph,
+          path('/v1.0/drives/b!d_1/items/01R:/a.docx:/content'),
+          reader,
+          pooled: const {},
+          at: null,
+        ),
+        isFalse,
+      );
+      expect(
+        rules.couldEverFetch(
+          graph,
+          path('/v1.0/drives/b!d_1/items/01P:/a.docx:/content'),
+          reader,
+          pooled: const {},
+          at: null,
+        ),
+        isTrue,
+      );
+    });
+
     test('is never granted by a row that did not opt in', () {
       const plain = '/v1.0/drives/b!d_1/items/01P:/a.docx:/content';
       expect(read(graph, plain, GoesAsAccount(reader)), isNull);
