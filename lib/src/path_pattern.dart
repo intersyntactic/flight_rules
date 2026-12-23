@@ -42,6 +42,22 @@ final class PathPattern {
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
 
+  /// This pattern, also carrying [option] with exactly [word] as its whole
+  /// value: not a list that holds it, nor another spelling of it. Null when
+  /// the pattern already names [option], or [word] isn't letters only, so
+  /// no pattern pins the option two ways.
+  PathPattern? mustCarryExactly(QueryOptionName option, String word) {
+    if (queryOptions.containsKey(option) || !_word.hasMatch(word)) return null;
+    return PathPattern._(
+      path,
+      _segments,
+      Map.unmodifiable({
+        ...queryOptions,
+        option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
+      }),
+    );
+  }
+
   /// Whether this pattern matches [path], its query included.
   bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
@@ -182,7 +198,7 @@ enum QueryOptionPresence { mayCarry, mustCarry }
 /// signed-in-by-nobody `downloadUrl` for `$select=*` or
 /// `$select=name,content.downloadUrl`.
 final class QueryOptionRule {
-  const QueryOptionRule._(this.presence, this.wordsFrom);
+  const QueryOptionRule._(this.presence, this.wordsFrom, [this._exact = false]);
 
   /// The rule, or null when [wordsFrom] is empty or a word in it isn't
   /// letters only.
@@ -199,17 +215,25 @@ final class QueryOptionRule {
   final QueryOptionPresence presence;
   final Set<String> wordsFrom;
 
-  bool _allowsValue(String value) => value.split(',').every(wordsFrom.contains);
+  /// Whether the value must be exactly the one word in [wordsFrom], never a
+  /// list: set only by [PathPattern.mustCarryExactly].
+  final bool _exact;
+
+  bool _allowsValue(String value) => _exact
+      ? value == wordsFrom.single
+      : value.split(',').every(wordsFrom.contains);
 
   @override
   bool operator ==(Object other) =>
       other is QueryOptionRule &&
       other.presence == presence &&
+      other._exact == _exact &&
       other.wordsFrom.length == wordsFrom.length &&
       other.wordsFrom.containsAll(wordsFrom);
 
   @override
-  int get hashCode => Object.hash(presence, Object.hashAllUnordered(wordsFrom));
+  int get hashCode =>
+      Object.hash(presence, _exact, Object.hashAllUnordered(wordsFrom));
 }
 
 /// An option name: `$` then letters, or dot-separated letters after an

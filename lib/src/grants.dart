@@ -10,15 +10,20 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        BuildsBody,
         ChangingMethod,
         FollowsNoRedirect,
-        ReadsWordText,
+        KeepsJsonFields,
+        KeepsWholeBody,
+        ReadsText,
         RedirectRule,
         RedirectsStayUnder,
         ResponseBodyRule,
-        decodeReadsWordText,
+        decodeBuildsBody,
+        decodeReadsText,
         decodeResponseBodyRule,
-        encodeReadsWordText,
+        encodeBuildsBody,
+        encodeReadsText,
         encodeResponseBodyRule;
 
 import 'path_pattern.dart';
@@ -27,14 +32,14 @@ import 'read_strictly.dart';
 /// A grant to fetch [from] somewhere, going as [goesAs], keeping what
 /// [keeps] lets through of each response: one grant, never the addresses
 /// alone, since every bot of a kind reads from the same sites. With
-/// [readsWordText], a fetch may instead keep a window of a Word document's
-/// text, as that rule bounds it.
+/// [readsText], a fetch may instead keep a window of the body's text, cut
+/// by the reader that rule names, as it bounds it.
 final class GrantToFetch {
   const GrantToFetch(
     this.from,
     this.goesAs, {
     required this.keeps,
-    this.readsWordText,
+    this.readsText,
   });
 
   /// [json] read back, strictly: a key it does not know, or a part that is
@@ -42,13 +47,13 @@ final class GrantToFetch {
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'from', 'goesAs', 'keeps', 'readsWordText'});
+    exactly(field, json, const {'from', 'goesAs', 'keeps', 'readsText'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
       keeps: readKeeps(json),
-      readsWordText: json.has('readsWordText')
-          ? decodeReadsWordText(json.value('readsWordText'))
+      readsText: json.has('readsText')
+          ? decodeReadsText(json.value('readsText'))
           : null,
     );
   }
@@ -60,9 +65,9 @@ final class GrantToFetch {
   /// copies whole into the granted request.
   final ResponseBodyRule keeps;
 
-  /// How much of a Word document's text a fetch may keep, and which reader
-  /// cuts it; null when no fetch under this grant may read one.
-  final ReadsWordText? readsWordText;
+  /// How much of a body's text a fetch may keep, and which reader cuts it;
+  /// null when no fetch under this grant may read one.
+  final ReadsText? readsText;
 
   @override
   bool operator ==(Object other) =>
@@ -70,17 +75,16 @@ final class GrantToFetch {
       other.from == from &&
       other.goesAs == goesAs &&
       other.keeps == keeps &&
-      other.readsWordText == readsWordText;
+      other.readsText == readsText;
 
   @override
-  int get hashCode => Object.hash(from, goesAs, keeps, readsWordText);
+  int get hashCode => Object.hash(from, goesAs, keeps, readsText);
 
   JsonObject toJson() => JsonObject.of({
     'from': from._toJson(),
     'goesAs': goesAs._toJson(),
     'keeps': encodeResponseBodyRule(keeps),
-    if (readsWordText case final reads?)
-      'readsWordText': encodeReadsWordText(reads),
+    if (readsText case final reads?) 'readsText': encodeReadsText(reads),
   });
 }
 
@@ -211,23 +215,22 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
   JsonObject _toJson() => JsonObject.of({
     'kind': _FromKind.pathsMatching.name,
     'origin': encodeOrigin(origin),
-    'patterns': [
-      for (final pattern in patterns)
-        {
-          'path': pattern.path,
-          'queryOptions': [
-            for (final MapEntry(key: name, value: rule)
-                in pattern.queryOptions.entries)
-              {
-                'name': name.value,
-                'presence': rule.presence.name,
-                'wordsFrom': [...rule.wordsFrom],
-              },
-          ],
-        },
-    ],
+    'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
   });
 }
+
+/// [pattern] as a rules file writes it.
+Map<String, Object?> _pathPatternToJson(PathPattern pattern) => {
+  'path': pattern.path,
+  'queryOptions': [
+    for (final MapEntry(key: name, value: rule) in pattern.queryOptions.entries)
+      {
+        'name': name.value,
+        'presence': rule.presence.name,
+        'wordsFrom': [...rule.wordsFrom],
+      },
+  ],
+};
 
 /// [json] as a [PathPattern], read strictly.
 PathPattern _pathPatternFromJson(JsonObject json, String field) {
@@ -261,6 +264,220 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
   }
   return PathPattern.parse(json.string('path'), queryOptions: options) ??
       (throw refused('$field.path', 'not a path pattern'));
+}
+
+/// A grant to create things on [origin], at the paths one of [patterns]
+/// matches, as [account]: a PUT whose body the driver builds from the
+/// request's text with the builder [buildsBody] names, sent as the media
+/// type it names, keeping what [keeps] lets through of the answer and
+/// following no redirect. Which builder, and so what is created (a Word
+/// document from Markdown, say), is the row's data.
+///
+/// A PUT to a path that already holds something replaces it unless the
+/// site is told not to, and Graph replaces one by default. So the grant
+/// names, in [refusesOverwriteBy], the query option and word that tell its
+/// site to refuse instead, and every one of [patterns] must carry exactly
+/// that word under that option. Which option a site reads is the operator's
+/// to know: one naming the wrong option grants writes that replace.
+final class GrantToCreateFromBuiltBody {
+  const GrantToCreateFromBuiltBody._(
+    this.origin,
+    this.patterns,
+    this._writtenPatterns,
+    this.account,
+    this.buildsBody,
+    this.keeps,
+    this.refusesOverwriteBy,
+  );
+
+  /// The grant, or null when [patterns] names none, one of them already
+  /// names [refusesOverwriteBy]'s option, [buildsBody]'s method isn't PUT,
+  /// or [keeps] keeps whether there are more pages, which no write keeps.
+  /// Only PUT, since no site yet creates from uploaded bytes by another
+  /// method, and each method a row could name is more to reason about.
+  static GrantToCreateFromBuiltBody? of({
+    required Origin origin,
+    required Iterable<PathPattern> patterns,
+    required Account account,
+    required BuildsBody buildsBody,
+    required KeepsJsonFields keeps,
+    required RefusesOverwriteBy refusesOverwriteBy,
+  }) {
+    final written = Set<PathPattern>.unmodifiable(patterns);
+    if (written.isEmpty ||
+        buildsBody.method != ChangingMethod.put ||
+        keeps.keepsWhetherMorePages) {
+      return null;
+    }
+    final carrying = <PathPattern>{};
+    for (final pattern in written) {
+      final narrowed = pattern.mustCarryExactly(
+        refusesOverwriteBy.option,
+        refusesOverwriteBy.word,
+      );
+      if (narrowed == null) return null;
+      carrying.add(narrowed);
+    }
+    return GrantToCreateFromBuiltBody._(
+      origin,
+      Set.unmodifiable(carrying),
+      written,
+      account,
+      buildsBody,
+      keeps,
+      refusesOverwriteBy,
+    );
+  }
+
+  /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
+  /// parts.
+  static GrantToCreateFromBuiltBody fromJson(JsonObject json, String field) {
+    exactly(field, json, const {
+      'origin',
+      'patterns',
+      'account',
+      'buildsBody',
+      'keeps',
+      'refusesOverwriteBy',
+    });
+    final refuses = RefusesOverwriteBy._fromJson(
+      json.object('refusesOverwriteBy'),
+      '$field.refusesOverwriteBy',
+    );
+    final patterns = [
+      for (final (i, pattern) in json.objects('patterns').indexed)
+        _pathPatternFromJson(pattern, '$field.patterns[$i]'),
+    ];
+    if (patterns.isEmpty) throw refused('$field.patterns', 'names no pattern');
+    for (final (i, pattern) in patterns.indexed) {
+      if (pattern.queryOptions.containsKey(refuses.option)) {
+        throw refused(
+          '$field.patterns[$i].queryOptions',
+          'names the option refusesOverwriteBy pins',
+        );
+      }
+    }
+    final buildsBody = decodeBuildsBody(json.value('buildsBody'));
+    if (buildsBody.method != ChangingMethod.put) {
+      throw refused('$field.buildsBody.method', 'not PUT');
+    }
+    final jsonFields = switch (readKeeps(json)) {
+      final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
+      KeepsJsonFields() || KeepsWholeBody() => throw refused(
+        '$field.keeps',
+        'not jsonFields without morePages',
+      ),
+    };
+    // Every way of() refuses is refused above, each naming its field.
+    return of(
+          origin: decodeOrigin(json.value('origin')),
+          patterns: patterns,
+          account: decodeAccount(json.raw('account'), '$field.account'),
+          buildsBody: buildsBody,
+          keeps: jsonFields,
+          refusesOverwriteBy: refuses,
+        ) ??
+        (throw refused(field, 'not a grant to create from a built body'));
+  }
+
+  final Origin origin;
+
+  /// The paths a document may be created at: each pattern as written, also
+  /// carrying exactly [refusesOverwriteBy]'s word under its option.
+  final Set<PathPattern> patterns;
+
+  /// [patterns] as written, before [refusesOverwriteBy] was added.
+  final Set<PathPattern> _writtenPatterns;
+
+  /// Who every write under this grant goes as. A write is always someone's,
+  /// so it is never nobody, and never a pool's leased bot.
+  final Account account;
+
+  /// Which builder makes the body from the request's text, the media type
+  /// and method it is sent with, and how much text it may take.
+  final BuildsBody buildsBody;
+
+  /// What of the site's answer reaches the trajectory.
+  final KeepsJsonFields keeps;
+
+  final RefusesOverwriteBy refusesOverwriteBy;
+
+  /// Whether a write to [path] on [site] is one this grant covers.
+  bool covers(Origin site, WebPath path) =>
+      site == origin && patterns.any((pattern) => pattern.matches(path));
+
+  /// Whether some write could be covered by both this and [other].
+  bool sharesAPathWith(GrantToCreateFromBuiltBody other) =>
+      origin == other.origin &&
+      patterns.any((pattern) => other.patterns.any(pattern.sharesAPathWith));
+
+  @override
+  bool operator ==(Object other) =>
+      other is GrantToCreateFromBuiltBody &&
+      other.origin == origin &&
+      other._writtenPatterns.length == _writtenPatterns.length &&
+      other._writtenPatterns.containsAll(_writtenPatterns) &&
+      other.account == account &&
+      other.buildsBody == buildsBody &&
+      other.keeps == keeps &&
+      other.refusesOverwriteBy == refusesOverwriteBy;
+
+  @override
+  int get hashCode => Object.hash(
+    origin,
+    Object.hashAllUnordered(_writtenPatterns),
+    account,
+    buildsBody,
+    keeps,
+    refusesOverwriteBy,
+  );
+
+  JsonObject toJson() => JsonObject.of({
+    'origin': encodeOrigin(origin),
+    'patterns': [
+      for (final pattern in _writtenPatterns) _pathPatternToJson(pattern),
+    ],
+    'account': encodeAccount(account),
+    'buildsBody': encodeBuildsBody(buildsBody),
+    'keeps': encodeResponseBodyRule(keeps),
+    'refusesOverwriteBy': refusesOverwriteBy._toJson(),
+  });
+}
+
+/// The query [option] whose value [word] tells a site to refuse a write to
+/// a path that already holds something, rather than replace it: for Graph,
+/// `@microsoft.graph.conflictBehavior` and `fail`.
+final class RefusesOverwriteBy {
+  const RefusesOverwriteBy._(this.option, this.word);
+
+  /// The pair, or null unless [word] is letters only.
+  static RefusesOverwriteBy? of(QueryOptionName option, String word) =>
+      QueryOptionRule.of(QueryOptionPresence.mustCarry, [word]) == null
+      ? null
+      : RefusesOverwriteBy._(option, word);
+
+  static RefusesOverwriteBy _fromJson(JsonObject json, String field) {
+    exactly(field, json, const {'option', 'word'});
+    final option =
+        QueryOptionName.parse(json.string('option')) ??
+        (throw refused('$field.option', 'not a query option name'));
+    return of(option, json.string('word')) ??
+        (throw refused('$field.word', 'not a word'));
+  }
+
+  final QueryOptionName option;
+  final String word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RefusesOverwriteBy &&
+      other.option == option &&
+      other.word == word;
+
+  @override
+  int get hashCode => Object.hash(option, word);
+
+  JsonObject _toJson() => JsonObject.of({'option': option.value, 'word': word});
 }
 
 /// The tag a [WhereFetchesReadFrom] carries on the wire.

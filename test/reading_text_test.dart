@@ -15,22 +15,22 @@ void main() {
   final tenant = Origin.parse('https://enspyr.sharepoint.com')!;
   final reader = Account.parse('ens-cam-docx-reader')!;
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;
-  final readerVersion = DocxModuleVersion.parse('0.3.0')!;
-  final reads = ReadsWordText.upTo(20000, readerVersion: readerVersion)!;
+  final textReader = ProgramRelease.parse(
+    name: 'is_docx_module.docx_to_text',
+    version: '0.3.0',
+  )!;
+  final reads = ReadsText.upTo(20000, reader: textReader)!;
   WebPath path(String raw) => WebPath.parse(raw)!;
   RuleName named(String name) => RuleName.parse(name)!;
 
-  GrantToFetch fileIn(String folder, {ReadsWordText? readsWordText}) =>
-      GrantToFetch(
-        FromPathsMatching.of(graph, [
-          PathPattern.parse(
-            '/v1.0/drives/b!d_1/items/$folder:/{name}:/content',
-          )!,
-        ])!,
-        GoesAsAccount(reader),
-        keeps: const KeepsWholeBody(),
-        readsWordText: readsWordText,
-      );
+  GrantToFetch fileIn(String folder, {ReadsText? readsText}) => GrantToFetch(
+    FromPathsMatching.of(graph, [
+      PathPattern.parse('/v1.0/drives/b!d_1/items/$folder:/{name}:/content')!,
+    ])!,
+    GoesAsAccount(reader),
+    keeps: const KeepsWholeBody(),
+    readsText: readsText,
+  );
 
   RulesTable table(List<Rule> rules) => RulesTable.of(
     askWhetherToGoOn: AskWhetherToGoOnText.parse(
@@ -50,7 +50,7 @@ void main() {
       MayFetch(
         name: named('reads-docx'),
         where: const Anywhere(),
-        grant: fileIn('01R', readsWordText: reads),
+        grant: fileIn('01R', readsText: reads),
       ),
       MayFetch(
         name: named('plain-file'),
@@ -75,9 +75,9 @@ void main() {
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
-    ReadsWordText reads,
+    ReadsText reads,
   })?
-  read(Origin site, String raw, GoesAs goesAs) => rules.readingWordTextGrantFor(
+  read(Origin site, String raw, GoesAs goesAs) => rules.readingTextGrantFor(
     site,
     path(raw),
     goesAs,
@@ -102,7 +102,7 @@ void main() {
     });
 
     test("leaves no plain fetch to the row's keeps", () {
-      // Only readingWordTextGrantFor answers from a row that reads Word
+      // Only readingTextGrantFor answers from a row that reads Word
       // text, so a fetch keeping the body, whatever it proposes to keep, is
       // refused rather than handed the row's keeps.
       expect(
@@ -219,11 +219,11 @@ void main() {
       ),
     );
 
-    /// The reading row, its `readsWordText` replaced by [readsWordText].
-    Map<String, Object?> readingRow(Object? readsWordText) {
+    /// The reading row, its `readsText` replaced by [readsText].
+    Map<String, Object?> readingRow(Object? readsText) {
       final row = plain(rules.rules.rules.first.toJson());
       final grant = object(object(row['allows'])['grant']);
-      grant['readsWordText'] = readsWordText;
+      grant['readsText'] = readsText;
       return row;
     }
 
@@ -236,38 +236,54 @@ void main() {
           if (rule case MayFetch(:final grant)) grant,
       ];
       expect(grants(back), grants(rules.rules));
-      expect(grants(back).first.readsWordText, reads);
+      expect(grants(back).first.readsText, reads);
       expect(
-        withRow(readingRow({'mostChars': 20000, 'readerVersion': '0.3.0'}))
-            .rules
-            .single,
+        withRow(
+          readingRow({
+            'mostChars': 20000,
+            'reader': {
+              'name': 'is_docx_module.docx_to_text',
+              'version': '0.3.0',
+            },
+          }),
+        ).rules.single,
         isA<MayFetch>().having(
-          (row) => row.grant.readsWordText,
-          'readsWordText',
+          (row) => row.grant.readsText,
+          'readsText',
           reads,
         ),
       );
     });
 
     test('is absent when the row did not opt in', () {
-      expect(
-        plain(fileIn('01P').toJson()).containsKey('readsWordText'),
-        isFalse,
-      );
-      expect(
-        plain(fileIn('01R', readsWordText: reads).toJson())['readsWordText'],
-        {'mostChars': 20000, 'readerVersion': '0.3.0'},
-      );
+      expect(plain(fileIn('01P').toJson()).containsKey('readsText'), isFalse);
+      expect(plain(fileIn('01R', readsText: reads).toJson())['readsText'], {
+        'mostChars': 20000,
+        'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
+      });
     });
 
     test('is read strictly, by the vocabulary', () {
       for (final bad in <Object?>[
         null,
-        {'mostChars': 0, 'readerVersion': '0.3.0'},
-        {'mostChars': 1000001, 'readerVersion': '0.3.0'},
+        {
+          'mostChars': 0,
+          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
+        },
+        {
+          'mostChars': 1000001,
+          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
+        },
         {'mostChars': 20000},
-        {'mostChars': 20000, 'readerVersion': '0.3'},
-        {'mostChars': 20000, 'readerVersion': '0.3.0', 'other': 1},
+        {
+          'mostChars': 20000,
+          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3'},
+        },
+        {
+          'mostChars': 20000,
+          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
+          'other': 1,
+        },
       ]) {
         expect(
           () => withRow(readingRow(bad)),
@@ -279,9 +295,9 @@ void main() {
 
     test('is refused on an any-address row', () {
       final row = plain(rules.rules.rules.last.toJson());
-      object(row['allows'])['readsWordText'] = {
+      object(row['allows'])['readsText'] = {
         'mostChars': 1,
-        'readerVersion': '0.3.0',
+        'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
       };
       expect(() => withRow(row), throwsFormatException);
     });

@@ -190,13 +190,13 @@ as a bot leased to another.
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
-- `readsWordText`: a fetch grant may add
-  `"readsWordText": {"mostChars": <1 to 1,000,000>, "readerVersion": "<x.y.z>"}`,
-  is_web_request_vocabulary's `ReadsWordText`. A fetch may then keep a
+- `readsText`: a fetch grant may add
+  `"readsText": {"mostChars": <1 to 1,000,000>, "readerVersion": "<x.y.z>"}`,
+  is_web_request_vocabulary's `ReadsText`. A fetch may then keep a
   window of a Word document's text of at most `mostChars`, cut only by
   that release of the docx reader, never the bytes. Without it no fetch
   under the grant reads one, and an any-address row can't carry it.
-  `readingWordTextGrantFor` answers from the row `fetchGrantFor` would,
+  `readingTextGrantFor` answers from the row `fetchGrantFor` would,
   only when that row carries it, and returns it as `reads`;
   `fetchGrantFor` refuses a plain fetch such a row covers, so only a
   text window ever comes back under it.
