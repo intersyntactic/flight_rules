@@ -1120,11 +1120,16 @@ void main() {
     );
 
     test('reads a file in the folder by name, following no redirect', () {
-      const name = 'Incident%20report%20%232.docx';
+      const name = 'Incident%20report%202.docx';
       expect(
         redirects(graph, '$folderAt:/$name:/content'),
         const FollowsNoRedirect(),
       );
+      // A `#` or `?` in a name would begin a fragment or query for a server
+      // that decodes before reading the path, so neither names a file.
+      for (final named in ['Incident%20report%20%232.docx', 'a%3Fb.docx']) {
+        expect(redirects(graph, '$folderAt:/$named:/content'), isNull);
+      }
       // `%3A` is `:`, as Graph and PathPrefix both read it.
       expect(
         redirects(graph, '/v1.0/drives/b!d_1/items/01F%3A/a.docx%3A/content'),
@@ -1364,6 +1369,11 @@ void main() {
         '$at/a%0Ab.docx:/content?%40microsoft.graph.conflictBehavior=fail',
         '$at/a%7F.docx:/content?%40microsoft.graph.conflictBehavior=fail',
         '$at/a%C2%85.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        // A query or fragment begun inside the name, which a server that
+        // decodes before reading the path would leave conflictBehavior out
+        // of.
+        '$at/a%3Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
+        '$at/a%23b.docx:/content?%40microsoft.graph.conflictBehavior=fail',
         // Look-alikes of a separator, and a byte order mark.
         '$at/a%EF%BC%8Fb.docx:/content?%40microsoft.graph.conflictBehavior=fail',
         '$at/a%E2%88%95b.docx:/content?%40microsoft.graph.conflictBehavior=fail',
