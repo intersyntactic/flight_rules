@@ -212,9 +212,17 @@ Each kind of row is its own class, named for what it grants:
 - `MaySendToMission(to)`: a message may cross to the mission `to`
   (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
 - `MayFetch(grant)` and `MayMakeWebRequests(grant)`: the `GrantToFetch` and
-  `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
+  `GrantToMakeWebRequests` grants, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
-  is_tool_definition_vocabulary.
+  is_tool_definition_vocabulary. A fetch grant may add `readsWordText`
+  (a most-characters cap and the one docx reader release that may cut
+  the text): such a row lets out only text windows, answered by
+  `readingWordTextGrantFor` from the row `fetchGrantFor` would choose, and
+  `fetchGrantFor` refuses every plain fetch it covers, so its `keeps` never
+  lets the document's bytes out. A web-request grant answers only the
+  methods its destination allows: POST and PUT into the trajectory's own
+  conversation, and every method under a prefix until rows name their
+  methods. `webRequestsGrantForMethod` is the lookup that asks.
 - `MayPostThroughDriver(goesAs)`: the trajectory may post as the account
   `goesAs` through a driver that sends to an address, such as a WhatsApp
   linked device (is_conversation_vocabulary's
