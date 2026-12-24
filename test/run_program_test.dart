@@ -14,6 +14,9 @@ void main() {
   final docxToText = ProgramName.parse('docx_to_text')!;
   final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
   RuleName named(String name) => RuleName.parse(name)!;
+  final docx = MediaType.parse(
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  )!;
   FlagName flagNamed(String name) => FlagName.parse(name)!;
 
   final readGrant = GrantToRunProgram.of(
@@ -30,7 +33,7 @@ void main() {
     program: markdownToDocx,
     stdin: TakesText.upTo(64 * 1024)!,
     flags: const [],
-    stdout: StdoutToBuiltFile.upTo(4 * 1024 * 1024)!,
+    stdout: StdoutToBuiltFile.upTo(4 * 1024 * 1024, docx)!,
   )!;
 
   Rule row(String name, GrantToRunProgram grant) =>
@@ -256,7 +259,20 @@ void main() {
       );
       expect(to(const StdoutToOutcome()), isNull);
       expect(to(StdoutToTextWindow.upTo(20000)!), isNotNull);
-      expect(to(StdoutToBuiltFile.upTo(1024)!), isNotNull);
+      expect(to(StdoutToBuiltFile.upTo(1024, docx)!), isNotNull);
+    });
+
+    test('tell apart built files of different content types', () {
+      GrantToRunProgram as(MediaType type) => GrantToRunProgram.of(
+        program: markdownToDocx,
+        stdin: TakesText.upTo(64 * 1024)!,
+        flags: const [],
+        stdout: StdoutToBuiltFile.upTo(4 * 1024 * 1024, type)!,
+      )!;
+      final pdf = MediaType.parse('application/pdf')!;
+      expect(as(docx), as(docx));
+      expect(as(docx).hashCode, as(docx).hashCode);
+      expect(as(docx) == as(pdf), isFalse);
     });
 
     test('refuse stdout past the largest window or built file', () {
@@ -269,8 +285,8 @@ void main() {
       final largestWindow = GrantToRunProgram.largestTextWindow;
       expect(to(StdoutToTextWindow.upTo(largestWindow + 1)!), isNull);
       expect(to(StdoutToTextWindow.upTo(largestWindow)!), isNotNull);
-      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024 + 1)!), isNull);
-      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024)!), isNotNull);
+      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024 + 1, docx)!), isNull);
+      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024, docx)!), isNotNull);
     });
   });
 
@@ -323,6 +339,11 @@ void main() {
         },
       ]);
       expect(grant['timeLimit'], 30);
+      expect(grantOf(plain(rules.rules.rules.last.toJson()))['stdout'], {
+        'kind': 'builtFile',
+        'mostBytes': 4 * 1024 * 1024,
+        'contentType': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
       expect(
         grantOf(plain(rules.rules.rules.last.toJson()))
             .containsKey('timeLimit'),
@@ -423,8 +444,21 @@ void main() {
           (g) => g['stdout'] = {
             'kind': 'builtFile',
             'mostBytes': 16 * 1024 * 1024 + 1,
+            'contentType': 'text/markdown',
           },
           'grant.stdout: over',
+        ),
+        'a built-file stdout naming no content type': (
+          (g) => g['stdout'] = {'kind': 'builtFile', 'mostBytes': 1024},
+          'contentType',
+        ),
+        'a built-file stdout naming no media type': (
+          (g) => g['stdout'] = {
+            'kind': 'builtFile',
+            'mostBytes': 1024,
+            'contentType': 'docx',
+          },
+          'contentType',
         ),
         'a fetched file sent to the outcome': (
           (g) => g['stdout'] = {'kind': 'outcome'},
