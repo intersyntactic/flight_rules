@@ -247,6 +247,18 @@ void main() {
       );
     });
 
+    test('refuse a fetched file sent raw to the outcome', () {
+      GrantToRunProgram? to(StdoutRoute stdout) => GrantToRunProgram.of(
+        program: docxToText,
+        stdin: const TakesFetchedFile(),
+        flags: const [],
+        stdout: stdout,
+      );
+      expect(to(const StdoutToOutcome()), isNull);
+      expect(to(StdoutToTextWindow.upTo(20000)!), isNotNull);
+      expect(to(StdoutToBuiltFile.upTo(1024)!), isNotNull);
+    });
+
     test('refuse stdout past the largest window or built file', () {
       GrantToRunProgram? to(StdoutRoute stdout) => GrantToRunProgram.of(
         program: docxToText,
@@ -413,6 +425,10 @@ void main() {
             'mostBytes': 16 * 1024 * 1024 + 1,
           },
           'grant.stdout: over',
+        ),
+        'a fetched file sent to the outcome': (
+          (g) => g['stdout'] = {'kind': 'outcome'},
+          'grant.stdout: the outcome, for a fetched file',
         ),
         'a stdout route it does not know': (
           (g) => g['stdout'] = {'kind': 'socket'},

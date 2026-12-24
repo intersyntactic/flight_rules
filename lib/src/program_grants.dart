@@ -41,9 +41,11 @@ final class GrantToRunProgram {
   /// The most characters a row may let a run's stdout window hold.
   static const largestTextWindow = 1000000;
 
-  /// The grant, or null when two of [flags] share a name, or [stdout] is
-  /// a window over [largestTextWindow] characters or a built file over
-  /// [SendsBuiltFile.largestCap] bytes, the most any row may send.
+  /// The grant, or null when two of [flags] share a name, [stdout] is a
+  /// window over [largestTextWindow] characters or a built file over
+  /// [SendsBuiltFile.largestCap] bytes, the most any row may send, or
+  /// [stdin] is a fetched file and [stdout] the outcome, which would hand
+  /// the file's bytes back raw.
   static GrantToRunProgram? of({
     required ProgramName program,
     required StdinRule stdin,
@@ -51,7 +53,9 @@ final class GrantToRunProgram {
     required StdoutRoute stdout,
     RunTimeLimit? timeLimit,
   }) {
-    if (!_withinCaps(stdout)) return null;
+    if (!_withinCaps(stdout) || _returnsFetchedBytes(stdin, stdout)) {
+      return null;
+    }
     final byName = <FlagName, WholeNumberFlag>{};
     for (final flag in flags) {
       if (byName.containsKey(flag.flag)) return null;
@@ -91,9 +95,16 @@ final class GrantToRunProgram {
             '${SendsBuiltFile.largestCap} bytes',
       );
     }
+    final stdin = StdinRule._fromJson(json.object('stdin'), '$field.stdin');
+    if (_returnsFetchedBytes(stdin, stdout)) {
+      throw refused(
+        '$field.stdout',
+        'the outcome, for a fetched file: only a textWindow or builtFile',
+      );
+    }
     return of(
           program: program,
-          stdin: StdinRule._fromJson(json.object('stdin'), '$field.stdin'),
+          stdin: stdin,
           flags: flags,
           stdout: stdout,
           timeLimit: json.has('timeLimit')
@@ -188,6 +199,12 @@ bool _sameRoute(StdoutRoute a, StdoutRoute b) => switch ((a, b)) {
   (StdoutToOutcome() || StdoutToBuiltFile() || StdoutToTextWindow(), _) =>
     false,
 };
+
+/// Whether a run would send a fetched file's bytes to the outcome raw: a
+/// fetched file is read back only through a capped window or into a built
+/// file, never as a body in the logbook.
+bool _returnsFetchedBytes(StdinRule stdin, StdoutRoute stdout) =>
+    stdin is TakesFetchedFile && stdout is StdoutToOutcome;
 
 bool _withinCaps(StdoutRoute route) => switch (route) {
   StdoutToOutcome() => true,

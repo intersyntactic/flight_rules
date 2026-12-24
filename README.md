@@ -253,7 +253,9 @@ as a bot leased to another.
   argument, so no row can hand a program a path, and a run must be in the
   driver's root folder. `stdout` is is_program_request_vocabulary's
   `StdoutRoute` (the outcome, a built file of at most N bytes, or a text
-  window of at most N characters; at most 16 MiB and 1,000,000 characters),
+  window of at most N characters; at most 16 MiB and 1,000,000 characters;
+  a `fetchedFile` stdin never goes with the outcome, only a window or a
+  built file),
   and `timeLimit`, when given, shortens
   the driver's own. `runGrantFor(program, args, at:)` checks the proposed
   `Args` itself and answers `({row, version, timeLimit, stdout, stdin})`;
