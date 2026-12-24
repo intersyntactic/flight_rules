@@ -289,6 +289,32 @@ void main() {
       }
     });
 
+    test("refuses a 0.32.2 table's readsText and createFromBuiltBody rows", () {
+      final reading = plain(rules.rules.rules.elementAt(1).toJson());
+      object(object(reading['allows'])['grant'])['readsText'] = {
+        'mostChars': 20000,
+        'reader': {'name': 'docx_to_text', 'version': '0.1.0'},
+      };
+      final building = plain(rules.rules.rules.elementAt(1).toJson());
+      object(building['allows'])['kind'] = 'createFromBuiltBody';
+      for (final (row, names) in [
+        (reading, 'rules[0].allows.grant: a key it does not know'),
+        (building, 'allows.kind'),
+      ]) {
+        expect(
+          () => withRow(row),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(names),
+            ),
+          ),
+          reason: names,
+        );
+      }
+    });
+
     test('is refused on an any-address row', () {
       final row = plain(rules.rules.rules.last.toJson());
       object(row['allows'])['savesToFile'] = {'mostBytes': 1};
