@@ -15,22 +15,21 @@ void main() {
   final tenant = Origin.parse('https://enspyr.sharepoint.com')!;
   final reader = Account.parse('ens-cam-docx-reader')!;
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;
-  final textReader = ProgramRelease.parse(
-    name: 'is_docx_module.docx_to_text',
-    version: '0.3.0',
-  )!;
-  final reads = ReadsText.upTo(20000, reader: textReader)!;
+  final saves = SavesBodyToFile.upTo(8 * 1024 * 1024)!;
   WebPath path(String raw) => WebPath.parse(raw)!;
   RuleName named(String name) => RuleName.parse(name)!;
 
-  GrantToFetch fileIn(String folder, {ReadsText? readsText}) => GrantToFetch(
-    FromPathsMatching.of(graph, [
-      PathPattern.parse('/v1.0/drives/b!d_1/items/$folder:/{name}:/content')!,
-    ])!,
-    GoesAsAccount(reader),
-    keeps: const KeepsWholeBody(),
-    readsText: readsText,
-  );
+  GrantToFetch fileIn(String folder, {SavesBodyToFile? savesToFile}) =>
+      GrantToFetch(
+        FromPathsMatching.of(graph, [
+          PathPattern.parse(
+            '/v1.0/drives/b!d_1/items/$folder:/{name}:/content',
+          )!,
+        ])!,
+        GoesAsAccount(reader),
+        keeps: const KeepsWholeBody(),
+        savesToFile: savesToFile,
+      );
 
   RulesTable table(List<Rule> rules) => RulesTable.of(
     askWhetherToGoOn: AskWhetherToGoOnText.parse(
@@ -48,9 +47,9 @@ void main() {
     entry,
     table([
       MayFetch(
-        name: named('reads-docx'),
+        name: named('saves-docx'),
         where: const Anywhere(),
-        grant: fileIn('01R', readsText: reads),
+        grant: fileIn('01R', savesToFile: saves),
       ),
       MayFetch(
         name: named('plain-file'),
@@ -75,9 +74,9 @@ void main() {
     EntryId version,
     RedirectRule redirects,
     Set<RuleName> redirectRows,
-    ReadsText reads,
+    SavesBodyToFile saves,
   })?
-  read(Origin site, String raw, GoesAs goesAs) => rules.readingTextGrantFor(
+  read(Origin site, String raw, GoesAs goesAs) => rules.savingToFileGrantFor(
     site,
     path(raw),
     goesAs,
@@ -85,16 +84,30 @@ void main() {
     at: null,
   );
 
-  group('a fetch that reads text', () {
+  group('a fetch that saves to a file', () {
+    test('of the bare address is refused, never thrown', () {
+      expect(read(graph, '', GoesAsAccount(reader)), isNull);
+      expect(
+        rules.fetchGrantFor(
+          graph,
+          WebPath.root,
+          GoesAsAccount(reader),
+          pooled: const {},
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
     test("is granted by a row that opted in, with that row's rule", () {
       final granted = read(
         graph,
         '/v1.0/drives/b!d_1/items/01R:/a.docx:/content',
         GoesAsAccount(reader),
       );
-      expect(granted?.row, named('reads-docx'));
+      expect(granted?.row, named('saves-docx'));
       expect(granted?.version, entry);
-      expect(granted?.reads, reads);
+      expect(granted?.saves, saves);
       // The tempauth redirect to the tenant comes from the redirect row,
       // as for any fetch whose own grant follows none.
       expect(granted?.redirects, RedirectsTo.of([HttpsOrigin.of(tenant)!]));
@@ -102,8 +115,8 @@ void main() {
     });
 
     test("leaves no plain fetch to the row's keeps", () {
-      // Only readingTextGrantFor answers from a row that reads
-      // text, so a fetch keeping the body, whatever it proposes to keep, is
+      // Only savingToFileGrantFor answers from a row that saves
+      // to a file, so a fetch keeping the body, whatever it proposes to keep, is
       // refused rather than handed the row's keeps.
       expect(
         rules.fetchGrantFor(
@@ -197,7 +210,7 @@ void main() {
     });
   });
 
-  group('a fetch row that reads text, on the wire', () {
+  group('a fetch row that saves to a file, on the wire', () {
     /// [value], a JSON object, as a plain map to edit; fails the test when
     /// it is anything else.
     Map<String, Object?> object(Object? value) => switch (value) {
@@ -219,11 +232,11 @@ void main() {
       ),
     );
 
-    /// The reading row, its `readsText` replaced by [readsText].
-    Map<String, Object?> readingRow(Object? readsText) {
+    /// The saving row, its `savesToFile` replaced by [savesToFile].
+    Map<String, Object?> savingRow(Object? savesToFile) {
       final row = plain(rules.rules.rules.first.toJson());
       final grant = object(object(row['allows'])['grant']);
-      grant['readsText'] = readsText;
+      grant['savesToFile'] = savesToFile;
       return row;
     }
 
@@ -236,69 +249,90 @@ void main() {
           if (rule case MayFetch(:final grant)) grant,
       ];
       expect(grants(back), grants(rules.rules));
-      expect(grants(back).first.readsText, reads);
+      expect(grants(back).first.savesToFile, saves);
       expect(
-        withRow(
-          readingRow({
-            'mostChars': 20000,
-            'reader': {
-              'name': 'is_docx_module.docx_to_text',
-              'version': '0.3.0',
-            },
-          }),
-        ).rules.single,
+        withRow(savingRow({'mostBytes': 8 * 1024 * 1024})).rules.single,
         isA<MayFetch>().having(
-          (row) => row.grant.readsText,
-          'readsText',
-          reads,
+          (row) => row.grant.savesToFile,
+          'savesToFile',
+          saves,
         ),
       );
     });
 
     test('is absent when the row did not opt in', () {
-      expect(plain(fileIn('01P').toJson()).containsKey('readsText'), isFalse);
-      expect(plain(fileIn('01R', readsText: reads).toJson())['readsText'], {
-        'mostChars': 20000,
-        'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
+      expect(plain(fileIn('01P').toJson()).containsKey('savesToFile'), isFalse);
+      expect(plain(fileIn('01R', savesToFile: saves).toJson())['savesToFile'], {
+        'mostBytes': 8 * 1024 * 1024,
       });
     });
 
     test('is read strictly, by the vocabulary', () {
       for (final bad in <Object?>[
         null,
-        {
-          'mostChars': 0,
-          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
-        },
-        {
-          'mostChars': 1000001,
-          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
-        },
-        {'mostChars': 20000},
-        {
-          'mostChars': 20000,
-          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3'},
-        },
-        {
-          'mostChars': 20000,
-          'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
-          'other': 1,
-        },
+        {'mostBytes': 0},
+        {'mostBytes': 16 * 1024 * 1024 + 1},
+        <String, Object?>{},
+        {'mostBytes': 1, 'other': 1},
       ]) {
         expect(
-          () => withRow(readingRow(bad)),
-          throwsFormatException,
+          () => withRow(savingRow(bad)),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('savesToFile'),
+            ),
+          ),
           reason: '$bad',
+        );
+      }
+    });
+
+    test("refuses a 0.32.2 table's readsText and createFromBuiltBody rows", () {
+      final reading = plain(rules.rules.rules.elementAt(1).toJson());
+      object(object(reading['allows'])['grant'])['readsText'] = {
+        'mostChars': 20000,
+        'reader': {'name': 'docx_to_text', 'version': '0.1.0'},
+      };
+      final readingWord = plain(rules.rules.rules.elementAt(1).toJson());
+      object(object(readingWord['allows'])['grant'])['readsWordText'] = {
+        'mostChars': 20000,
+      };
+      final building = plain(rules.rules.rules.elementAt(1).toJson());
+      object(building['allows'])['kind'] = 'createFromBuiltBody';
+      for (final (row, names) in [
+        (
+          reading,
+          'rules[0].allows.grant.readsText: readsText was removed in 0.33.0',
+        ),
+        (
+          readingWord,
+          'rules[0].allows.grant.readsWordText: readsWordText was removed',
+        ),
+        (
+          building,
+          'rules[0].allows.kind: createFromBuiltBody was removed in 0.33.0: '
+              'use createFromBuiltFile',
+        ),
+      ]) {
+        expect(
+          () => withRow(row),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(names),
+            ),
+          ),
+          reason: names,
         );
       }
     });
 
     test('is refused on an any-address row', () {
       final row = plain(rules.rules.rules.last.toJson());
-      object(row['allows'])['readsText'] = {
-        'mostChars': 1,
-        'reader': {'name': 'is_docx_module.docx_to_text', 'version': '0.3.0'},
-      };
+      object(row['allows'])['savesToFile'] = {'mostBytes': 1};
       expect(() => withRow(row), throwsFormatException);
     });
   });
