@@ -1,6 +1,8 @@
 ## 0.33.1
 
-For the r4.1 deploy. The rules-file format stays `v5`.
+For the r4.1 deploy, on is_program_request_vocabulary ^0.8.1. The rules-file format stays `v5`.
+
+- **Breaking:** a `runProgram` row's built-file `stdout` names its `contentType` (is_program_request_vocabulary 0.8.1's `MediaType`): `{"kind": "builtFile", "mostBytes": …, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`. The type is the row's, signed off by the operator, never the program's or the model's. A row without one is refused at its `contentType`, and two routes differing only in type are different grants.
 
 - **Narrower:** a makeup refuses a given tool that runs a program its `programsItMayRun` doesn't list: `TrajectoryMakeup.of` returns null, and `fromJson` refuses at `trajectoryMakeup.givenTools[i]` with `runs a program not in programsItMayRun`. A makeup that may run any program is unaffected. Before, such a makeup was built and only the flight director's check at run time refused the run.
 

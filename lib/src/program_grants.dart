@@ -182,15 +182,16 @@ final class GrantToRunProgram {
   });
 }
 
-/// Whether [a] and [b] send stdout the same way, to the same cap.
+/// Whether [a] and [b] send stdout the same way, to the same cap, and a
+/// built file as the same content type.
 /// is_program_request_vocabulary's routes compare by identity.
 bool _sameRoute(StdoutRoute a, StdoutRoute b) => switch ((a, b)) {
   (StdoutToOutcome(), StdoutToOutcome()) => true,
   (
-    StdoutToBuiltFile(mostBytes: final x),
-    StdoutToBuiltFile(mostBytes: final y),
+    StdoutToBuiltFile(mostBytes: final x, contentType: final xType),
+    StdoutToBuiltFile(mostBytes: final y, contentType: final yType),
   ) =>
-    x == y,
+    x == y && xType == yType,
   (
     StdoutToTextWindow(mostChars: final x),
     StdoutToTextWindow(mostChars: final y),
@@ -215,7 +216,11 @@ bool _withinCaps(StdoutRoute route) => switch (route) {
 
 int _routeHash(StdoutRoute route) => switch (route) {
   StdoutToOutcome() => 0,
-  StdoutToBuiltFile(:final mostBytes) => Object.hash(1, mostBytes),
+  StdoutToBuiltFile(:final mostBytes, :final contentType) => Object.hash(
+    1,
+    mostBytes,
+    contentType,
+  ),
   StdoutToTextWindow(:final mostChars) => Object.hash(2, mostChars),
 };
 

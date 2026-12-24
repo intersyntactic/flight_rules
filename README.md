@@ -252,7 +252,10 @@ as a bot leased to another.
   as the flag then digits in bounds, in any order. There is no free-text
   argument, so no row can hand a program a path, and a run must be in the
   driver's root folder. `stdout` is is_program_request_vocabulary's
-  `StdoutRoute` (the outcome, a built file of at most N bytes, or a text
+  `StdoutRoute` (the outcome, a built file of at most N bytes of the
+  `contentType` the row names, such as
+  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
+  so the operator signs off the type, or a text
   window of at most N characters; at most 16 MiB and 1,000,000 characters;
   a `fetchedFile` stdin never goes with the outcome, only a window or a
   built file),
