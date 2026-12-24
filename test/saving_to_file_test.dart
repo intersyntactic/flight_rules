@@ -295,11 +295,26 @@ void main() {
         'mostChars': 20000,
         'reader': {'name': 'docx_to_text', 'version': '0.1.0'},
       };
+      final readingWord = plain(rules.rules.rules.elementAt(1).toJson());
+      object(object(readingWord['allows'])['grant'])['readsWordText'] = {
+        'mostChars': 20000,
+      };
       final building = plain(rules.rules.rules.elementAt(1).toJson());
       object(building['allows'])['kind'] = 'createFromBuiltBody';
       for (final (row, names) in [
-        (reading, 'rules[0].allows.grant: a key it does not know'),
-        (building, 'allows.kind'),
+        (
+          reading,
+          'rules[0].allows.grant.readsText: readsText was removed in 0.33.0',
+        ),
+        (
+          readingWord,
+          'rules[0].allows.grant.readsWordText: readsWordText was removed',
+        ),
+        (
+          building,
+          'rules[0].allows.kind: createFromBuiltBody was removed in 0.33.0: '
+              'use createFromBuiltFile',
+        ),
       ]) {
         expect(
           () => withRow(row),

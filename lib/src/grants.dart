@@ -47,6 +47,15 @@ final class GrantToFetch {
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
+    for (final removed in _RemovedFetchKey.values) {
+      if (json.has(removed.name)) {
+        throw refused(
+          '$field.${removed.name}',
+          '${removed.name} was removed in 0.33.0: a fetch saves to a file '
+              '(savesToFile), and a runProgram row reads it',
+        );
+      }
+    }
     exactly(field, json, const {'from', 'goesAs', 'keeps', 'savesToFile'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
@@ -778,3 +787,7 @@ final class GoesAsNobody extends GoesAs {
 
 /// The tag a [GoesAs] carries on the wire.
 enum _GoesAsKind { account, botLeasedFrom, nobody }
+
+/// Keys a fetch grant no longer takes, refused by name so an operator
+/// reading the refusal sees what replaced them.
+enum _RemovedFetchKey { readsText, readsWordText }

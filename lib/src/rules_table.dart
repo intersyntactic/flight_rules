@@ -522,11 +522,14 @@ sealed class Rule {
 
   static Rule _fromJson(JsonObject json, String field) {
     final allows = json.object('allows');
-    final kind = oneOf(
-      _RuleKind.values,
-      allows.string('kind'),
-      '$field.allows.kind',
-    );
+    final kindName = allows.string('kind');
+    if (_RemovedRuleKind.values.asNameMap()[kindName] case final removed?) {
+      throw refused(
+        '$field.allows.kind',
+        '${removed.name} was removed in 0.33.0: use ${removed.replacedBy.name}',
+      );
+    }
+    final kind = oneOf(_RuleKind.values, kindName, '$field.allows.kind');
     exactly(field, json, switch (kind) {
       _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
       _RuleKind.sendToMission => const {
@@ -1077,6 +1080,16 @@ enum _RuleKind {
   makeWebRequestsToAnyAddress,
   createFromBuiltFile,
   runProgram,
+}
+
+/// Row kinds no longer read, refused by name with the kind that replaced
+/// each, so an operator reading the refusal sees what to write instead.
+enum _RemovedRuleKind {
+  createFromBuiltBody(_RuleKind.createFromBuiltFile);
+
+  const _RemovedRuleKind(this.replacedBy);
+
+  final _RuleKind replacedBy;
 }
 
 /// The format a rules table is written in, named on every table. A reader
