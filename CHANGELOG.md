@@ -1,6 +1,6 @@
 ## 0.33.0
 
-For r4.1's documents on files (web_request_driver's `doc/design/docx-on-files.md`): the web driver only makes web requests, a fetched document goes to a file no program of the trajectory reads, and a built one is sent from a file. On is_web_request_vocabulary ^0.14.0 and is_program_request_vocabulary ^0.8.0. 0.32.3 was never released; its fixes are here. The rules-file format stays `v5`; a 0.32.2 reader refuses a table using what's new, and this reader refuses one written with `readsText` or `createFromBuiltBody`.
+For r4.1's documents on files (web_request_driver's `doc/design/docx-on-files.md`): the web driver only makes web requests, a fetched document goes to a file no program of the trajectory reads, and a built one is sent from a file. On is_web_request_vocabulary ^0.14.0, is_program_request_vocabulary ^0.8.0 and is_tool_definition_vocabulary ^0.13.2, so a makeup giving a run tool (`OneActionTool.run`, which names its program) reads; 0.13.1 refuses one. 0.32.3 was never released; its fixes are here. The rules-file format stays `v5`; a 0.32.2 reader refuses a table using what's new, and this reader refuses one written with `readsText` or `createFromBuiltBody`.
 
 - A fetch of a site's bare address (`WebPath.root`) is refused; it threw a `RangeError` from `fetchGrantFor`, in 0.32.2 too, and from `savingToFileGrantFor`.
 - **Breaking:** the text read is gone: `GrantToFetch.readsText`, `readingTextGrantFor` and the denial `TextWindowDoesNotFit` (`textWindowDoesNotFit`). A program reads a fetched file now, under its own row.

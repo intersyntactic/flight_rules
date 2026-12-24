@@ -19,7 +19,7 @@ dependencies:
   is_program_request_vocabulary: ^0.8.0
   is_relative_path_vocabulary: ^0.2.2
   is_account_vocabulary: ^0.2.0
-  is_tool_definition_vocabulary: ^0.13.1
+  is_tool_definition_vocabulary: ^0.13.2
   is_web_address_vocabulary: ^0.4.5
   is_web_request_vocabulary: ^0.14.0
 
