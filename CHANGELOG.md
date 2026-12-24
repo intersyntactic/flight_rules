@@ -1,3 +1,9 @@
+## 0.33.1
+
+For the r4.1 deploy. The rules-file format stays `v5`.
+
+- **Narrower:** a makeup refuses a given tool that runs a program its `programsItMayRun` doesn't list: `TrajectoryMakeup.of` returns null, and `fromJson` refuses at `trajectoryMakeup.givenTools[i]` with `runs a program not in programsItMayRun`. A makeup that may run any program is unaffected. Before, such a makeup was built and only the flight director's check at run time refused the run.
+
 ## 0.33.0
 
 For r4.1's documents on files (web_request_driver's `doc/design/docx-on-files.md`): the web driver only makes web requests, a fetched document goes to a file no program of the trajectory reads, and a built one is sent from a file. On is_web_request_vocabulary ^0.14.0, is_program_request_vocabulary ^0.8.0, is_action_vocabulary ^0.4.1 (the first on those two) and is_tool_definition_vocabulary ^0.13.2, so a makeup giving a run tool (`OneActionTool.run`, which names its program) reads; 0.13.1 refuses one. 0.32.3 was never released; its fixes are here. The rules-file format stays `v5`; a 0.32.2 reader refuses a table using what's new, and this reader refuses one written with `readsText`, `readsWordText` or `createFromBuiltBody`, naming the removed key or kind and what replaced it.

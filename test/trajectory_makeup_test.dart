@@ -64,15 +64,58 @@ void main() {
     );
   });
 
+  final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
+  final writeDocx = OneActionTool.run(
+    name: ToolName.of('write_docx'),
+    description: 'Writes a Word document from Markdown.',
+    input: Input.none,
+    program: markdownToDocx,
+    actionInput: Literal(Text('# Q3')),
+  );
+
+  group('a run tool whose program the makeup may not run', () {
+    test('is refused when the makeup is made', () {
+      expect(makeup(mayRun: [git], tools: [listFolder, writeDocx]), isNull);
+    });
+
+    test('is allowed when the makeup may run any program', () {
+      expect(
+        TrajectoryMakeup.runningAnyProgram(
+          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+          programsItNeeds: const [],
+          givenTools: [writeDocx],
+        ),
+        isNotNull,
+      );
+    });
+
+    test('is refused when read, naming the tool', () {
+      final wire = makeup(
+        mayRun: [git, markdownToDocx],
+        tools: [listFolder, writeDocx],
+      )!.toJson().asUncheckedMap();
+      final json = {
+        ...wire,
+        'programsItMayRun': ['git'],
+      };
+      expect(
+        () => TrajectoryMakeup.fromJson(
+          check: ProposalCheck.none,
+          vouched(JsonObject.decode(jsonEncode(json))),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'trajectoryMakeup.givenTools[1]: '
+                'runs a program not in programsItMayRun',
+          ),
+        ),
+      );
+    });
+  });
+
   test('a makeup giving a run tool reads back, program and all', () {
-    final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
-    final writeDocx = OneActionTool.run(
-      name: ToolName.of('write_docx'),
-      description: 'Writes a Word document from Markdown.',
-      input: Input.none,
-      program: markdownToDocx,
-      actionInput: Literal(Text('# Q3')),
-    );
     final written = makeup(mayRun: [markdownToDocx], tools: [writeDocx])!;
     final back = TrajectoryMakeup.fromJson(
       check: ProposalCheck.none,
