@@ -962,23 +962,26 @@ final class MayRunProgram extends Rule {
   });
 }
 
-/// Whether [a] and [b] could both grant one fetch, one web request, or one
-/// creation from a built file: for a trajectory both cover, to an address
-/// both reach. Fetch and web-request rows going as different [GoesAs] never
+/// How [a] and [b] could both grant one fetch, one web request, one
+/// creation from a built file, or one run, for a trajectory both cover:
+/// `could grant the same request` to an address both reach, or `names the
+/// same program`. Null when they can't. Fetch and web-request rows going as different [GoesAs] never
 /// compete, since a request names the one it goes as; two creation rows
 /// compete whoever they go as, since their lookup answers with the account.
-bool _couldGrantOneRequest(Rule a, Rule b) =>
-    _couldCoverOneTrajectory(a.where, b.where) &&
-    switch ((a, b)) {
-      // Two rows running one program compete, so no row's order decides
-      // where its stdout goes or how long it may run.
-      (MayRunProgram(grant: final x), MayRunProgram(grant: final y)) =>
-        x.program == y.program,
-      _ => switch ((_requestGrantOf(a), _requestGrantOf(b))) {
-        (null, _) || (_, null) => false,
-        (final x?, final y?) => x.couldGrantOneRequestWith(y),
-      },
-    };
+String? _clashBetween(Rule a, Rule b) {
+  if (!_couldCoverOneTrajectory(a.where, b.where)) return null;
+  // Two rows running one program compete, so no row's order decides where
+  // its stdout goes or how long it may run.
+  if ((a, b) case (MayRunProgram(grant: final x), MayRunProgram(grant: final y))
+      when x.program == y.program) {
+    return 'names the same program';
+  }
+  return switch ((_requestGrantOf(a), _requestGrantOf(b))) {
+    (final x?, final y?) when x.couldGrantOneRequestWith(y) =>
+      'could grant the same request',
+    _ => null,
+  };
+}
 
 /// The request [rule] grants, or null when it grants none. Every kind of
 /// row is named, so a new kind can't be added without deciding whether its
@@ -1090,11 +1093,13 @@ enum RulesTableFormat {
 /// list, and the rows. Rows only ever add, so an action is allowed exactly
 /// when some row covers it, and nothing decides which row wins.
 ///
-/// No two rows share a name, every person a row names is on [people], and
-/// no two fetch rows, nor two web-request rows, nor two rows creating from
-/// a built file, could grant one request. None can be built otherwise, so at
-/// most one row answers a fetch, a web request or a creation, and the order of the rows never decides what it keeps or where
-/// it may be redirected.
+/// No two rows share a name, every person a row names is on [people], no
+/// two fetch rows, nor two web-request rows, nor two rows creating from a
+/// built file, could grant one request, and no two program rows name one
+/// program for one trajectory. None can be built otherwise, so at most one
+/// row answers a fetch, a web request, a creation or a run, and the order
+/// of the rows never decides what it keeps, where it may be redirected, or
+/// where a run's stdout goes.
 final class RulesTable {
   RulesTable._(
     this.startingModel,
@@ -1145,15 +1150,10 @@ final class RulesTable {
         }
       }
       for (final earlier in byName.values) {
-        if (_couldGrantOneRequest(earlier, rule)) {
+        if (_clashBetween(earlier, rule) case final clash?) {
           return (
             const {},
-            (
-              part: '[$i]',
-              what:
-                  'could grant the same request as row '
-                  '${earlier.name.value}',
-            ),
+            (part: '[$i]', what: '$clash as row ${earlier.name.value}'),
           );
         }
       }

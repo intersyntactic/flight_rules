@@ -85,6 +85,20 @@ void main() {
   );
 
   group('a fetch that saves to a file', () {
+    test('of the bare address is refused, never thrown', () {
+      expect(read(graph, '', GoesAsAccount(reader)), isNull);
+      expect(
+        rules.fetchGrantFor(
+          graph,
+          WebPath.root,
+          GoesAsAccount(reader),
+          pooled: const {},
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
     test("is granted by a row that opted in, with that row's rule", () {
       final granted = read(
         graph,

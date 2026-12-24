@@ -16,13 +16,15 @@ import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart
         TextStdin;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
     show RelativePath;
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
+    show SendsBuiltFile;
 
 import 'read_strictly.dart';
 
 /// A grant to run [program]: with stdin as [stdin] allows, with arguments
-/// only [flags], each given once with a whole number in its bounds, in the
-/// driver's root folder; its stdout sent as [stdout] says, within
-/// [timeLimit] when there is one.
+/// only [flags], every one of them given once with a whole number in its
+/// bounds, in the driver's root folder; its stdout sent as [stdout] says,
+/// within [timeLimit] when there is one.
 ///
 /// No argument is free text, so no row can let a program be handed a
 /// path: what a program reads comes in on stdin, as a fetched file the
@@ -36,7 +38,12 @@ final class GrantToRunProgram {
     this.timeLimit,
   );
 
-  /// The grant, or null when two of [flags] share a name.
+  /// The most characters a row may let a run's stdout window hold.
+  static const largestTextWindow = 1000000;
+
+  /// The grant, or null when two of [flags] share a name, or [stdout] is
+  /// a window over [largestTextWindow] characters or a built file over
+  /// [SendsBuiltFile.largestCap] bytes, the most any row may send.
   static GrantToRunProgram? of({
     required ProgramName program,
     required StdinRule stdin,
@@ -44,7 +51,8 @@ final class GrantToRunProgram {
     required StdoutRoute stdout,
     RunTimeLimit? timeLimit,
   }) {
-    final byName = <String, WholeNumberFlag>{};
+    if (!_withinCaps(stdout)) return null;
+    final byName = <FlagName, WholeNumberFlag>{};
     for (final flag in flags) {
       if (byName.containsKey(flag.flag)) return null;
       byName[flag.flag] = flag;
@@ -75,11 +83,19 @@ final class GrantToRunProgram {
       for (final (i, flag) in json.objects('flags').indexed)
         WholeNumberFlag._fromJson(flag, '$field.flags[$i]'),
     ];
+    final stdout = StdoutRoute.fromJson(json.value('stdout'));
+    if (!_withinCaps(stdout)) {
+      throw refused(
+        '$field.stdout',
+        'over $largestTextWindow characters or '
+            '${SendsBuiltFile.largestCap} bytes',
+      );
+    }
     return of(
           program: program,
           stdin: StdinRule._fromJson(json.object('stdin'), '$field.stdin'),
           flags: flags,
-          stdout: StdoutRoute.fromJson(json.value('stdout')),
+          stdout: stdout,
           timeLimit: json.has('timeLimit')
               ? RunTimeLimit.fromJson(json.value('timeLimit'))
               : null,
@@ -92,8 +108,8 @@ final class GrantToRunProgram {
   /// What the program may be given on stdin.
   final StdinRule stdin;
 
-  /// The flags the program may be given, by name.
-  final Map<String, WholeNumberFlag> flags;
+  /// The flags the program must be given, by name: a run gives every one.
+  final Map<FlagName, WholeNumberFlag> flags;
 
   /// Where the program's stdout goes: the row's to choose, never the
   /// model's.
@@ -115,9 +131,12 @@ final class GrantToRunProgram {
     if (!stdin.allows(args.stdin)) return false;
     final given = args.args;
     if (given.length != flags.length * 2) return false;
-    final seen = <String>{};
+    final seen = <FlagName>{};
     for (var i = 0; i < given.length; i += 2) {
-      final flag = flags[given[i]];
+      final flag = switch (FlagName.parse(given[i])) {
+        final name? => flags[name],
+        null => null,
+      };
       if (flag == null || !seen.add(flag.flag)) return false;
       if (!flag.allowsValue(given[i + 1])) return false;
     }
@@ -170,29 +189,54 @@ bool _sameRoute(StdoutRoute a, StdoutRoute b) => switch ((a, b)) {
     false,
 };
 
+bool _withinCaps(StdoutRoute route) => switch (route) {
+  StdoutToOutcome() => true,
+  StdoutToBuiltFile(:final mostBytes) => mostBytes <= SendsBuiltFile.largestCap,
+  StdoutToTextWindow(:final mostChars) =>
+    mostChars <= GrantToRunProgram.largestTextWindow,
+};
+
 int _routeHash(StdoutRoute route) => switch (route) {
   StdoutToOutcome() => 0,
   StdoutToBuiltFile(:final mostBytes) => Object.hash(1, mostBytes),
   StdoutToTextWindow(:final mostChars) => Object.hash(2, mostChars),
 };
 
-/// A flag a program may be given, followed by a whole number from [from]
-/// to [to], such as `--max-chars 20000`.
+/// A flag's name: `--` then lower-case words of letters and digits joined
+/// by `-`, such as `--max-chars`.
+final class FlagName {
+  const FlagName._(this.value);
+
+  /// [raw] as a flag name, or null unless it is one.
+  static FlagName? parse(String raw) =>
+      _flagName.hasMatch(raw) ? FlagName._(raw) : null;
+
+  final String value;
+
+  @override
+  bool operator ==(Object other) => other is FlagName && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => value;
+}
+
+/// A flag a program is given, followed by a whole number from [from] to
+/// [to], such as `--max-chars 20000`.
 final class WholeNumberFlag {
   const WholeNumberFlag._(this.flag, this.from, this.to);
 
   /// The largest bound any flag may name.
   static const largestBound = 0x7fffffff;
 
-  /// The flag, or null unless [flag] is `--` then lower-case words of
-  /// letters and digits joined by `-`, and 0 <= [from] <= [to] <=
-  /// [largestBound].
+  /// The flag, or null unless 0 <= [from] <= [to] <= [largestBound].
   static WholeNumberFlag? of(
-    String flag, {
+    FlagName flag, {
     required int from,
     required int to,
-  }) =>
-      _flagName.hasMatch(flag) && from >= 0 && from <= to && to <= largestBound
+  }) => from >= 0 && from <= to && to <= largestBound
       ? WholeNumberFlag._(flag, from, to)
       : null;
 
@@ -204,14 +248,17 @@ final class WholeNumberFlag {
       final int value => value,
       _ => throw refused('$field.wholeNumber.$key', 'not a whole number'),
     };
-    return of(json.string('flag'), from: bound('from'), to: bound('to')) ??
+    final flag =
+        FlagName.parse(json.string('flag')) ??
+        (throw refused('$field.flag', 'not a --flag'));
+    return of(flag, from: bound('from'), to: bound('to')) ??
         (throw refused(
-          field,
-          'not a --flag with 0 <= from <= to <= $largestBound',
+          '$field.wholeNumber',
+          'not 0 <= from <= to <= $largestBound',
         ));
   }
 
-  final String flag;
+  final FlagName flag;
   final int from;
   final int to;
 
@@ -234,7 +281,7 @@ final class WholeNumberFlag {
   int get hashCode => Object.hash(flag, from, to);
 
   JsonObject _toJson() => JsonObject.of({
-    'flag': flag,
+    'flag': flag.value,
     'wholeNumber': {'from': from, 'to': to},
   });
 }

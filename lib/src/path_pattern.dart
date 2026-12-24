@@ -56,10 +56,12 @@ final class PathPattern {
   /// path.
   final bool _asWritten;
 
-  /// Whether this pattern matches [path], its query included.
+  /// Whether this pattern matches [path], its query included. The bare
+  /// address, [WebPath.root], has no segments, so no pattern matches it.
   bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
     final raw = queryAt < 0 ? path.value : path.value.substring(0, queryAt);
+    if (!raw.startsWith('/')) return false;
     if (!_allowsQuery(queryAt < 0 ? null : path.value.substring(queryAt + 1))) {
       return false;
     }
@@ -86,7 +88,8 @@ final class PathPattern {
   /// spelling `PathTemplate.fill` writes: so no raw `;`, `+` or `,` a site
   /// might read before decoding. Cutting at the suffix can split an escape
   /// (`%2B` before `Budget`), so the name must be a path segment on its own
-  /// before it is decoded.
+  /// before it is decoded, and must not end in `%` once decoded, as
+  /// [_Name.matches] refuses.
   static bool _spelledAsWritten(_Segment segment, String written, String raw) =>
       switch (segment) {
         _Literal() => raw == written,
@@ -98,7 +101,9 @@ final class PathPattern {
             final name when WebPath.parse('/$name') != null => switch (_decoded(
               name,
             )) {
-              final decoded? => PathSegment.parse(decoded)?.encoded == name,
+              final decoded? =>
+                !decoded.endsWith('%') &&
+                    PathSegment.parse(decoded)?.encoded == name,
               null => false,
             },
             _ => false,
@@ -371,11 +376,14 @@ final class _Name extends _Segment {
 
   final String suffix;
 
+  /// A name ending in `%` is refused: before a suffix starting with two hex
+  /// digits it would spell an escape (`x%` and `3A.txt`) that a site
+  /// decoding twice reads as a character the row never signed for.
   @override
   bool matches(String decoded) {
     if (!decoded.endsWith(suffix)) return false;
     final name = decoded.substring(0, decoded.length - suffix.length);
-    return PathSegment.parse(name) != null;
+    return !name.endsWith('%') && PathSegment.parse(name) != null;
   }
 
   @override

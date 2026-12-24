@@ -247,13 +247,14 @@ as a bot leased to another.
   `stdin` is `{"kind": "none"}`, `{"kind": "text", "mostBytes": <1 to 1
   MiB>}` or `{"kind": "fetchedFile"}`, a file the web driver fetched,
   which the program driver reads and the trajectory never does. `flags` is
-  every argument the program may be given: each
+  every argument the program is given, none of them optional: each
   `{"flag": "--<words>", "wholeNumber": {"from": …, "to": …}}`, given once
   as the flag then digits in bounds, in any order. There is no free-text
   argument, so no row can hand a program a path, and a run must be in the
   driver's root folder. `stdout` is is_program_request_vocabulary's
   `StdoutRoute` (the outcome, a built file of at most N bytes, or a text
-  window of at most N characters), and `timeLimit`, when given, shortens
+  window of at most N characters; at most 16 MiB and 1,000,000 characters),
+  and `timeLimit`, when given, shortens
   the driver's own. `runGrantFor(program, args, at:)` checks the proposed
   `Args` itself and answers `({row, version, timeLimit, stdout, stdin})`;
   the caller sends `stdout` and `timeLimit` on its allow, never taking

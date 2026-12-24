@@ -140,6 +140,28 @@ void main() {
       );
     });
 
+    test('refuses a name ending in % before a suffix of hex digits', () {
+      final colon = pinnedExactly(
+        PathPattern.parse('/v1.0/drives/D/items/P:/{name}3A.txt:/content')!,
+        option,
+        'fail',
+      )!;
+      bool pinnedTxt(String name) => colon.matches(
+        WebPath.parse('/v1.0/drives/D/items/P:/${name}3A.txt:/content?$fail')!,
+      );
+      // `x%` then `3A` reads as `x:` to a site that decodes twice.
+      expect(pinnedTxt('x%25'), isFalse);
+      expect(pinnedTxt('x'), isTrue);
+      final plain = PathPattern.parse('/d/{name}3A.txt')!;
+      expect(plain.matches(WebPath.parse('/d/x%253A.txt')!), isFalse);
+      expect(plain.matches(WebPath.parse('/d/x3A.txt')!), isTrue);
+    });
+
+    test('refuses, never throws, on the bare address', () {
+      expect(PathPattern.parse('/d/{name}')!.matches(WebPath.root), isFalse);
+      expect(pattern.matches(WebPath.root), isFalse);
+    });
+
     test('takes a name only in the one spelling PathTemplate.fill writes', () {
       for (final raw in [
         'a;x.docx',

@@ -14,13 +14,14 @@ void main() {
   final docxToText = ProgramName.parse('docx_to_text')!;
   final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
   RuleName named(String name) => RuleName.parse(name)!;
+  FlagName flagNamed(String name) => FlagName.parse(name)!;
 
   final readGrant = GrantToRunProgram.of(
     program: docxToText,
     stdin: const TakesFetchedFile(),
     flags: [
-      WholeNumberFlag.of('--offset', from: 0, to: 100000000)!,
-      WholeNumberFlag.of('--max-chars', from: 1, to: 20000)!,
+      WholeNumberFlag.of(flagNamed('--offset'), from: 0, to: 100000000)!,
+      WholeNumberFlag.of(flagNamed('--max-chars'), from: 1, to: 20000)!,
     ],
     stdout: StdoutToTextWindow.upTo(20000)!,
     timeLimit: RunTimeLimit.of(const Duration(seconds: 30)),
@@ -212,8 +213,8 @@ void main() {
           program: docxToText,
           stdin: const TakesNoStdin(),
           flags: [
-            WholeNumberFlag.of('--a', from: 0, to: 1)!,
-            WholeNumberFlag.of('--a', from: 0, to: 2)!,
+            WholeNumberFlag.of(flagNamed('--a'), from: 0, to: 1)!,
+            WholeNumberFlag.of(flagNamed('--a'), from: 0, to: 2)!,
           ],
           stdout: const StdoutToOutcome(),
         ),
@@ -221,26 +222,43 @@ void main() {
       );
     });
 
-    test('refuse a flag that is not --words, or bounds out of order', () {
-      for (final (flag, from, to) in [
-        ('-a', 0, 1),
-        ('a', 0, 1),
-        ('--', 0, 1),
-        ('--A', 0, 1),
-        ('--a_b', 0, 1),
-        ('--a=b', 0, 1),
-        ('--a-', 0, 1),
-        ('--a', -1, 1),
-        ('--a', 2, 1),
-        ('--a', 0, WholeNumberFlag.largestBound + 1),
+    test('refuse a flag name that is not --words', () {
+      for (final raw in ['-a', 'a', '--', '--A', '--a_b', '--a=b', '--a-']) {
+        expect(FlagName.parse(raw), isNull, reason: raw);
+      }
+      expect(FlagName.parse('--max-chars')?.value, '--max-chars');
+    });
+
+    test('refuse bounds out of order or past the largest', () {
+      for (final (from, to) in [
+        (-1, 1),
+        (2, 1),
+        (0, WholeNumberFlag.largestBound + 1),
       ]) {
         expect(
-          WholeNumberFlag.of(flag, from: from, to: to),
+          WholeNumberFlag.of(flagNamed('--a'), from: from, to: to),
           isNull,
-          reason: '$flag $from $to',
+          reason: '$from $to',
         );
       }
-      expect(WholeNumberFlag.of('--max-chars', from: 1, to: 1), isNotNull);
+      expect(
+        WholeNumberFlag.of(flagNamed('--max-chars'), from: 1, to: 1),
+        isNotNull,
+      );
+    });
+
+    test('refuse stdout past the largest window or built file', () {
+      GrantToRunProgram? to(StdoutRoute stdout) => GrantToRunProgram.of(
+        program: docxToText,
+        stdin: const TakesNoStdin(),
+        flags: const [],
+        stdout: stdout,
+      );
+      final largestWindow = GrantToRunProgram.largestTextWindow;
+      expect(to(StdoutToTextWindow.upTo(largestWindow + 1)!), isNull);
+      expect(to(StdoutToTextWindow.upTo(largestWindow)!), isNotNull);
+      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024 + 1)!), isNull);
+      expect(to(StdoutToBuiltFile.upTo(16 * 1024 * 1024)!), isNotNull);
     });
   });
 
@@ -300,6 +318,27 @@ void main() {
       );
     });
 
+    test('refuses two rows naming one program, saying so', () {
+      final second = {...readRowJson(), 'name': 'reads-docx-again'};
+      expect(
+        () => RulesTable.fromJson(
+          JsonObject.decode(
+            jsonEncode({
+              ...plain(table(const [])!.toJson()),
+              'rules': [readRowJson(), second],
+            }),
+          ),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('rules[1]: names the same program as row reads-docx'),
+          ),
+        ),
+      );
+    });
+
     test('refuses each way a grant could be wrong', () {
       final bad = <String, (void Function(Map<String, Object?>), String)>{
         'not a program name': (
@@ -326,7 +365,7 @@ void main() {
               'wholeNumber': {'from': 0, 'to': 1},
             },
           ],
-          'grant.flags[0]: not a --flag',
+          'grant.flags[0].flag: not a --flag',
         ),
         'bounds out of order': (
           (g) => g['flags'] = [
@@ -335,7 +374,7 @@ void main() {
               'wholeNumber': {'from': 2, 'to': 1},
             },
           ],
-          'grant.flags[0]: not a --flag',
+          'grant.flags[0].wholeNumber: not 0 <= from <= to',
         ),
         'a bound that is not a whole number': (
           (g) => g['flags'] = [
@@ -363,6 +402,17 @@ void main() {
         'text stdin over the largest cap': (
           (g) => g['stdin'] = {'kind': 'text', 'mostBytes': 1024 * 1024 + 1},
           'grant.stdin.mostBytes: not a whole number',
+        ),
+        'a stdout window over the largest cap': (
+          (g) => g['stdout'] = {'kind': 'textWindow', 'mostChars': 1000001},
+          'grant.stdout: over',
+        ),
+        'a built-file stdout over the largest cap': (
+          (g) => g['stdout'] = {
+            'kind': 'builtFile',
+            'mostBytes': 16 * 1024 * 1024 + 1,
+          },
+          'grant.stdout: over',
         ),
         'a stdout route it does not know': (
           (g) => g['stdout'] = {'kind': 'socket'},
