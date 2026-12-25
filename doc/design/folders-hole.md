@@ -26,6 +26,38 @@ item:
 `@microsoft.graph.conflictBehavior=fail` stays pinned as it is today. A read
 row uses the same hole, so the agent can read what it filed.
 
+## Where a row lets the agent save
+
+Nick (25 Dec 2026, 17:50): "we should have rules that specify where the
+agent can save, it should be possible to say the agent can only save to one
+place, or a set of pre-set options, or anywhere under a certain folder".
+
+All three are one row kind, `createFromBuiltFile`, and its list of
+`patterns`. Each pattern says by its own shape what it reaches, and the row
+reaches the union of its patterns.
+
+| Nick's words | Patterns | Reaches |
+|---|---|---|
+| one place | one pattern with no hole: `…/items/<P>:/Q3 report.docx:/content` | that one file, created once (`conflictBehavior=fail`) |
+| one place | one pattern with `{name}`: `…/items/<P>:/{name}.docx:/content` | any new file in one folder |
+| a set of pre-set options | several such patterns, one per folder | any new file in any of those folders |
+| anywhere under a certain folder | one pattern with `{folders..N}`: `…/items/<ROOT>:/{folders..3}/{name}.docx:/content` | any new file in ROOT or a folder up to N deep under it |
+
+The first two work in 0.33.x. The third needs only one change: a pattern in
+the existing list may hold a `{folders..N}` hole. A row may mix the kinds,
+say two preset folders plus everything under a third, because rows and
+patterns only ever add.
+
+**No mode field.** A field saying "this row is presets" would state again
+what its patterns already say, and the two could disagree. A reader tells the
+mode from the patterns themselves. For a person or a tool reading a table,
+the grant can answer it as a derived, read-only value: each pattern's reach
+as one of `oneFile`, `inFolder` and `underFolder(depth)`. It is computed from
+the pattern, never written, so it can't drift.
+
+"Anywhere" means up to N folders deep, where N is the hole's bound, at most
+the package's cap.
+
 ## The hole
 
 - A pattern holds **at most one** `{folders}` hole.
