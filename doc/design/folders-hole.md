@@ -121,6 +121,51 @@ Case matters only to clash detection, above.
 harmless. A rewrite (say `a.` to `a`) is another aliasing that matters only
 to clash detection. share_point_connector is probing which happens.
 
+## What Graph does: probe evidence
+
+share_point_connector probed Graph at 07:49Z on 25 Dec 2026, as
+`ens-cam-docx-writer`, in a scratch folder deleted afterwards. The full
+output is with share_point_connector.
+
+| Request | Graph's answer |
+|---|---|
+| PUT `a/b/new.docx` with `a` and `b` missing | 201, and both folders are created |
+| the same PUT again | 409, body unchanged |
+| PUT `A/B/NEW.docx` beside an existing `a/b/new.docx` | 409: names match **without case** |
+| PUT `A/b/new2.docx` | 201, into the existing `a` |
+| a file named like an existing folder | 501, and the folder is kept |
+| a path through an existing file | 404 |
+| a trailing dot or space: in a file name / in a folder on the way | 400 / 404 |
+| `CON` | 400 |
+| `_vti_x`: as a file / as a folder on the way | 403 / 400 |
+| `%2F` or `%5C` in a name | 201: Graph makes a subfolder |
+| `%23` after a name | 201, and something new is created |
+
+What follows for this design:
+
+- **The premise holds.** A PUT addressed by path creates the missing folders,
+  so a create row with `{folders}` also grants creating folders. That is
+  the first trust-boundary point below, now confirmed.
+- **`conflictBehavior=fail` covers the file, and existing folders are
+  reused.** It never replaces a file. It doesn't stop a new folder being made
+  on the way.
+- **Case is the only aliasing.** No rewrites were seen. Names SharePoint
+  rejects get a 4xx or 501, never a different name. So the clash rule's
+  case-folded literals are confirmed necessary, and nothing else needs
+  folding.
+- **Fold where segments are compared, not where a path is matched.** Clash
+  detection compares two rows' literals, so it folds. Matching a proposed
+  path against a pattern stays exact: `items/P:/Reports/{name}` refuses
+  `…/reports/x.docx` although Graph would take it as the same folder. That
+  refusal is the safe direction, and it keeps one spelling per row.
+- **`%2F`, `%5C` and `%23` reach Graph as structure.** They make a subfolder
+  out of what was checked as one name. `PathSegment` already refuses `/`, `\`
+  and `#` in a decoded name, and `WebPath` refuses a lower-case `%2f`
+  outright. A probe of 0.33.1 confirms that a `{name}` hole refuses
+  `a%2Fb.docx`, `a%5Cb.docx` and `a%23b.docx`. Each `{folders}` segment gets
+  the same check, so the same refusals hold there. The test for the hole
+  must include these three.
+
 ## Who has to move, and in what order
 
 0.33.x's `PathPattern.parse` refuses `{folders}`, so an older reader refuses
