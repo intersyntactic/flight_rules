@@ -125,7 +125,8 @@ to clash detection. share_point_connector is probing which happens.
 
 share_point_connector probed Graph at 07:49Z on 25 Dec 2026, as
 `ens-cam-docx-writer`, in a scratch folder deleted afterwards. The full
-output is with share_point_connector.
+write-up is
+https://github.com/intersyntactic/share_point_connector/blob/main/doc/graph-wall-probe-2026-12-25.md.
 
 | Request | Graph's answer |
 |---|---|
