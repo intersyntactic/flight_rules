@@ -16,11 +16,12 @@ exactly one path segment, so a row can create files in one folder only:
 /v1.0/drives/<d>/items/<ROOT>:/{name}.docx:/content
 ```
 
-The proposal, from infra, is a hole of zero to N segments under a fixed root
+The proposal, from infra, is a hole of any number of segments, none
+included, under a fixed root
 item:
 
 ```
-/v1.0/drives/<d>/items/<ROOT>:/{folders..3}/{name}.docx:/content
+/v1.0/drives/<d>/items/<ROOT>:/{folders}/{name}.docx:/content
 ```
 
 `@microsoft.graph.conflictBehavior=fail` stays pinned as it is today. A read
@@ -41,10 +42,10 @@ reaches the union of its patterns.
 | one place | one pattern with no hole: `…/items/<P>:/Q3 report.docx:/content` | that one file, created once (`conflictBehavior=fail`) |
 | one place | one pattern with `{name}`: `…/items/<P>:/{name}.docx:/content` | any new file in one folder |
 | a set of pre-set options | several such patterns, one per folder | any new file in any of those folders |
-| anywhere under a certain folder | one pattern with `{folders..N}`: `…/items/<ROOT>:/{folders..3}/{name}.docx:/content` | any new file in ROOT or a folder up to N deep under it |
+| anywhere under a certain folder | one pattern with `{folders}`: `…/items/<ROOT>:/{folders}/{name}.docx:/content` | any new file in ROOT or in any folder under it, at any depth |
 
 The first two work in 0.33.x. The third needs only one change: a pattern in
-the existing list may hold a `{folders..N}` hole. A row may mix the kinds,
+the existing list may hold a `{folders}` hole. A row may mix the kinds,
 say two preset folders plus everything under a third, because rows and
 patterns only ever add.
 
@@ -52,11 +53,11 @@ patterns only ever add.
 what its patterns already say, and the two could disagree. A reader tells the
 mode from the patterns themselves. For a person or a tool reading a table,
 the grant can answer it as a derived, read-only value: each pattern's reach
-as one of `oneFile`, `inFolder` and `underFolder(depth)`. It is computed from
+as one of `oneFile`, `inFolder` and `underFolder`. It is computed from
 the pattern, never written, so it can't drift.
 
-"Anywhere" means up to N folders deep, where N is the hole's bound, at most
-the package's cap.
+"Anywhere under a folder" covers the whole drive when the folder is the
+drive's root. Nothing broader is offered, and nothing broader is needed.
 
 ## The hole
 
@@ -77,24 +78,34 @@ the package's cap.
   it, as the one-segment holes already do. Otherwise a server that collapses
   `//` sees a different depth from the one that was checked.
 
-## The bound N belongs to the hole
+## No depth bound
 
-The bound is written in the pattern, as `{folders..3}`. There is no default:
-a `{folders}` with no bound is refused.
-
-- A pattern holds one hole, so the bound reads where the hole is.
-- A row with two patterns may want different depths.
-
-The package also caps N, at about 8. That keeps the clash expansion below
-small, and keeps paths well inside Graph's length limit.
+`{folders}` takes any number of segments, none included. "Under a given
+folder" means at any depth, and no rule needs a depth: Graph's own limit on a
+path's length stops an absurd one, and a deeper folder is no more harmful
+than a shallow one. Since a PUT makes the missing folders on the way, a
+save can make as many folders as the path is deep.
 
 ## When two rows clash
 
-A `{folders..N}` hole stands for N+1 concrete patterns, with 0, 1, … N
-any-segment holes in its place. Two rows clash when some expansion of one
-shares a path with some expansion of the other, under today's
-`sharesAPathWith`. That is at most (N+1)² comparisons. It is exact relative to
-the per-segment overlap rules that exist today, and needs nothing new.
+Split a pattern with `{folders}` into its fixed **start** (the segments before
+the hole) and its fixed **end** (the segments after it, `{name}` included).
+The hole absorbs any number of segments, so the start and the end never
+compete for the same segment of a path. That gives a clash rule with no
+enumeration, judged per segment by today's `sharesAValueWith`:
+
+- **A `{folders}` pattern against a fixed one.** The fixed pattern has at
+  least as many segments as the start and end together. Its first segments
+  share a value with the start, and its last segments with the end. Each
+  segment left in between is one a folder could be: a hole, or a literal
+  `PathSegment.parse` accepts.
+- **Two `{folders}` patterns.** Compare their starts over the shorter start's
+  length, and their ends over the shorter end's length. Each segment the
+  longer start (or end) has beyond that must be one a folder could be, since
+  the other pattern's hole takes it. Two holes can always be made long enough
+  to cover the rest.
+
+Query options are compared as today.
 
 **Literal segments are compared case-folded** when judging a clash. SharePoint
 is case-insensitive, so `Clients` and `clients` are one folder there, though
@@ -182,7 +193,8 @@ For the rules side, the order is:
 
 The proposal side is the longer chain, and it decides when this can be used.
 A tool fills a path through is_web_address_vocabulary's `PathTemplate`, whose
-holes are one segment each. For the model to propose N folders, one of two
+holes are one segment each. For the model to propose a path of several
+folders, one of two
 things must happen:
 
 - `PathTemplate` gains a list hole. That change runs through
@@ -196,10 +208,10 @@ things must happen:
 
 The PR that builds this says so in its first two lines.
 
-- **A create row also grants creating folders**, if Graph makes missing
-  parents when a PUT is addressed by path. `conflictBehavior=fail` probably
-  governs only the file, not the folders made on the way. share_point_connector
-  probes both before this is built.
-- **Text the model chose leaves as up to N folder names**, each up to 255
-  characters. It is marginal next to `{name}` and the file's own bytes, but it
-  is real.
+- **A create row also grants creating folders.** Graph makes the missing
+  folders when a PUT is addressed by path (probe above). `conflictBehavior=fail`
+  governs the file only: it reuses existing folders and doesn't stop new
+  ones being made.
+- **Text the model chose leaves as folder names**, as many as the path holds,
+  each up to 255 characters. It is marginal next to `{name}` and the file's
+  own bytes, but it is real.
