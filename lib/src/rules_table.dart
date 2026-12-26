@@ -35,8 +35,9 @@ import 'read_strictly.dart';
 /// [containingAddress] it sits inside, such as a thread's channel, or null
 /// for a chat with no threads. The two are what [missionAddress] takes.
 /// [postEndpoint] is where posts into that conversation go, or null when
-/// its relay named none. All three come from the one entry that started the
-/// trajectory, so a post can't be aimed at another trajectory's endpoint.
+/// its relay named none. The caller builds all three from the one entry
+/// that started the trajectory, so a post goes to the endpoint named with
+/// its address, never one passed apart from it.
 typedef TrajectoryAddress = ({
   AddressInExternalSystem address,
   AddressInExternalSystem? containingAddress,
