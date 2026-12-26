@@ -78,7 +78,7 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayPostThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
+  `MayPost`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
   and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
   act, and an any-address row names no account, so it can't hand one to a
@@ -127,10 +127,9 @@ newest.fetchGrantFor(graph,
     GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.webRequestsGrantFor(teams, postPath, GoesAsBotLeasedFrom(teamsAgents),
-    pooled: pooled,
-    postEndpoint: startEntry.postEndpoint, at: trajectoryAddress);
-    // the post grant's row, while postPath is under that endpoint
+newest.postGrantFor(
+    leasedNow: leasedNow, pooled: pooled, at: trajectoryAddress);
+    // the shape to draw the post in, the account it goes as, its row
 ```
 
 A request names the one grant it goes as: nobody, an account by name, or
@@ -168,8 +167,11 @@ as a bot leased to another.
   spells one route a read may take, and every other route is refused
   rather than checked. Each segment is a literal, compared decoded as a
   prefix compares it, or `{name}`: one segment naming one thing, never
-  empty, never with a `/`, `\` or `:` once decoded, never only dots, and
-  optionally followed by a fixed suffix, as in `{name}:`. There is no
+  empty, and once decoded only what is_web_address_vocabulary's
+  `PathSegment.parse` accepts: no `/`, `\` or `:`, nothing that folds to
+  one, no control character, not only dots, and from a set of letters,
+  digits and ordinary punctuation; optionally followed by a fixed suffix,
+  as in `{name}:`. There is no
   wildcard and no "any depth"; a literal can't hold a `*`, so no pattern
   reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and
@@ -180,10 +182,88 @@ as a bot leased to another.
   signed in as nobody for no `$select`, `$select=*` and
   `$select=name,content.downloadUrl`, and a spelling nobody tried could do
   the same. An option the pattern says it `mustCarry` makes a read without
-  it refused, so a bare `/children` never matches. A read it grants follows
+  it refused, so a bare `/children` never matches. An option's name is
+  letters after one `$`, or dot-separated letters after an optional `@`,
+  as Graph's `@microsoft.graph.conflictBehavior` is; a path spells the `@`
+  as `%40`, and the pattern compares names decoded. A read it grants follows
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
+- `savesToFile`: a fetch grant may add
+  `"savesToFile": {"mostBytes": <1 to 16 MiB>}`, is_web_request_vocabulary's
+  `SavesBodyToFile`. A fetch then saves the body to a file the trajectory
+  never reads, in a folder only the drivers reach, and keeps none of it:
+  only the file's sha256, size and type come back. Without it no fetch
+  under the grant saves one, and an any-address row can't carry it.
+  `savingToFileGrantFor` answers from the row `fetchGrantFor` would, only
+  when that row carries it, and returns it as `saves`; `fetchGrantFor`
+  refuses a plain fetch such a row covers, so the file's bytes never come
+  back under it.
+- `MayCreateFromBuiltFile(name:, where:, grant:)`: a trajectory may create
+  something at a path one of the grant's patterns matches on its `origin`,
+  as its `account`, by a PUT whose body is a built file: one a program
+  wrote to the suit's `built/` folder, of at most the grant's
+  `sendsBuiltFile.mostBytes` (1 to 16 MiB). Which program built it is the
+  program row's to decide. Written
+  `{"kind": "createFromBuiltFile", "grant": {"origin": …, "patterns": […],
+  "account": …, "sendsBuiltFile": {"mostBytes": …}, "keeps": …,
+  "refusesOverwriteBy": {"option": …, "word": …}}}`. The method is PUT
+  only, and `keeps` is a `jsonFields` rule without `morePages`; it follows
+  no redirect.
+
+  **It never replaces.** A PUT to a path that already holds something
+  replaces it unless the site is told not to, and Graph replaces by
+  default. So `refusesOverwriteBy` is required, and the reader builds it
+  into every pattern as a query option the path must carry once, with
+  exactly that word as its whole value: not a list holding it, not twice,
+  not in another case. A pattern may not name that option itself. For
+  Graph it is `{"option": "@microsoft.graph.conflictBehavior", "word":
+  "fail"}`, which a path spells `%40microsoft.graph.conflictBehavior=fail`:
+  a web path never holds a raw `@`. This package knows no site's
+  vocabulary, so it can't check that a site honours the pair where a
+  pattern points: **a row naming the wrong option or word, or a pattern
+  where the site ignores it, grants writes that replace, and both are the
+  operator's sign-off.** For Graph the option governs a create by name
+  under a parent, `/items/<parent>:/{name}:/content`; a pattern addressing
+  an existing item by its id, `/items/{name}/content`, replaces it.
+
+  A create row's patterns are spelled with no `%` escape and match their
+  literals, and the suffix after `{name}`, as written, byte for byte:
+  `01W:` is never matched by `01W%3A`. The name between them must be
+  spelled as `PathTemplate.fill` writes it (`PathSegment.encoded`), and is
+  then decoded and checked.
+
+  `createFromBuiltFileGrantFor(site, path, method:, pooled:, at:)` is the
+  only lookup that answers from such a row, and only for a PUT, with
+  `({row, version, account, sendsBuiltFile, keeps})`; the caller refuses a
+  proposal going as anyone but `account` and grants it only by
+  is_web_request_vocabulary's grant for a built file, which no other grant
+  gives. No two such rows may share a path, whatever accounts they name.
+- `MayRunProgram(name:, where:, grant:)`: a trajectory may run the
+  grant's `program`, when its makeup lets it run that program too: a run
+  needs both. Written `{"kind": "runProgram", "grant": {"program": …,
+  "stdin": …, "flags": […], "stdout": …, "timeLimit"?: <seconds>}}`.
+  `stdin` is `{"kind": "none"}`, `{"kind": "text", "mostBytes": <1 to 1
+  MiB>}` or `{"kind": "fetchedFile"}`, a file the web driver fetched,
+  which the program driver reads and the trajectory never does. `flags` is
+  every argument the program is given, none of them optional: each
+  `{"flag": "--<words>", "wholeNumber": {"from": …, "to": …}}`, given once
+  as the flag then digits in bounds, in any order. There is no free-text
+  argument, so no row can hand a program a path, and a run must be in the
+  driver's root folder. `stdout` is is_program_request_vocabulary's
+  `StdoutRoute` (the outcome, a built file of at most N bytes of the
+  `contentType` the row names, such as
+  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
+  so the operator signs off the type, or a text
+  window of at most N characters; at most 16 MiB and 1,000,000 characters;
+  a `fetchedFile` stdin never goes with the outcome, only a window or a
+  built file),
+  and `timeLimit`, when given, shortens
+  the driver's own. `runGrantFor(program, args, at:)` checks the proposed
+  `Args` itself and answers `({row, version, timeLimit, stdout, stdin})`;
+  the caller sends `stdout` and `timeLimit` on its allow, never taking
+  them from the proposal. No two such rows may name one program for one
+  trajectory.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:
@@ -224,7 +304,7 @@ as a bot leased to another.
   needs, as a folder listing keeps `value`'s `name`, `size`,
   `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
   so Graph's `@microsoft.graph.downloadUrl` never can.
-- Format: every table is `v5`, and a reader refuses any other. In `v5` a
+- Format: every table is `v6`, and a reader refuses any other. In `v6` a
   grant going as one account names it under `account`, and
   every grant row carries `keeps`, and the table carries
   `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
@@ -232,22 +312,23 @@ as a bot leased to another.
   most 1000 UTF-16 code units, so a character outside the Basic
   Multilingual Plane, such as most emoji, counts as two; no other brace, no
   control character but newline). Its refusal names the field, never the words.
-- `ToTrajectoryConversation`: one row covers every trajectory its `where` covers,
-  while each trajectory's conversation is its own, so a grant to post names
-  the role, and the airlock passes in the endpoint from the trajectory's
-  start entry. The endpoint comes from an inbound event, so the grant names
-  the origins it may be on, and never none. The endpoint is
-  is_conversation_vocabulary's `PostEndpoint`. Under a
-  `PostsUnderWebAddress`, as Teams takes posts, the grant lets through
-  web requests under the endpoint's prefix. Under a
-  `PostsWithPinnedBodyFields` it lets none through: the conversation is
-  named in the request's body, which these rules never read. There,
-  `postGrantFor` says only whether, and as whom, the trajectory may post
-  at all, with the row that allowed it. Every post grant names its `to`,
-  where the post is sent, and the airlock sends there and nowhere else.
-  For a driver endpoint, `to` is built from the trajectory's own address.
-  For a web endpoint it is the endpoint passed in, whose origin the rows
-  checked.
+- Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
+  `PostShape` that an agency signed, by a name its rows use. A `MayPost`
+  row names one shape and whom the post goes as: an account, or the bot
+  a pool leases the trajectory, never nobody. A shape fits the endpoints
+  of its `platform` that pin exactly its pin names, so one agency can post
+  to Slack and WhatsApp side by side, and to Slack's direct messages
+  (`channel`) beside its threads (`channel`, `thread_ts`). The reader
+  refuses two post rows that could cover one trajectory with shapes that
+  fit the same endpoints, whatever each goes as, and a row naming a shape
+  the table doesn't hold. `postGrantFor` takes the trajectory's
+  `PostEndpoint` inside its `TrajectoryAddress`, which the caller builds
+  from the one start entry naming both, and answers with the
+  one row whose shape fits it, only when the shape admits the endpoint's
+  values too: the shape, `to` (the endpoint
+  itself), the account, the row and the version. The flight director
+  passes these to `GrantToPost.of` and records the shape's id. No web
+  request grant ever lets a post out.
 - `couldEverFetch(origin, path, account, pooled:, at:)`: whether some fetch
   row covering the trajectory could ever let that fetch out, whatever the
   leases. A grant of a pooled bot by name never counts, since none is ever

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show PostShapeId;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show Args, ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
@@ -38,8 +40,9 @@ void main() {
     NoModelDriverForAccount(Account.parse('claude-team')!),
     const RedirectRuleDoesNotFit(),
     const KeepRuleDoesNotFit(),
-    const PostDoesNotFitEndpoint(),
-    const NoDriverForPostEndpoint(),
+    const DrawingDoesNotFitShape(),
+    PostTooLongForShape.of(maxMessages: 3, maxUnitsPerMessage: 4000)!,
+    ShapeNotDrawnByConnector(PostShapeId.parse('ab' * 32)!),
     ModelRequestEntryMissing(id('b')),
     ModelRequestEntryOfWrongKind(id('c')),
     ModelRequestEntryUnreadable(id('d')),

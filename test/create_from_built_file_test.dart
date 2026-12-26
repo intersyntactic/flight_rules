@@ -1,0 +1,449 @@
+import 'dart:convert';
+
+import 'package:checked_json/checked_json.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_flight_rules/is_flight_rules.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
+    show EntryId, PersonAccounts, RuleName;
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final graph = Origin.parse('https://graph.microsoft.com')!;
+  final other = Origin.parse('https://graph.example.com')!;
+  final writer = Account.parse('ens-cam-docx-writer')!;
+  final otherWriter = Account.parse('ens-cam-other-writer')!;
+  final entry = EntryId.parse('1'.padLeft(64, '0'))!;
+  final sends = SendsBuiltFile.upTo(4 * 1024 * 1024)!;
+  final keeps = KeepsJsonFields(
+    JsonFieldsToKeep.of({
+      for (final name in ['name', 'size', 'webUrl'])
+        JsonFieldName.parse(name)!: const KeptScalar(),
+    })!,
+  );
+  final conflict = QueryOptionName.parse('@microsoft.graph.conflictBehavior')!;
+  final refuses = RefusesOverwriteBy.of(conflict, 'fail')!;
+  PathPattern pattern(String folder) =>
+      PathPattern.parse('/v1.0/drives/b!d_1/items/$folder:/{name}:/content')!;
+  RuleName named(String name) => RuleName.parse(name)!;
+  WebPath path(String raw) => WebPath.parse(raw)!;
+  const refusesToReplace = '%40microsoft.graph.conflictBehavior=fail';
+
+  GrantToCreateFromBuiltFile grantIn(
+    String folder, {
+    Origin? origin,
+    Account? account,
+    RefusesOverwriteBy? refusesOverwriteBy,
+  }) => GrantToCreateFromBuiltFile.of(
+    origin: origin ?? graph,
+    patterns: [pattern(folder)],
+    account: account ?? writer,
+    sendsBuiltFile: sends,
+    keeps: keeps,
+    refusesOverwriteBy: refusesOverwriteBy ?? refuses,
+  )!;
+
+  Rule createRow(String name, GrantToCreateFromBuiltFile grant) =>
+      MayCreateFromBuiltFile(
+        name: named(name),
+        where: const Anywhere(),
+        grant: grant,
+      );
+
+  RulesTable? table(List<Rule> rules) => RulesTable.of(
+    askWhetherToGoOn: AskWhetherToGoOnText.parse(
+      "We've gone {rounds} rounds without a person. Should we keep going?",
+    )!,
+    startingModel: ModelAndAccount(
+      account: Account.parse('claude-team')!,
+      model: ModelName.parse('claude-opus-5-5')!,
+    ),
+    people: PersonAccounts.of(const {}),
+    rules: rules,
+  );
+
+  final rules = RulesVersion(
+    entry,
+    table([
+      createRow('writes-reports', grantIn('01W')),
+      MayMakeWebRequests(
+        name: named('any-graph-request'),
+        where: const Anywhere(),
+        grant: GrantToMakeWebRequests(
+          ToAddressesUnder(
+            AddressPrefix.of(graph, PathPrefix.parse('/v1.0/drives/')!),
+          ),
+          GoesAsAccount(writer),
+          keeps: const KeepsWholeBody(),
+        ),
+      ),
+    ])!,
+  );
+
+  const report = '/v1.0/drives/b!d_1/items/01W:/Q3.docx:/content';
+
+  group('createFromBuiltFileGrantFor', () {
+    ({
+      RuleName row,
+      EntryId version,
+      Account account,
+      SendsBuiltFile sendsBuiltFile,
+      KeepsJsonFields keeps,
+    })?
+    lookUp(
+      String raw, {
+      Origin? site,
+      Set<Account> pooled = const {},
+      ChangingMethod method = ChangingMethod.put,
+    }) => rules.createFromBuiltFileGrantFor(
+      site ?? graph,
+      path(raw),
+      method: method,
+      pooled: pooled,
+      at: null,
+    );
+
+    test("answers with the row's account, cap and keeps", () {
+      final found = lookUp('$report?$refusesToReplace')!;
+      expect(found.row, named('writes-reports'));
+      expect(found.version, entry);
+      expect(found.account, writer);
+      expect(found.sendsBuiltFile, sends);
+      expect(found.keeps, keeps);
+    });
+
+    test('refuses a path that does not refuse to overwrite', () {
+      expect(lookUp(report), isNull);
+      expect(
+        lookUp('$report?%40microsoft.graph.conflictBehavior=replace'),
+        isNull,
+      );
+      expect(
+        lookUp(
+          '$report?$refusesToReplace&%40microsoft.graph.conflictBehavior=replace',
+        ),
+        isNull,
+      );
+    });
+
+    test('refuses another site, folder or depth', () {
+      expect(lookUp('$report?$refusesToReplace', site: other), isNull);
+      expect(
+        lookUp(
+          '/v1.0/drives/b!d_1/items/01X:/Q3.docx:/content?$refusesToReplace',
+        ),
+        isNull,
+      );
+      expect(
+        lookUp(
+          '/v1.0/drives/b!d_1/items/01W:/a/Q3.docx:/content?$refusesToReplace',
+        ),
+        isNull,
+      );
+    });
+
+    test('refuses a colon the pattern writes, spelled escaped', () {
+      for (final raw in [
+        '/v1.0/drives/b!d_1/items/01W%3A/Q3.docx%3A/content',
+        '/v1.0/drives/b!d_1/items/01W:/Q3.docx%3A/content',
+        '/v1.0/drives/b!d_1/items/01W%3A/Q3.docx:/content',
+      ]) {
+        expect(lookUp('$raw?$refusesToReplace'), isNull, reason: raw);
+      }
+    });
+
+    test('refuses a row whose account is pooled', () {
+      expect(lookUp('$report?$refusesToReplace', pooled: {writer}), isNull);
+    });
+
+    test('is the only lookup that answers from the row', () {
+      expect(
+        rules.fetchGrantFor(
+          graph,
+          path('$report?$refusesToReplace'),
+          GoesAsAccount(writer),
+          pooled: const {},
+          at: null,
+        ),
+        isNull,
+      );
+      // A web-request row reaching the same path answers a plain PUT, never
+      // from the create row, and web_request refuses it a built body.
+      final plain = rules.webRequestsGrantForMethod(
+        graph,
+        path('$report?$refusesToReplace'),
+        GoesAsAccount(writer),
+        method: ChangingMethod.put,
+        pooled: const {},
+        at: null,
+      )!;
+      expect(plain.row, named('any-graph-request'));
+    });
+
+    test('answers only a PUT', () {
+      for (final method in [
+        ChangingMethod.post,
+        ChangingMethod.patch,
+        ChangingMethod.delete,
+      ]) {
+        expect(
+          lookUp('$report?$refusesToReplace', method: method),
+          isNull,
+          reason: method.name,
+        );
+      }
+    });
+  });
+
+  group('two create rows', () {
+    test('sharing a path are refused, whoever they go as', () {
+      expect(
+        table([
+          createRow('a', grantIn('01W')),
+          createRow('b', grantIn('01W', account: otherWriter)),
+        ]),
+        isNull,
+      );
+    });
+
+    test('on different folders or sites are allowed', () {
+      expect(
+        table([
+          createRow('a', grantIn('01W')),
+          createRow('b', grantIn('01X')),
+          createRow('c', grantIn('01W', origin: other)),
+        ]),
+        isNotNull,
+      );
+    });
+
+    test('pinning different options share no path', () {
+      final elsewhere = RefusesOverwriteBy.of(
+        QueryOptionName.parse('@example.ifNoneMatch')!,
+        'star',
+      )!;
+      expect(
+        table([
+          createRow('a', grantIn('01W')),
+          createRow('b', grantIn('01W', refusesOverwriteBy: elsewhere)),
+        ]),
+        isNotNull,
+      );
+    });
+  });
+
+  group('GrantToCreateFromBuiltFile.of', () {
+    GrantToCreateFromBuiltFile? build({
+      List<PathPattern>? patterns,
+      KeepsJsonFields? keepsFields,
+    }) => GrantToCreateFromBuiltFile.of(
+      origin: graph,
+      patterns: patterns ?? [pattern('01W')],
+      account: writer,
+      sendsBuiltFile: sends,
+      keeps: keepsFields ?? keeps,
+      refusesOverwriteBy: refuses,
+    );
+
+    test('refuses keeping whether there are more pages', () {
+      expect(
+        build(
+          keepsFields: KeepsJsonFields(
+            keeps.fields,
+            keepsWhetherMorePages: true,
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('refuses no pattern, or one naming the pinned option', () {
+      expect(build(patterns: const []), isNull);
+      expect(
+        build(
+          patterns: [
+            PathPattern.parse(
+              '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
+              queryOptions: {
+                conflict: QueryOptionRule.of(QueryOptionPresence.mayCarry, [
+                  'replace',
+                ])!,
+              },
+            )!,
+          ],
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('RefusesOverwriteBy.of', () {
+    test('refuses a word that is not letters only', () {
+      expect(RefusesOverwriteBy.of(conflict, ''), isNull);
+      expect(RefusesOverwriteBy.of(conflict, 'fail,replace'), isNull);
+      expect(RefusesOverwriteBy.of(conflict, 'fa il'), isNull);
+    });
+  });
+
+  group('a create row on the wire', () {
+    Map<String, Object?> object(Object? value) => switch (value) {
+      final Map<String, Object?> map => map,
+      _ => fail('$value is not a JSON object'),
+    };
+
+    Map<String, Object?> plain(Object value) =>
+        object(jsonDecode(jsonEncode(value)));
+
+    RulesTable withRow(Map<String, Object?> row) => RulesTable.fromJson(
+      JsonObject.decode(
+        jsonEncode({
+          ...plain(table(const [])!.toJson()),
+          'rules': [row],
+        }),
+      ),
+    );
+
+    Map<String, Object?> createRowJson() =>
+        plain(rules.rules.rules.first.toJson());
+
+    Map<String, Object?> grantOf(Map<String, Object?> row) =>
+        object(object(row['allows'])['grant']);
+
+    test('reads back as it was written', () {
+      final back = withRow(createRowJson());
+      expect(back.rules.single, isA<MayCreateFromBuiltFile>());
+      expect(
+        (back.rules.single as MayCreateFromBuiltFile).grant,
+        grantIn('01W'),
+      );
+    });
+
+    test('writes the patterns as written, without the pinned option', () {
+      final grant = grantOf(createRowJson());
+      expect(grant['refusesOverwriteBy'], {
+        'option': '@microsoft.graph.conflictBehavior',
+        'word': 'fail',
+      });
+      expect(grant['patterns'], [
+        {
+          'path': '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
+          'queryOptions': <Object?>[],
+        },
+      ]);
+      expect(grant['sendsBuiltFile'], {'mostBytes': 4 * 1024 * 1024});
+    });
+
+    test('refuses each way a grant could be wrong', () {
+      // Each change, and what its refusal must name, so none passes for a
+      // reason other than the one it is about.
+      final bad = <String, (void Function(Map<String, Object?>), String)>{
+        'no refusesOverwriteBy': (
+          (g) => g.remove('refusesOverwriteBy'),
+          'grant.refusesOverwriteBy',
+        ),
+        'a word that is not letters': (
+          (g) => g['refusesOverwriteBy'] = {'option': '@a.b', 'word': 'f l'},
+          'refusesOverwriteBy.word: not a word',
+        ),
+        'an option that is no option name': (
+          (g) => g['refusesOverwriteBy'] = {'option': 'a b', 'word': 'fail'},
+          'refusesOverwriteBy.option: not a query option name',
+        ),
+        'a pattern naming the pinned option': (
+          (g) => g['patterns'] = [
+            {
+              'path': '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
+              'queryOptions': [
+                {
+                  'name': '@microsoft.graph.conflictBehavior',
+                  'presence': 'mustCarry',
+                  'wordsFrom': ['fail'],
+                },
+              ],
+            },
+          ],
+          'names the option refusesOverwriteBy pins, in some case',
+        ),
+        'a pattern naming the pinned option in another case': (
+          (g) => g['patterns'] = [
+            {
+              'path': '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
+              'queryOptions': [
+                {
+                  'name': '@Microsoft.Graph.CONFLICTBEHAVIOR',
+                  'presence': 'mayCarry',
+                  'wordsFrom': ['replace'],
+                },
+              ],
+            },
+          ],
+          'names the option refusesOverwriteBy pins, in some case',
+        ),
+        'a pattern spelled with an escape': (
+          (g) => g['patterns'] = [
+            {
+              'path': '/v1.0/drives/b!d_1/items/01W%3A/{name}:/content',
+              'queryOptions': <Object?>[],
+            },
+          ],
+          'spells a literal or suffix with an escape',
+        ),
+        'no pattern': (
+          (g) => g['patterns'] = <Object?>[],
+          'patterns: names no pattern',
+        ),
+        'no cap on the built file': (
+          (g) => g.remove('sendsBuiltFile'),
+          'grant.sendsBuiltFile',
+        ),
+        'a cap of nothing': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 0},
+          'sendsBuiltFile.mostBytes` is not a whole number from 1',
+        ),
+        'a cap past the largest': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 16 * 1024 * 1024 + 1},
+          'sendsBuiltFile.mostBytes` is not a whole number from 1',
+        ),
+        'a builder, which a create row no longer names': (
+          (g) => g['buildsBody'] = <String, Object?>{},
+          'a key it does not know',
+        ),
+        'the whole answer kept': (
+          (g) => g['keeps'] = {'rule': 'wholeBody'},
+          'keeps: not jsonFields without morePages',
+        ),
+        'whether more pages kept': (
+          (g) => object(g['keeps'])['morePages'] = true,
+          'keeps: not jsonFields without morePages',
+        ),
+        'a goesAs in place of an account': (
+          (g) => g
+            ..remove('account')
+            ..['goesAs'] = {'kind': 'nobody'},
+          'a key it does not know',
+        ),
+        'a key it does not know': (
+          (g) => g['redirects'] = true,
+          'a key it does not know',
+        ),
+      };
+      for (final MapEntry(key: why, value: (change, names)) in bad.entries) {
+        final row = createRowJson();
+        change(grantOf(row));
+        expect(
+          () => withRow(row),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(names),
+            ),
+          ),
+          reason: why,
+        );
+      }
+    });
+  });
+}

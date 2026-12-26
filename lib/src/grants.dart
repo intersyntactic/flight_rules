@@ -2,19 +2,22 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
-import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show
-        PostEndpoint,
-        PostsThroughDriverToAddress,
-        PostsUnderWebAddress,
-        PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
+        ChangingMethod,
         FollowsNoRedirect,
+        KeepsJsonFields,
+        KeepsWholeBody,
+        SavesBodyToFile,
+        SendsBuiltFile,
         RedirectRule,
         RedirectsStayUnder,
         ResponseBodyRule,
+        decodeSavesBodyToFile,
+        decodeSendsBuiltFile,
         decodeResponseBodyRule,
+        encodeSavesBodyToFile,
+        encodeSendsBuiltFile,
         encodeResponseBodyRule;
 
 import 'path_pattern.dart';
@@ -22,20 +25,39 @@ import 'read_strictly.dart';
 
 /// A grant to fetch [from] somewhere, going as [goesAs], keeping what
 /// [keeps] lets through of each response: one grant, never the addresses
-/// alone, since every bot of a kind reads from the same sites.
+/// alone, since every bot of a kind reads from the same sites. With
+/// [savesToFile], a fetch instead saves the body to a file the trajectory
+/// never reads, of at most that rule's bytes, and keeps none of it.
 final class GrantToFetch {
-  const GrantToFetch(this.from, this.goesAs, {required this.keeps});
+  const GrantToFetch(
+    this.from,
+    this.goesAs, {
+    required this.keeps,
+    this.savesToFile,
+  });
 
   /// [json] read back, strictly: a key it does not know, or a part that is
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
   static GrantToFetch fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'from', 'goesAs', 'keeps'});
+    for (final removed in _RemovedFetchKey.values) {
+      if (json.has(removed.name)) {
+        throw refused(
+          '$field.${removed.name}',
+          '${removed.name} was removed in 0.33.0: a fetch saves to a file '
+              '(savesToFile), and a runProgram row reads it',
+        );
+      }
+    }
+    exactly(field, json, const {'from', 'goesAs', 'keeps', 'savesToFile'});
     return GrantToFetch(
       WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
       GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
       keeps: readKeeps(json),
+      savesToFile: json.has('savesToFile')
+          ? decodeSavesBodyToFile(json.value('savesToFile'))
+          : null,
     );
   }
 
@@ -46,20 +68,27 @@ final class GrantToFetch {
   /// copies whole into the granted request.
   final ResponseBodyRule keeps;
 
+  /// How many bytes a fetch may save to a file; null when no fetch under
+  /// this grant saves one.
+  final SavesBodyToFile? savesToFile;
+
   @override
   bool operator ==(Object other) =>
       other is GrantToFetch &&
       other.from == from &&
       other.goesAs == goesAs &&
-      other.keeps == keeps;
+      other.keeps == keeps &&
+      other.savesToFile == savesToFile;
 
   @override
-  int get hashCode => Object.hash(from, goesAs, keeps);
+  int get hashCode => Object.hash(from, goesAs, keeps, savesToFile);
 
   JsonObject toJson() => JsonObject.of({
     'from': from._toJson(),
     'goesAs': goesAs._toJson(),
     'keeps': encodeResponseBodyRule(keeps),
+    if (savesToFile case final saves?)
+      'savesToFile': encodeSavesBodyToFile(saves),
   });
 }
 
@@ -190,23 +219,22 @@ final class FromPathsMatching extends WhereFetchesReadFrom {
   JsonObject _toJson() => JsonObject.of({
     'kind': _FromKind.pathsMatching.name,
     'origin': encodeOrigin(origin),
-    'patterns': [
-      for (final pattern in patterns)
-        {
-          'path': pattern.path,
-          'queryOptions': [
-            for (final MapEntry(key: name, value: rule)
-                in pattern.queryOptions.entries)
-              {
-                'name': name.value,
-                'presence': rule.presence.name,
-                'wordsFrom': [...rule.wordsFrom],
-              },
-          ],
-        },
-    ],
+    'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
   });
 }
+
+/// [pattern] as a rules file writes it.
+JsonObject _pathPatternToJson(PathPattern pattern) => JsonObject.of({
+  'path': pattern.path,
+  'queryOptions': [
+    for (final MapEntry(key: name, value: rule) in pattern.queryOptions.entries)
+      {
+        'name': name.value,
+        'presence': rule.presence.name,
+        'wordsFrom': [...rule.wordsFrom],
+      },
+  ],
+});
 
 /// [json] as a [PathPattern], read strictly.
 PathPattern _pathPatternFromJson(JsonObject json, String field) {
@@ -240,6 +268,221 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
   }
   return PathPattern.parse(json.string('path'), queryOptions: options) ??
       (throw refused('$field.path', 'not a path pattern'));
+}
+
+/// A grant to create things on [origin], at the paths one of [patterns]
+/// matches, as [account]: a PUT whose body is a built file, one a program
+/// made in the suit's `built/` folder, of at most [sendsBuiltFile]'s bytes,
+/// keeping what [keeps] lets through of the answer and following no
+/// redirect. Which program built it (a Word document from Markdown, say) is
+/// the program row's to decide, never this one's.
+///
+/// A PUT to a path that already holds something replaces it unless the
+/// site is told not to, and Graph replaces one by default. So the grant
+/// names, in [refusesOverwriteBy], the query option and word that tell its
+/// site to refuse instead, and every one of [patterns] must carry exactly
+/// that word under that option. Which option a site reads, and on which
+/// paths it honours it, is the operator's to know: a row naming the wrong
+/// option, or a pattern where the site ignores it, grants writes that
+/// replace.
+final class GrantToCreateFromBuiltFile {
+  const GrantToCreateFromBuiltFile._(
+    this.origin,
+    this.patterns,
+    this._pinned,
+    this.account,
+    this.sendsBuiltFile,
+    this.keeps,
+    this.refusesOverwriteBy,
+  );
+
+  /// The grant, or null when [patterns] names none, one of them names
+  /// [refusesOverwriteBy]'s option in any case or spells an escape, or
+  /// [keeps] keeps whether there are more pages, which no write keeps.
+  static GrantToCreateFromBuiltFile? of({
+    required Origin origin,
+    required Iterable<PathPattern> patterns,
+    required Account account,
+    required SendsBuiltFile sendsBuiltFile,
+    required KeepsJsonFields keeps,
+    required RefusesOverwriteBy refusesOverwriteBy,
+  }) {
+    final written = Set<PathPattern>.unmodifiable(patterns);
+    if (written.isEmpty || keeps.keepsWhetherMorePages) return null;
+    final pinned = <PathPattern>{};
+    for (final pattern in written) {
+      final narrowed = pinnedExactly(
+        pattern,
+        refusesOverwriteBy.option,
+        refusesOverwriteBy.word,
+      );
+      if (narrowed == null) return null;
+      pinned.add(narrowed);
+    }
+    return GrantToCreateFromBuiltFile._(
+      origin,
+      written,
+      Set.unmodifiable(pinned),
+      account,
+      sendsBuiltFile,
+      keeps,
+      refusesOverwriteBy,
+    );
+  }
+
+  /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
+  /// parts.
+  static GrantToCreateFromBuiltFile fromJson(JsonObject json, String field) {
+    exactly(field, json, const {
+      'origin',
+      'patterns',
+      'account',
+      'sendsBuiltFile',
+      'keeps',
+      'refusesOverwriteBy',
+    });
+    final refuses = RefusesOverwriteBy._fromJson(
+      json.object('refusesOverwriteBy'),
+      '$field.refusesOverwriteBy',
+    );
+    final patterns = [
+      for (final (i, pattern) in json.objects('patterns').indexed)
+        _pathPatternFromJson(pattern, '$field.patterns[$i]'),
+    ];
+    if (patterns.isEmpty) throw refused('$field.patterns', 'names no pattern');
+    for (final (i, pattern) in patterns.indexed) {
+      if (spellsAnEscape(pattern)) {
+        throw refused(
+          '$field.patterns[$i].path',
+          'spells a literal or suffix with an escape',
+        );
+      }
+      // The word and the spelling are already checked, so only naming the
+      // option, in any case, makes the pin fail.
+      if (pinnedExactly(pattern, refuses.option, refuses.word) == null) {
+        throw refused(
+          '$field.patterns[$i].queryOptions',
+          'names the option refusesOverwriteBy pins, in some case',
+        );
+      }
+    }
+    final sends = decodeSendsBuiltFile(json.value('sendsBuiltFile'));
+    final jsonFields = switch (readKeeps(json)) {
+      final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
+      KeepsJsonFields() || KeepsWholeBody() => throw refused(
+        '$field.keeps',
+        'not jsonFields without morePages',
+      ),
+    };
+    // Every way of() refuses is refused above, each naming its field.
+    return of(
+          origin: decodeOrigin(json.value('origin')),
+          patterns: patterns,
+          account: decodeAccount(json.raw('account'), '$field.account'),
+          sendsBuiltFile: sends,
+          keeps: jsonFields,
+          refusesOverwriteBy: refuses,
+        ) ??
+        (throw refused(field, 'not a grant to create from a built file'));
+  }
+
+  final Origin origin;
+
+  /// The paths something may be created at, as written. A write matches
+  /// one only also carrying [refusesOverwriteBy]'s option once, with
+  /// exactly its word.
+  final Set<PathPattern> patterns;
+
+  /// [patterns], each also carrying [refusesOverwriteBy] exactly. Never
+  /// handed out, since a rules file can't hold that exactness.
+  final Set<PathPattern> _pinned;
+
+  /// Who every write under this grant goes as. A write is always someone's,
+  /// so it is never nobody, and never a pool's leased bot.
+  final Account account;
+
+  /// How many bytes the built file sent may hold.
+  final SendsBuiltFile sendsBuiltFile;
+
+  /// What of the site's answer reaches the trajectory.
+  final KeepsJsonFields keeps;
+
+  final RefusesOverwriteBy refusesOverwriteBy;
+
+  /// Whether a write to [path] on [site] is one this grant covers.
+  bool covers(Origin site, WebPath path) =>
+      site == origin && _pinned.any((pattern) => pattern.matches(path));
+
+  /// Whether some write could be covered by both this and [other].
+  bool sharesAPathWith(GrantToCreateFromBuiltFile other) =>
+      origin == other.origin &&
+      _pinned.any((pattern) => other._pinned.any(pattern.sharesAPathWith));
+
+  @override
+  bool operator ==(Object other) =>
+      other is GrantToCreateFromBuiltFile &&
+      other.origin == origin &&
+      other.patterns.length == patterns.length &&
+      other.patterns.containsAll(patterns) &&
+      other.account == account &&
+      other.sendsBuiltFile == sendsBuiltFile &&
+      other.keeps == keeps &&
+      other.refusesOverwriteBy == refusesOverwriteBy;
+
+  @override
+  int get hashCode => Object.hash(
+    origin,
+    Object.hashAllUnordered(patterns),
+    account,
+    sendsBuiltFile,
+    keeps,
+    refusesOverwriteBy,
+  );
+
+  JsonObject toJson() => JsonObject.of({
+    'origin': encodeOrigin(origin),
+    'patterns': [for (final pattern in patterns) _pathPatternToJson(pattern)],
+    'account': encodeAccount(account),
+    'sendsBuiltFile': encodeSendsBuiltFile(sendsBuiltFile),
+    'keeps': encodeResponseBodyRule(keeps),
+    'refusesOverwriteBy': refusesOverwriteBy._toJson(),
+  });
+}
+
+/// The query [option] whose value [word] tells a site to refuse a write to
+/// a path that already holds something, rather than replace it: for Graph,
+/// `@microsoft.graph.conflictBehavior` and `fail`.
+final class RefusesOverwriteBy {
+  const RefusesOverwriteBy._(this.option, this.word);
+
+  /// The pair, or null unless [word] is letters only.
+  static RefusesOverwriteBy? of(QueryOptionName option, String word) =>
+      QueryOptionRule.of(QueryOptionPresence.mustCarry, [word]) == null
+      ? null
+      : RefusesOverwriteBy._(option, word);
+
+  static RefusesOverwriteBy _fromJson(JsonObject json, String field) {
+    exactly(field, json, const {'option', 'word'});
+    final option =
+        QueryOptionName.parse(json.string('option')) ??
+        (throw refused('$field.option', 'not a query option name'));
+    return of(option, json.string('word')) ??
+        (throw refused('$field.word', 'not a word'));
+  }
+
+  final QueryOptionName option;
+  final String word;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RefusesOverwriteBy &&
+      other.option == option &&
+      other.word == word;
+
+  @override
+  int get hashCode => Object.hash(option, word);
+
+  JsonObject _toJson() => JsonObject.of({'option': option.value, 'word': word});
 }
 
 /// The tag a [WhereFetchesReadFrom] carries on the wire.
@@ -285,9 +528,9 @@ final class GrantToMakeWebRequests {
   });
 }
 
-/// Where web requests may go: [ToAddressesUnder] a prefix the rules name,
-/// or [ToTrajectoryConversation], wherever the trajectory posts into its own
-/// conversation.
+/// Where web requests may go: [ToAddressesUnder] a prefix the rules name.
+/// A post never goes as a web request a grant lets through: it goes under
+/// a post shape, by a `MayPost` row.
 sealed class WhereWebRequestsGo {
   const WhereWebRequestsGo();
 
@@ -298,44 +541,21 @@ sealed class WhereWebRequestsGo {
         return ToAddressesUnder(
           _addressPrefixFromJson(json.object('prefix'), '$field.prefix'),
         );
-      case _WhereKind.trajectoryConversation:
-        exactly(field, json, const {'kind', 'onOneOf'});
-        return ToTrajectoryConversation.of([
-              for (final origin in json.value('onOneOf').asList())
-                decodeOrigin(origin),
-            ]) ??
-            (throw refused('$field.onOneOf', 'names no origin'));
     }
   }
 
   /// The redirects a request to [path] on [site] may follow when it goes
   /// here, or null when it doesn't go here. The rule is this grant's own
   /// limit, carried whole, never one derived from the path.
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  );
+  RedirectRule? redirectsFor(Origin site, WebPath path);
 
-  /// Whether some request could go both here and to [other]. A post
-  /// endpoint is known only from the event that starts a trajectory, so one
-  /// on an origin a prefix is on counts as sharing an address with it.
+  /// Whether a request sent with [method] may go here.
+  bool allows(ChangingMethod method);
+
+  /// Whether some request could go both here and to [other].
   bool sharesAnAddressWith(WhereWebRequestsGo other) => switch ((this, other)) {
     (ToAddressesUnder(prefix: final a), ToAddressesUnder(prefix: final b)) =>
       a.origin == b.origin && prefixesMeet(a.pathPrefix, b.pathPrefix),
-    (
-      ToAddressesUnder(:final prefix),
-      ToTrajectoryConversation(:final onOneOf),
-    ) ||
-    (
-      ToTrajectoryConversation(:final onOneOf),
-      ToAddressesUnder(:final prefix),
-    ) => onOneOf.contains(prefix.origin),
-    (
-      ToTrajectoryConversation(onOneOf: final mine),
-      ToTrajectoryConversation(onOneOf: final theirs),
-    ) =>
-      mine.any(theirs.contains),
   };
 
   JsonObject _toJson();
@@ -349,11 +569,13 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
 
   /// A redirect stays under exactly [prefix].
   @override
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
+  RedirectRule? redirectsFor(Origin site, WebPath path) =>
+      prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
+
+  /// Every method, DELETE and PATCH included: no row names its methods
+  /// yet, so a row under a prefix lets out whatever a request there does.
+  @override
+  bool allows(ChangingMethod method) => true;
 
   @override
   bool operator ==(Object other) =>
@@ -369,61 +591,8 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
   });
 }
 
-/// Requests go under the post endpoint of the event that started the
-/// trajectory, when that endpoint is on one of [onOneOf]. One row covers
-/// every trajectory its `where` covers, while each trajectory's conversation is its
-/// own, so a grant can't name the conversation. The
-/// endpoint comes from the inbound event, so the rules name the origins it
-/// may be on, never leaving them open.
-final class ToTrajectoryConversation extends WhereWebRequestsGo {
-  const ToTrajectoryConversation._(this.onOneOf);
-
-  /// The grant's destination, or null when [onOneOf] names no origin.
-  static ToTrajectoryConversation? of(Iterable<Origin> onOneOf) {
-    final origins = Set<Origin>.unmodifiable(onOneOf);
-    return origins.isEmpty ? null : ToTrajectoryConversation._(origins);
-  }
-
-  final Set<Origin> onOneOf;
-
-  /// A redirect stays under exactly the endpoint's own prefix.
-  @override
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  ) => switch (postEndpoint) {
-    PostsUnderWebAddress(:final prefix)
-        when onOneOf.contains(postEndpoint.origin) &&
-            postEndpoint.admitsAddress(site, path) =>
-      RedirectsStayUnder(prefix),
-    // These endpoints name the conversation in the request's body, which
-    // these rules never read, so no raw request to one is confined to it.
-    // A driver endpoint takes no web request at all: its driver sends.
-    PostsUnderWebAddress() ||
-    PostsWithPinnedBodyFields() ||
-    PostsThroughDriverToAddress() ||
-    null => null,
-  };
-
-  @override
-  bool operator ==(Object other) =>
-      other is ToTrajectoryConversation &&
-      other.onOneOf.length == onOneOf.length &&
-      other.onOneOf.containsAll(onOneOf);
-
-  @override
-  int get hashCode => Object.hashAllUnordered(onOneOf);
-
-  @override
-  JsonObject _toJson() => JsonObject.of({
-    'kind': _WhereKind.trajectoryConversation.name,
-    'onOneOf': [for (final origin in onOneOf) encodeOrigin(origin)],
-  });
-}
-
 /// The tag a [WhereWebRequestsGo] carries on the wire.
-enum _WhereKind { addressesUnder, trajectoryConversation }
+enum _WhereKind { addressesUnder }
 
 /// [json] as an [AddressPrefix], read strictly: is_effects' reader skips a
 /// key it does not know.
@@ -440,6 +609,10 @@ AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
 /// account", here or on the wire.
 sealed class GoesAs {
   const GoesAs();
+
+  /// [json] read back, strictly, as [toJson] writes it.
+  static GoesAs fromJson(JsonObject json, String field) =>
+      _fromJson(json, field);
 
   static GoesAs _fromJson(JsonObject json, String field) {
     switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
@@ -458,6 +631,9 @@ sealed class GoesAs {
         return const GoesAsNobody();
     }
   }
+
+  /// The grant as a rules file writes it.
+  JsonObject toJson() => _toJson();
 
   JsonObject _toJson();
 }
@@ -522,3 +698,7 @@ final class GoesAsNobody extends GoesAs {
 
 /// The tag a [GoesAs] carries on the wire.
 enum _GoesAsKind { account, botLeasedFrom, nobody }
+
+/// Keys a fetch grant no longer takes, refused by name so an operator
+/// reading the refusal sees what replaced them.
+enum _RemovedFetchKey { readsText, readsWordText }

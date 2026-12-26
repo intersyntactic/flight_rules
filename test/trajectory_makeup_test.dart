@@ -5,7 +5,9 @@ import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart
     show ProgramName;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_tool_definition_vocabulary/is_tool_definition_vocabulary.dart'
-    show OneActionTool, ProposalCheck, ToolName;
+    show ActionName, Input, OneActionTool, ProposalCheck, ToolName;
+import 'package:is_tool_expression_vocabulary/is_tool_expression_vocabulary.dart'
+    show Literal, Text;
 import 'package:test/test.dart';
 
 import 'one_action_tools.dart';
@@ -60,6 +62,69 @@ void main() {
       jsonEncode(back.givenTools[ToolName.of('read_report')]!.toJson()),
       jsonEncode(readReport.toJson()),
     );
+  });
+
+  final markdownToDocx = ProgramName.parse('markdown_to_docx')!;
+  final writeDocx = OneActionTool.run(
+    name: ToolName.of('write_docx'),
+    description: 'Writes a Word document from Markdown.',
+    input: Input.none,
+    program: markdownToDocx,
+    actionInput: Literal(Text('# Q3')),
+  );
+
+  group('a run tool whose program the makeup may not run', () {
+    test('is refused when the makeup is made', () {
+      expect(makeup(mayRun: [git], tools: [listFolder, writeDocx]), isNull);
+    });
+
+    test('is allowed when the makeup may run any program', () {
+      expect(
+        TrajectoryMakeup.runningAnyProgram(
+          programsNetwork: ProgramsNetwork.noNetworkOfTheirOwn,
+          programsItNeeds: const [],
+          givenTools: [writeDocx],
+        ),
+        isNotNull,
+      );
+    });
+
+    test('is refused when read, naming the tool', () {
+      final wire = makeup(
+        mayRun: [git, markdownToDocx],
+        tools: [listFolder, writeDocx],
+      )!.toJson().asUncheckedMap();
+      final json = {
+        ...wire,
+        'programsItMayRun': ['git'],
+      };
+      expect(
+        () => TrajectoryMakeup.fromJson(
+          check: ProposalCheck.none,
+          vouched(JsonObject.decode(jsonEncode(json))),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'trajectoryMakeup.givenTools[1]: '
+                'runs a program not in programsItMayRun',
+          ),
+        ),
+      );
+    });
+  });
+
+  test('a makeup giving a run tool reads back, program and all', () {
+    final written = makeup(mayRun: [markdownToDocx], tools: [writeDocx])!;
+    final back = TrajectoryMakeup.fromJson(
+      check: ProposalCheck.none,
+      vouched(JsonObject.decode(jsonEncode(written.toJson()))),
+    );
+    final tool = back.givenTools[ToolName.of('write_docx')]!;
+    expect(tool.action, ActionName.parse('run'));
+    expect(tool.program, markdownToDocx);
+    expect(jsonEncode(tool.toJson()), jsonEncode(writeDocx.toJson()));
   });
 
   group("each given tool's proposal goes to the check", () {

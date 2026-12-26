@@ -212,20 +212,43 @@ Each kind of row is its own class, named for what it grants:
 - `MaySendToMission(to)`: a message may cross to the mission `to`
   (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
 - `MayFetch(grant)` and `MayMakeWebRequests(grant)`: the `GrantToFetch` and
-  `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
+  `GrantToMakeWebRequests` grants, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
-  is_tool_definition_vocabulary.
-- `MayPostThroughDriver(goesAs)`: the trajectory may post as the account
-  `goesAs` through a driver that sends to an address, such as a WhatsApp
-  linked device (is_conversation_vocabulary's
-  `PostsThroughDriverToAddress`). It covers only a post whose endpoint's
-  address is the trajectory's own. `postGrantFor` is the only place that
-  check lives, and its answer names the destination, built from the
-  trajectory's address, so the airlock sends only where it was told. A post is always sent as
-  someone, so `goesAs` is an account, never nobody. When two driver rows
-  cover a post, the first in the table decides which account sends. A row
-  names no external system, since an address carries none as a type yet;
-  that waits for a second driver.
+  is_tool_definition_vocabulary. A fetch grant may add `savesToFile` (a
+  byte cap): such a row only saves bodies to files the trajectory never
+  reads, answered by `savingToFileGrantFor` from the row `fetchGrantFor`
+  would choose, and `fetchGrantFor` refuses every plain fetch it covers, so
+  its `keeps` never lets the document's bytes out. A web-request grant answers every
+  method under its prefix, until rows name their methods.
+- `MayCreateFromBuiltFile(grant)`: the trajectory may create, never
+  replace, at the paths the grant's patterns match, by a PUT whose body is
+  a built file of at most the grant's bytes. Every pattern must
+  carry the grant's `refusesOverwriteBy` option exactly once, with exactly
+  its word, so the site refuses a write where something already is. Only
+  `createFromBuiltFileGrantFor` answers from it.
+- `MayRunProgram(grant)`: the trajectory may run the grant's program, its
+  makeup allowing it too, with stdin as the grant allows, arguments only
+  its whole-number flags, in the driver's root, its stdout routed and its
+  time bounded as the row says. Only `runGrantFor` answers from it.
+- `MayPost(goesAs, shape)`: the trajectory may post into its own
+  conversation as `goesAs` (an account, or a pool's leased bot, never
+  nobody), drawn in the table's post shape named `shape`. Shapes are data
+  a connector declares and each agency signs once (Nick, 19 Dec 08:43); a
+  connector may publish several for one platform, such as Slack with link
+  previews on or off, and the agency's row names the one it signed (Nick,
+  19 Dec 08:48). The relay vouches only the endpoint's pinned values, so
+  this row is the only place a shape is chosen. A shape fits the endpoints
+  of its `platform` that pin exactly its pin names, so a Slack direct
+  message (`channel`) and a Slack thread (`channel`, `thread_ts`) each
+  need a shape, and an agency can sign both. Two post rows that could
+  cover one trajectory with shapes fitting the same endpoints are
+  refused, whatever each goes as, so no order among rows ever picks the
+  shape or the account. A row can't name a shape for another platform's
+  conversation, since it covers only endpoints its shape fits.
+  `postGrantFor` answers with the shape, the endpoint, the account, the
+  row and the version, and only when the shape admits the endpoint's
+  values, such as a pinned `serviceUrl` lying under one of its `within`
+  prefixes.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
@@ -420,11 +443,15 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v5",
+  "format": "v6",
   "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"account": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
+  "postShapes": {"slack_no_previews": {"platform": "slack", "…": "…"}},
   "rules": [
+    {"name": "posts-on-slack", "where": "anywhere",
+     "allows": {"kind": "post", "goesAs": {"kind": "account", "account": "hart-bot"},
+                "shape": "slack_no_previews"}},
     {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
      "allows": {"kind": "chooseCallSettings", "account": "claude-team",
                 "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
@@ -497,9 +524,9 @@ second function to match it.
   `webRequestsGrantFor` return the row's `RuleName` and the rules version
   rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
-- **`ToTrajectoryConversation` stays relative to the trajectory.** It names wherever the
-  trajectory posts into its own conversation, so one row covers
-  every trajectory its `where` covers, each reaching its own endpoint.
+- **A post row stays relative to the trajectory.** It names a shape, never
+  a conversation, so one row covers every trajectory its `where` covers,
+  each posting to the endpoint its own start was vouched with.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and
   will keep calling it), and the person learns why a tool that worked

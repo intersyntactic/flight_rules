@@ -46,7 +46,7 @@ void main() {
   TrajectoryAddress trajectoryAt(
     AddressInExternalSystem thread,
     AddressInExternalSystem? channel,
-  ) => (address: thread, containingAddress: channel);
+  ) => (address: thread, containingAddress: channel, postEndpoint: null);
 
   MayChooseCallSettings choose(
     String name, {
@@ -77,10 +77,11 @@ void main() {
   JsonObject tableJson(List<Object?> rules, {Object? people}) =>
       JsonObject.decode(
         jsonEncode({
-          'format': 'v5',
+          'format': 'v6',
           'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': starting.toJson(),
           'people': people ?? {},
+          'postShapes': <String, Object?>{},
           'rules': rules,
         }),
       );
@@ -103,9 +104,10 @@ void main() {
     test('are required', () {
       final without = JsonObject.decode(
         jsonEncode({
-          'format': 'v5',
+          'format': 'v6',
           'startingModel': starting.toJson(),
           'people': <String, Object?>{},
+          'postShapes': <String, Object?>{},
           'rules': <Object?>[],
         }),
       );

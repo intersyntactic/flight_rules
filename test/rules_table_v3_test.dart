@@ -77,10 +77,11 @@ void main() {
       RulesTable.fromJson(JsonObject.decode(jsonEncode(table.toJson())));
   JsonObject tableJson(List<Object?> rules) => JsonObject.decode(
     jsonEncode({
-      'format': 'v5',
+      'format': 'v6',
       'askWhetherToGoOn': askWhetherToGoOnWords,
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
+      'postShapes': <String, Object?>{},
       'rules': rules,
     }),
   );
@@ -92,8 +93,16 @@ void main() {
     final drivePath = path(
       '/v1.0/drives/b!team/items/01F:/report.pdf:/content',
     );
-    final inFinance = (address: finance, containingAddress: null);
-    final inLegal = (address: legal, containingAddress: null);
+    final inFinance = (
+      address: finance,
+      containingAddress: null,
+      postEndpoint: null,
+    );
+    final inLegal = (
+      address: legal,
+      containingAddress: null,
+      postEndpoint: null,
+    );
     ({
       RuleName row,
       EntryId version,
@@ -344,8 +353,16 @@ void main() {
         keeps: namesOnly,
       ),
     ]);
-    final inFinance = (address: finance, containingAddress: null);
-    final inLegal = (address: legal, containingAddress: null);
+    final inFinance = (
+      address: finance,
+      containingAddress: null,
+      postEndpoint: null,
+    );
+    final inLegal = (
+      address: legal,
+      containingAddress: null,
+      postEndpoint: null,
+    );
     final anyPath = path('/today');
 
     test(
@@ -380,7 +397,6 @@ void main() {
         anyPath,
         const GoesAsNobody(),
         pooled: const {},
-        postEndpoint: null,
         at: inFinance,
       );
       expect(granted?.row, row('request-anything'));
@@ -415,7 +431,6 @@ void main() {
           anyPath,
           GoesAsAccount(bot),
           pooled: const {},
-          postEndpoint: null,
           at: inFinance,
         ),
         isNull,
@@ -439,7 +454,6 @@ void main() {
           anyPath,
           const GoesAsNobody(),
           pooled: const {},
-          postEndpoint: null,
           at: inLegal,
         ),
         isNull,
