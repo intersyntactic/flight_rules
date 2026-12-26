@@ -93,8 +93,16 @@ void main() {
     final drivePath = path(
       '/v1.0/drives/b!team/items/01F:/report.pdf:/content',
     );
-    final inFinance = (address: finance, containingAddress: null);
-    final inLegal = (address: legal, containingAddress: null);
+    final inFinance = (
+      address: finance,
+      containingAddress: null,
+      postEndpoint: null,
+    );
+    final inLegal = (
+      address: legal,
+      containingAddress: null,
+      postEndpoint: null,
+    );
     ({
       RuleName row,
       EntryId version,
@@ -345,8 +353,16 @@ void main() {
         keeps: namesOnly,
       ),
     ]);
-    final inFinance = (address: finance, containingAddress: null);
-    final inLegal = (address: legal, containingAddress: null);
+    final inFinance = (
+      address: finance,
+      containingAddress: null,
+      postEndpoint: null,
+    );
+    final inLegal = (
+      address: legal,
+      containingAddress: null,
+      postEndpoint: null,
+    );
     final anyPath = path('/today');
 
     test(

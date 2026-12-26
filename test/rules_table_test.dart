@@ -46,7 +46,7 @@ void main() {
   TrajectoryAddress trajectoryAt(
     AddressInExternalSystem thread,
     AddressInExternalSystem? channel,
-  ) => (address: thread, containingAddress: channel);
+  ) => (address: thread, containingAddress: channel, postEndpoint: null);
 
   MayChooseCallSettings choose(
     String name, {

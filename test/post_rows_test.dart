@@ -59,17 +59,22 @@ void main() {
     rules: rows,
   );
 
+  /// The grant for a post to [endpoint] from a trajectory in [address]
+  /// (`finance` unless given), the two as one start entry names them.
   PostGrant? grantFor(
     RulesTable table,
     PostEndpoint endpoint, {
-    TrajectoryAddress? at,
+    AddressInExternalSystem? address,
     Map<BotPool, Account> leasedNow = const {},
     Set<Account> pooled = const {},
   }) => RulesVersion(entry, table).postGrantFor(
-    postEndpoint: endpoint,
     leasedNow: leasedNow,
     pooled: pooled,
-    at: at ?? (address: finance, containingAddress: null),
+    at: (
+      address: address ?? finance,
+      containingAddress: null,
+      postEndpoint: endpoint,
+    ),
   );
 
   group('a post', () {
@@ -89,11 +94,7 @@ void main() {
       expect(onSlack.row, RuleName.parse('posts-on-slack'));
       expect(onSlack.version, entry);
 
-      final onWhatsApp = grantFor(
-        both,
-        whatsAppEndpoint,
-        at: (address: cartChat, containingAddress: null),
-      )!;
+      final onWhatsApp = grantFor(both, whatsAppEndpoint, address: cartChat)!;
       expect(onWhatsApp.shape, whatsAppShape);
       expect(onWhatsApp.account, cartCoach);
       expect(onWhatsApp.row, RuleName.parse('posts-on-whatsapp'));
@@ -101,23 +102,21 @@ void main() {
 
     test('is not granted on a platform no row has a shape for', () {
       final slackOnly = tableOf([row('posts-on-slack', slack)])!;
-      expect(
-        grantFor(
-          slackOnly,
-          whatsAppEndpoint,
-          at: (address: cartChat, containingAddress: null),
-        ),
-        isNull,
-      );
+      expect(grantFor(slackOnly, whatsAppEndpoint, address: cartChat), isNull);
     });
 
-    test('is not granted for no trajectory, whatever row fits', () {
+    test('is not granted for no trajectory, or one naming no endpoint, '
+        'whatever row fits', () {
+      final rules = RulesVersion(entry, both);
       expect(
-        RulesVersion(entry, both).postGrantFor(
-          postEndpoint: slackEndpoint,
+        rules.postGrantFor(leasedNow: const {}, pooled: const {}, at: null),
+        isNull,
+      );
+      expect(
+        rules.postGrantFor(
           leasedNow: const {},
           pooled: const {},
-          at: null,
+          at: (address: finance, containingAddress: null, postEndpoint: null),
         ),
         isNull,
       );
@@ -127,14 +126,7 @@ void main() {
         "trajectory's address", () {
       // A row fits the WhatsApp endpoint, but the trajectory is in Slack.
       expect(grantFor(both, whatsAppEndpoint), isNull);
-      expect(
-        grantFor(
-          both,
-          slackEndpoint,
-          at: (address: cartChat, containingAddress: null),
-        ),
-        isNull,
-      );
+      expect(grantFor(both, slackEndpoint, address: cartChat), isNull);
     });
 
     test('is not granted when the endpoint pins other values than the '
@@ -150,14 +142,7 @@ void main() {
         row('posts-in-finance', slack, where: InMission(finance)),
       ])!;
       expect(grantFor(inFinance, slackEndpoint), isNotNull);
-      expect(
-        grantFor(
-          inFinance,
-          slackEndpoint,
-          at: (address: legal, containingAddress: null),
-        ),
-        isNull,
-      );
+      expect(grantFor(inFinance, slackEndpoint, address: legal), isNull);
     });
 
     test('goes as a pooled bot only by lease, never by name', () {
@@ -298,10 +283,13 @@ void main() {
         expect(back.postShapes[slackUnfurling]!.id, slackUnfurlingShape.id);
         expect(jsonEncode(back.toJson()), jsonEncode(table.toJson()));
         final post = RulesVersion(entry, back).postGrantFor(
-          postEndpoint: whatsAppEndpoint,
           leasedNow: const {},
           pooled: const {},
-          at: (address: cartChat, containingAddress: null),
+          at: (
+            address: cartChat,
+            containingAddress: null,
+            postEndpoint: whatsAppEndpoint,
+          ),
         );
         expect(post?.shape.id, whatsAppShape.id);
       });

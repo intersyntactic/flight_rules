@@ -127,7 +127,7 @@ newest.fetchGrantFor(graph,
     GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.postGrantFor(postEndpoint: startEntry.postEndpoint,
+newest.postGrantFor(
     leasedNow: leasedNow, pooled: pooled, at: trajectoryAddress);
     // the shape to draw the post in, the account it goes as, its row
 ```
@@ -322,7 +322,8 @@ as a bot leased to another.
   refuses two post rows that could cover one trajectory with shapes that
   fit the same endpoints, whatever each goes as, and a row naming a shape
   the table doesn't hold. `postGrantFor` takes the trajectory's
-  `PostEndpoint` from the relay's vouched admission and answers with the
+  `PostEndpoint` inside its `TrajectoryAddress`, which the caller builds
+  from the one start entry naming both, and answers with the
   one row whose shape fits it, only when the shape admits the endpoint's
   values too: the shape, `to` (the endpoint
   itself), the account, the row and the version. The flight director

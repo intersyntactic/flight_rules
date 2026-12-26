@@ -34,9 +34,13 @@ import 'read_strictly.dart';
 /// Where a trajectory's conversation is: its own [address], and the
 /// [containingAddress] it sits inside, such as a thread's channel, or null
 /// for a chat with no threads. The two are what [missionAddress] takes.
+/// [postEndpoint] is where posts into that conversation go, or null when
+/// its relay named none. All three come from the one entry that started the
+/// trajectory, so a post can't be aimed at another trajectory's endpoint.
 typedef TrajectoryAddress = ({
   AddressInExternalSystem address,
   AddressInExternalSystem? containingAddress,
+  PostEndpoint? postEndpoint,
 });
 
 /// A post the rules allow: drawn in [shape], sent to [to] as [account],
@@ -1875,33 +1879,35 @@ final class RulesVersion {
     return null;
   }
 
-  /// The shape and account a post to [postEndpoint] may go in and as, for
-  /// a trajectory at [at]; null when it may not. Null too when [at] is
-  /// null, since only a trajectory's own conversation takes a post, and when
-  /// [postEndpoint] is on another platform than [at]'s address. Which
-  /// conversation on that platform the endpoint is, the caller vouches.
+  /// The shape and account a post into the conversation of the trajectory
+  /// at [at] may go in and as; null when it may not. Null too when [at] is
+  /// null or names no [TrajectoryAddress.postEndpoint], since only a
+  /// trajectory's own conversation takes a post, and when that endpoint is
+  /// on another platform than [at]'s address.
   ///
-  /// The one [MayPost] row covering [at] whose shape fits [postEndpoint]
+  /// The one [MayPost] row covering [at] whose shape fits the endpoint
   /// answers: a shape of its platform pinning exactly the names it holds,
   /// and only when the shape admits the values too. The table holds at
   /// most one such row, so no order among rows decides the shape. A row going as a
   /// named account answers only when that account is in no pool; one going
   /// as a pool's leased bot answers with the bot in [leasedNow], and not at
-  /// all when there is none. `to` is [postEndpoint] itself, which the
-  /// caller takes from the relay's vouched admission of the event that
-  /// started the trajectory, never from what the agent proposes.
+  /// all when there is none. `to` is [at]'s endpoint, which the caller
+  /// reads with its address from the relay's vouched admission of the event
+  /// that started the trajectory, never from what the agent proposes.
   ///
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] is each bot this trajectory
   /// holds a lease on right now, by the pool it came from; [pooled] is as
   /// [webRequestsGrantForMethod] takes it.
   PostGrant? postGrantFor({
-    required PostEndpoint postEndpoint,
     required Map<BotPool, Account> leasedNow,
     required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
-    if (at == null || at.address.platform != postEndpoint.platform) {
+    final postEndpoint = at?.postEndpoint;
+    if (at == null ||
+        postEndpoint == null ||
+        at.address.platform != postEndpoint.platform) {
       return null;
     }
     for (final rule in rules.rules) {
