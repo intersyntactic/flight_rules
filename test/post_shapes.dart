@@ -48,6 +48,8 @@ Map<String, Object?> slackShapeJson({
   )!.toJson(),
 };
 
+/// The WhatsApp Cloud shape whatsapp_business_connector declares, copied
+/// from its `whatsAppCloudShapeJson` with link previews off.
 Map<String, Object?> whatsAppShapeJson() => {
   'platform': 'whatsapp-business',
   'address': {
@@ -63,6 +65,7 @@ Map<String, Object?> whatsAppShapeJson() => {
     'message': {
       'object': {
         'messaging_product': {'literal': 'whatsapp'},
+        'recipient_type': {'pinned': 'recipient_type'},
         'to': {'pinned': 'to'},
         'type': {'literal': 'text'},
         'text': {
@@ -70,6 +73,7 @@ Map<String, Object?> whatsAppShapeJson() => {
             'body': {
               'text': {'escape': 'none', 'maxLength': 4096, 'nonEmpty': true},
             },
+            'preview_url': {'literal': false},
           },
         },
       },
@@ -78,9 +82,13 @@ Map<String, Object?> whatsAppShapeJson() => {
   'body': 'message',
   'maxRequestsPerPost': 10,
   'response': CreationReadingRule.of(
-    refusingStatuses: [RefusingStatus.parse(400)!],
+    refusingStatuses: [
+      for (final code in const [400, 401, 403, 404, 429])
+        RefusingStatus.parse(code)!,
+    ],
     createdAt: _pathOf(['messages', 0, 'id']),
   )!.toJson(),
+  'footerJoin': '\n\n',
 };
 
 PostShape shapeOf(Map<String, Object?> json) =>
@@ -99,5 +107,9 @@ final slackEndpoint = PostEndpoint.of(PlatformName.parse('slack')!, {
 
 final whatsAppEndpoint = PostEndpoint.of(
   PlatformName.parse('whatsapp-business')!,
-  {pin('phone_number_id'): '106540352242922', pin('to'): '61400000001'},
+  {
+    pin('phone_number_id'): '106540352242922',
+    pin('recipient_type'): 'individual',
+    pin('to'): '61400000001',
+  },
 )!;
