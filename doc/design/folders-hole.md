@@ -138,6 +138,8 @@ share_point_connector probed Graph at 07:49Z on 25 Dec 2026, as
 `ens-cam-docx-writer`, in a scratch folder deleted afterwards. The full
 write-up is
 https://github.com/intersyntactic/share_point_connector/blob/main/doc/graph-wall-probe-2026-12-25.md.
+The `%23` row comes from a re-run at 06:18Z on 26 Dec, written up in
+https://github.com/intersyntactic/share_point_connector/pull/16.
 
 | Request | Graph's answer |
 |---|---|
@@ -151,7 +153,7 @@ https://github.com/intersyntactic/share_point_connector/blob/main/doc/graph-wall
 | `CON` | 400 |
 | `_vti_x`: as a file / as a folder on the way | 403 / 400 |
 | `%2F` or `%5C` in a name | 201: Graph makes a subfolder |
-| `%23` after a name | 201, and something new is created |
+| create-only PUT to `<existing>.docx%23x` | 201: a new file literally named `<existing>.docx#x`; the original unchanged |
 
 What follows for this design:
 
@@ -170,8 +172,9 @@ What follows for this design:
   path against a pattern stays exact: `items/P:/Reports/{name}` refuses
   `…/reports/x.docx` although Graph would take it as the same folder. That
   refusal is the safe direction, and it keeps one spelling per row.
-- **`%2F`, `%5C` and `%23` reach Graph as structure.** They make a subfolder
-  out of what was checked as one name. `PathSegment` already refuses `/`, `\`
+- **Graph decodes a name once.** `%2F` and `%5C` become separators, making a
+  subfolder out of what was checked as one name. `%23` becomes a literal `#`
+  in a new file's name, so it can't reach an existing file. `PathSegment` already refuses `/`, `\`
   and `#` in a decoded name, and `WebPath` refuses a lower-case `%2f`
   outright. A probe of 0.33.1 confirms that a `{name}` hole refuses
   `a%2Fb.docx`, `a%5Cb.docx` and `a%23b.docx`. Each `{folders}` segment gets
