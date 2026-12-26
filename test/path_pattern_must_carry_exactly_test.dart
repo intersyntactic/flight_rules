@@ -73,6 +73,175 @@ void main() {
     expect(matches('$base?%40microsoft.graph.conflictBehavior=FAIL'), isFalse);
   });
 
+  group('spelled as written', () {
+    final pinned = pinnedExactly(
+      PathPattern.parse('/v1.0/drives/D/items/P:/{name}:/content')!,
+      option,
+      'fail',
+    )!;
+    bool pinnedMatches(String raw) => pinned.matches(WebPath.parse(raw)!);
+
+    test('matches literals and the suffix as the pattern writes them', () {
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a.docx:/content?$fail'),
+        isTrue,
+      );
+    });
+
+    test('refuses an escaped colon in a literal or the suffix', () {
+      for (final raw in [
+        '/v1.0/drives/D/items/P%3A/a.docx%3A/content',
+        '/v1.0/drives/D/items/P:/a.docx%3A/content',
+        '/v1.0/drives/D/items/P%3A/a.docx:/content',
+      ]) {
+        expect(WebPath.parse('$raw?$fail'), isNotNull, reason: raw);
+        expect(pinnedMatches('$raw?$fail'), isFalse, reason: raw);
+      }
+    });
+
+    test('still decodes and checks the name itself', () {
+      expect(
+        pinnedMatches(
+          '/v1.0/drives/D/items/P:/Q3%20report%20%26%20plan.docx:/content?$fail',
+        ),
+        isTrue,
+      );
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a%3Ab.docx:/content?$fail'),
+        isFalse,
+        reason: 'a name holding a colon is refused, escaped or not',
+      );
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/:/content?$fail'),
+        isFalse,
+        reason: 'no name before the suffix',
+      );
+    });
+
+    test('refuses, never throws, when the suffix cuts an escape in two', () {
+      final budget = pinnedExactly(
+        PathPattern.parse(
+          '/v1.0/drives/D/items/P:/{name}Budget.xlsx:/content',
+        )!,
+        option,
+        'fail',
+      )!;
+      final cut = WebPath.parse(
+        '/v1.0/drives/D/items/P:/x%2Budget.xlsx:/content?$fail',
+      )!;
+      expect(budget.matches(cut), isFalse);
+      expect(
+        budget.matches(
+          WebPath.parse(
+            '/v1.0/drives/D/items/P:/Q3Budget.xlsx:/content?$fail',
+          )!,
+        ),
+        isTrue,
+      );
+    });
+
+    test('refuses a name ending in % before a suffix of hex digits', () {
+      final colon = pinnedExactly(
+        PathPattern.parse('/v1.0/drives/D/items/P:/{name}3A.txt:/content')!,
+        option,
+        'fail',
+      )!;
+      bool pinnedTxt(String name) => colon.matches(
+        WebPath.parse('/v1.0/drives/D/items/P:/${name}3A.txt:/content?$fail')!,
+      );
+      // `x%` then `3A` reads as `x:` to a site that decodes twice.
+      expect(pinnedTxt('x%25'), isFalse);
+      expect(pinnedTxt('x'), isTrue);
+      final plain = PathPattern.parse('/d/{name}3A.txt')!;
+      expect(plain.matches(WebPath.parse('/d/x%253A.txt')!), isFalse);
+      expect(plain.matches(WebPath.parse('/d/x3A.txt')!), isTrue);
+    });
+
+    test('refuses, never throws, on the bare address', () {
+      expect(PathPattern.parse('/d/{name}')!.matches(WebPath.root), isFalse);
+      expect(pattern.matches(WebPath.root), isFalse);
+    });
+
+    test('takes a name only in the one spelling PathTemplate.fill writes', () {
+      for (final raw in [
+        'a;x.docx',
+        'a,x=y.docx',
+        'a+b.docx',
+        r'a$b.docx',
+        'Q3 report.docx'.replaceAll(' ', '%20').replaceFirst('Q', '%51'),
+      ]) {
+        final path = WebPath.parse(
+          '/v1.0/drives/D/items/P:/$raw:/content?$fail',
+        );
+        expect(path == null || !pinned.matches(path), isTrue, reason: raw);
+      }
+      for (final name in [
+        'Q3 report & plan.docx',
+        'Résumé 2026.docx',
+        '50%.docx',
+      ]) {
+        final encoded = PathSegment.parse(name)!.encoded;
+        expect(
+          pinnedMatches('/v1.0/drives/D/items/P:/$encoded:/content?$fail'),
+          isTrue,
+          reason: name,
+        );
+      }
+    });
+
+    test('refuses a raw colon inside the name', () {
+      expect(
+        pinnedMatches('/v1.0/drives/D/items/P:/a:b.docx:/content?$fail'),
+        isFalse,
+      );
+    });
+
+    test('refuses to pin a pattern spelled with an escape', () {
+      for (final path in [
+        '/v1.0/drives/D/items/P%3A/{name}:/content',
+        '/v1.0/drives/D/items/P:/{name}%3A/content',
+      ]) {
+        expect(
+          pinnedExactly(PathPattern.parse(path)!, option, 'fail'),
+          isNull,
+          reason: path,
+        );
+      }
+    });
+
+    test('pins an extension in the suffix', () {
+      final docxOnly = pinnedExactly(
+        PathPattern.parse('/v1.0/drives/D/items/P:/{name}.docx:/content')!,
+        option,
+        'fail',
+      )!;
+      bool docx(String name) => switch (WebPath.parse(
+        '/v1.0/drives/D/items/P:/$name:/content?$fail',
+      )) {
+        final path? => docxOnly.matches(path),
+        null => false,
+      };
+      expect(docx('Q3%20report.docx'), isTrue);
+      expect(docx('Q3.html'), isFalse);
+      expect(docx('Q3.docx.html'), isFalse);
+      expect(docx('Q3.DOCX'), isFalse);
+      expect(docx('Q3%2Edocx'), isFalse, reason: 'no WebPath, or no match');
+      expect(docx('.docx'), isFalse, reason: 'no name before the extension');
+    });
+
+    test('a pattern that is not pinned still compares decoded', () {
+      final fetch = PathPattern.parse(
+        '/v1.0/drives/D/items/P:/{name}:/content',
+      )!;
+      expect(
+        fetch.matches(
+          WebPath.parse('/v1.0/drives/D/items/P%3A/a.docx%3A/content')!,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   test('refuses to pin an option the pattern already names', () {
     final named = PathPattern.parse(
       '/drives/b!D/items/01F:/{name}:/content',

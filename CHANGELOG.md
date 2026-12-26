@@ -1,8 +1,32 @@
-## 0.33.0
+## 0.34.0
 
-Before r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1 and 0.32.2. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
+For r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1, 0.32.2, 0.33.0 and 0.33.1. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
 
 - **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
+
+## 0.33.1
+
+For the r4.1 deploy, on is_program_request_vocabulary ^0.8.1. The rules-file format stays `v5`.
+
+- **Breaking:** a `runProgram` row's built-file `stdout` names its `contentType` (is_program_request_vocabulary 0.8.1's `MediaType`): `{"kind": "builtFile", "mostBytes": …, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`. The type is the row's, signed off by the operator, never the program's or the model's. A row without one is refused at its `contentType`, and two routes differing only in type are different grants.
+
+- **Narrower:** a makeup refuses a given tool that runs a program its `programsItMayRun` doesn't list: `TrajectoryMakeup.of` returns null, and `fromJson` refuses at `trajectoryMakeup.givenTools[i]` with `runs a program not in programsItMayRun`. A makeup that may run any program is unaffected. Before, such a makeup was built and only the flight director's check at run time refused the run.
+
+## 0.33.0
+
+For r4.1's documents on files (web_request_driver's `doc/design/docx-on-files.md`): the web driver only makes web requests, a fetched document goes to a file no program of the trajectory reads, and a built one is sent from a file. On is_web_request_vocabulary ^0.14.0, is_program_request_vocabulary ^0.8.0, is_action_vocabulary ^0.4.1 (the first on those two) and is_tool_definition_vocabulary ^0.13.2, so a makeup giving a run tool (`OneActionTool.run`, which names its program) reads; 0.13.1 refuses one. 0.32.3 was never released; its fixes are here. The rules-file format stays `v5`; a 0.32.2 reader refuses a table using what's new, and this reader refuses one written with `readsText`, `readsWordText` or `createFromBuiltBody`, naming the removed key or kind and what replaced it.
+
+- A fetch of a site's bare address (`WebPath.root`) is refused; it threw a `RangeError` from `fetchGrantFor`, in 0.32.2 too, and from `savingToFileGrantFor`.
+- **Breaking:** the text read is gone: `GrantToFetch.readsText`, `readingTextGrantFor` and the denial `TextWindowDoesNotFit` (`textWindowDoesNotFit`). A program reads a fetched file now, under its own row.
+- A fetch grant may carry `savesToFile: {mostBytes}` (`SavesBodyToFile`, 1 to 16 MiB). Such a row answers only `savingToFileGrantFor`, returning `({row, version, redirects, redirectRows, saves})`; `fetchGrantFor` refuses a plain fetch it covers, so the file's bytes never come back through its `keeps`.
+- A new row, `MayRunProgram` (`runProgram`): a program run, which also needs the trajectory's makeup to allow the program. It names the `program`, a `stdin` rule (`TakesNoStdin`, `TakesText` up to N bytes, or `TakesFetchedFile`), `flags` (`WholeNumberFlag`, named by a `FlagName`: `--words` then a whole number in bounds; a run gives every flag the row lists, once each, read from its text), the `stdout` route (is_program_request_vocabulary's `StdoutRoute`, a text window of at most 1,000,000 characters or a built file of at most 16 MiB; a `fetchedFile` stdin may not go with the outcome route, so a fetched file's bytes never come back raw) and an optional `timeLimit` that can only shorten the driver's. No argument is free text, so no row can hand a program a path, and a run must be in the driver's root. `runGrantFor(program, args, at:)` checks the proposed `Args` and answers `({row, version, timeLimit, stdout, stdin})`. Two rows naming one program for one trajectory are refused, as `names the same program as row …`.
+- `SendsBuiltFile` is is_web_request_vocabulary's, read and written by its codec.
+- **Breaking:** `createFromBuiltBody` is `createFromBuiltFile` (`MayCreateFromBuiltFile`, `GrantToCreateFromBuiltFile`, `createFromBuiltFileGrantFor`). Its `buildsBody` is gone: a create row takes a built file of at most `sendsBuiltFile.mostBytes` (1 to 16 MiB). `createFromBuiltFileGrantFor` takes the request's `method` and answers only a PUT. Everything else about the row, `refusesOverwriteBy` included, is as 0.32.2 had it, with:
+  - **Narrower:** a create row's patterns match literals and the suffix after `{name}` as the pattern spells them, byte for byte, never an escaped spelling of them. `/items/P:/{name}:/content` no longer matches `/items/P%3A/a.docx%3A/content`, `/items/P:/a.docx%3A/content` or `/items/P%3A/a.docx:/content`: a site that reads `:` before decoding would see a path other than the one the row signed for. Fetch rows still compare decoded.
+  - **Narrower:** the name in a create row's path must be spelled as `PathTemplate.fill` writes it, `PathSegment.encoded`: `Q3%20report%20%26%20plan.docx`, never `a;x.docx`, `a+b.docx` or `a,x=y.docx` raw, which a site might read before decoding. A proposal that resolves its path from a template and fills gets that spelling; a raw path in any other spelling is refused.
+  - **Narrower:** a create row's pattern may not spell a literal or its suffix with a `%` escape (`01W%3A`), refused at `…patterns[i].path`; matched as written, an escaped `:` would allow only the escaped form.
+  - A name ending in `%` is refused before any suffix, in create and fetch rows alike: before a suffix of hex digits (`{name}3A.txt` against `x%253A.txt`) it spells an escape a site decoding twice would read as `:`.
+  - A name cut at a suffix that starts with a hex digit (`{name}Budget.xlsx:` against `x%2Budget.xlsx:`) is refused; it threw an uncaught `ArgumentError` in a build of this release before review.
 
 ## 0.32.2
 

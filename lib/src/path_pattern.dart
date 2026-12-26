@@ -6,13 +6,20 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 ///
 /// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`.
 /// A literal segment is compared decoded, as [PathPrefix] compares them,
-/// so `01F%3A` is `01F:`. `{name}` is one segment naming one thing in the
+/// so `01F%3A` is `01F:`; except in a create row, whose patterns are
+/// spelled with no escape and match literals, the suffix after `{name}` and
+/// the name's own escaping as written (see `pinnedExactly`). `{name}` is one segment naming one thing in the
 /// place the literals before it lead to, never a way past it: once decoded,
 /// a name [PathSegment.parse] accepts. It may end in a
 /// fixed literal suffix, as `{name}:` does. There is no wildcard and no
 /// "any depth", so a pattern reaches exactly the paths it spells.
 final class PathPattern {
-  const PathPattern._(this.path, this._segments, this.queryOptions);
+  const PathPattern._(
+    this.path,
+    this._segments,
+    this.queryOptions, [
+    this._asWritten = false,
+  ]);
 
   /// [path] as a pattern whose query carries each of [queryOptions] as its
   /// [QueryOptionRule] says, and nothing else; with none, it carries no
@@ -42,21 +49,68 @@ final class PathPattern {
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
 
-  /// Whether this pattern matches [path], its query included.
+  /// Whether a path's literals and a name's suffix must be spelled as
+  /// [path] spells them, byte for byte, rather than compared decoded: set
+  /// only by [pinnedExactly], so `01F%3A` never stands in for `01F:` in a
+  /// write, where a site that reads `:` before decoding would see another
+  /// path.
+  final bool _asWritten;
+
+  /// Whether this pattern matches [path], its query included. The bare
+  /// address, [WebPath.root], has no segments, so no pattern matches it.
   bool matches(WebPath path) {
     final queryAt = path.value.indexOf('?');
     final raw = queryAt < 0 ? path.value : path.value.substring(0, queryAt);
+    if (!raw.startsWith('/')) return false;
     if (!_allowsQuery(queryAt < 0 ? null : path.value.substring(queryAt + 1))) {
       return false;
     }
     final rawSegments = raw.substring(1).split('/');
     if (rawSegments.length != _segments.length) return false;
+    final written = _asWritten ? this.path.substring(1).split('/') : null;
     for (var i = 0; i < _segments.length; i++) {
+      if (written != null) {
+        if (!_spelledAsWritten(_segments[i], written[i], rawSegments[i])) {
+          return false;
+        }
+        continue;
+      }
       final decoded = _decoded(rawSegments[i]);
       if (decoded == null || !_segments[i].matches(decoded)) return false;
     }
     return true;
   }
+
+  /// Whether [raw], one segment as a path spells it, is [segment] as
+  /// [written] spells it: a literal byte for byte, and a name as its
+  /// suffix is written, after a name that decodes to one [PathSegment.parse]
+  /// accepts and is spelled as that segment's [PathSegment.encoded], the one
+  /// spelling `PathTemplate.fill` writes: so no raw `;`, `+` or `,` a site
+  /// might read before decoding. Cutting at the suffix can split an escape
+  /// (`%2B` before `Budget`), so the name must be a path segment on its own
+  /// before it is decoded, and must not end in `%` once decoded, as
+  /// [_Name.matches] refuses.
+  static bool _spelledAsWritten(_Segment segment, String written, String raw) =>
+      switch (segment) {
+        _Literal() => raw == written,
+        _Name() => switch (written.substring(_Name.placeholder.length)) {
+          final suffix when raw.endsWith(suffix) => switch (raw.substring(
+            0,
+            raw.length - suffix.length,
+          )) {
+            final name when WebPath.parse('/$name') != null => switch (_decoded(
+              name,
+            )) {
+              final decoded? =>
+                !decoded.endsWith('%') &&
+                    PathSegment.parse(decoded)?.encoded == name,
+              null => false,
+            },
+            _ => false,
+          },
+          _ => false,
+        },
+      };
 
   /// Whether [query], or no query when it is null, carries each option at
   /// most once, only options [queryOptions] names, each with words its rule
@@ -120,6 +174,8 @@ final class PathPattern {
   @override
   bool operator ==(Object other) =>
       other is PathPattern &&
+      other._asWritten == _asWritten &&
+      (!_asWritten || other.path == path) &&
       _sameSegments(other._segments, _segments) &&
       other.queryOptions.length == queryOptions.length &&
       queryOptions.entries.every(
@@ -128,6 +184,8 @@ final class PathPattern {
 
   @override
   int get hashCode => Object.hash(
+    _asWritten,
+    _asWritten ? path : null,
     Object.hashAll(_segments),
     Object.hashAllUnordered([
       for (final entry in queryOptions.entries)
@@ -140,7 +198,9 @@ final class PathPattern {
 }
 
 /// [pattern], also carrying [option] with exactly [word] as its whole
-/// value: not a list that holds it, nor another case of it. Null when the
+/// value: not a list that holds it, nor another case of it, and with its
+/// literals and a name's suffix spelled as [PathPattern.path] spells them,
+/// never escaped otherwise. Null when the pattern [spellsAnEscape], when the
 /// pattern names [option] in any case, since a site may read option names
 /// without regard to case, or [word] isn't letters only. Not exported: a
 /// rules file can't hold a pin's exactness, so only the grant that pins a
@@ -152,7 +212,8 @@ PathPattern? pinnedExactly(
 ) {
   final folded = option.value.toLowerCase();
   if (pattern.queryOptions.keys.any((n) => n.value.toLowerCase() == folded) ||
-      !_word.hasMatch(word)) {
+      !_word.hasMatch(word) ||
+      spellsAnEscape(pattern)) {
     return null;
   }
   return PathPattern._(
@@ -162,8 +223,14 @@ PathPattern? pinnedExactly(
       ...pattern.queryOptions,
       option: QueryOptionRule._(QueryOptionPresence.mustCarry, {word}, true),
     }),
+    true,
   );
 }
+
+/// Whether [pattern] writes a literal or a suffix with a `%` escape. A
+/// pinned pattern matches as written, so an escaped `:` there would allow
+/// only the escaped form; a create row spells its literals plainly.
+bool spellsAnEscape(PathPattern pattern) => pattern.path.contains('%');
 
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
@@ -309,11 +376,14 @@ final class _Name extends _Segment {
 
   final String suffix;
 
+  /// A name ending in `%` is refused: before a suffix starting with two hex
+  /// digits it would spell an escape (`x%` and `3A.txt`) that a site
+  /// decoding twice reads as a character the row never signed for.
   @override
   bool matches(String decoded) {
     if (!decoded.endsWith(suffix)) return false;
     final name = decoded.substring(0, decoded.length - suffix.length);
-    return PathSegment.parse(name) != null;
+    return !name.endsWith('%') && PathSegment.parse(name) != null;
   }
 
   @override

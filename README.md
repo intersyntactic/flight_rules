@@ -190,28 +190,27 @@ as a bot leased to another.
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
-- `readsText`: a fetch grant may add
-  `"readsText": {"mostChars": <1 to 1,000,000>, "reader": {"name": "<program>", "version": "<x.y.z>"}}`,
-  is_web_request_vocabulary's `ReadsText`. A fetch may then keep a
-  window of the body's text of at most `mostChars`, cut only by that
-  release of that reader (for a Word document,
-  `is_docx_module.docx_to_text`), never the bytes. Without it no fetch
-  under the grant reads one, and an any-address row can't carry it.
-  `readingTextGrantFor` answers from the row `fetchGrantFor` would,
-  only when that row carries it, and returns it as `reads`;
-  `fetchGrantFor` refuses a plain fetch such a row covers, so only a
-  text window ever comes back under it.
-- `MayCreateFromBuiltBody(name:, where:, grant:)`: a trajectory may create
+- `savesToFile`: a fetch grant may add
+  `"savesToFile": {"mostBytes": <1 to 16 MiB>}`, is_web_request_vocabulary's
+  `SavesBodyToFile`. A fetch then saves the body to a file the trajectory
+  never reads, in a folder only the drivers reach, and keeps none of it:
+  only the file's sha256, size and type come back. Without it no fetch
+  under the grant saves one, and an any-address row can't carry it.
+  `savingToFileGrantFor` answers from the row `fetchGrantFor` would, only
+  when that row carries it, and returns it as `saves`; `fetchGrantFor`
+  refuses a plain fetch such a row covers, so the file's bytes never come
+  back under it.
+- `MayCreateFromBuiltFile(name:, where:, grant:)`: a trajectory may create
   something at a path one of the grant's patterns matches on its `origin`,
-  as its `account`, by a PUT whose body the driver builds from the
-  request's text with the builder the grant's `buildsBody` names
-  (is_web_request_vocabulary's `BuildsBody`: builder, media type, method,
-  most source bytes). A Word document from Markdown is one such builder;
-  which one is the row's data. Written
-  `{"kind": "createFromBuiltBody", "grant": {"origin": …, "patterns": […],
-  "account": …, "buildsBody": …, "keeps": …, "refusesOverwriteBy":
-  {"option": …, "word": …}}}`. The method is PUT only, and `keeps` is a
-  `jsonFields` rule without `morePages`; it follows no redirect.
+  as its `account`, by a PUT whose body is a built file: one a program
+  wrote to the suit's `built/` folder, of at most the grant's
+  `sendsBuiltFile.mostBytes` (1 to 16 MiB). Which program built it is the
+  program row's to decide. Written
+  `{"kind": "createFromBuiltFile", "grant": {"origin": …, "patterns": […],
+  "account": …, "sendsBuiltFile": {"mostBytes": …}, "keeps": …,
+  "refusesOverwriteBy": {"option": …, "word": …}}}`. The method is PUT
+  only, and `keeps` is a `jsonFields` rule without `morePages`; it follows
+  no redirect.
 
   **It never replaces.** A PUT to a path that already holds something
   replaces it unless the site is told not to, and Graph replaces by
@@ -229,11 +228,43 @@ as a bot leased to another.
   under a parent, `/items/<parent>:/{name}:/content`; a pattern addressing
   an existing item by its id, `/items/{name}/content`, replaces it.
 
-  `createFromBuiltBodyGrantFor(site, path, pooled:, at:)` is the only
-  lookup that answers from such a row, with `({row, version, account,
-  buildsBody, keeps})`; the caller refuses a proposal going as anyone but
-  `account` and grants it only by `GrantedRequest.sendingBuiltBody`. No two
-  such rows may share a path, whatever accounts they name.
+  A create row's patterns are spelled with no `%` escape and match their
+  literals, and the suffix after `{name}`, as written, byte for byte:
+  `01W:` is never matched by `01W%3A`. The name between them must be
+  spelled as `PathTemplate.fill` writes it (`PathSegment.encoded`), and is
+  then decoded and checked.
+
+  `createFromBuiltFileGrantFor(site, path, method:, pooled:, at:)` is the
+  only lookup that answers from such a row, and only for a PUT, with
+  `({row, version, account, sendsBuiltFile, keeps})`; the caller refuses a
+  proposal going as anyone but `account` and grants it only by
+  is_web_request_vocabulary's grant for a built file, which no other grant
+  gives. No two such rows may share a path, whatever accounts they name.
+- `MayRunProgram(name:, where:, grant:)`: a trajectory may run the
+  grant's `program`, when its makeup lets it run that program too: a run
+  needs both. Written `{"kind": "runProgram", "grant": {"program": …,
+  "stdin": …, "flags": […], "stdout": …, "timeLimit"?: <seconds>}}`.
+  `stdin` is `{"kind": "none"}`, `{"kind": "text", "mostBytes": <1 to 1
+  MiB>}` or `{"kind": "fetchedFile"}`, a file the web driver fetched,
+  which the program driver reads and the trajectory never does. `flags` is
+  every argument the program is given, none of them optional: each
+  `{"flag": "--<words>", "wholeNumber": {"from": …, "to": …}}`, given once
+  as the flag then digits in bounds, in any order. There is no free-text
+  argument, so no row can hand a program a path, and a run must be in the
+  driver's root folder. `stdout` is is_program_request_vocabulary's
+  `StdoutRoute` (the outcome, a built file of at most N bytes of the
+  `contentType` the row names, such as
+  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
+  so the operator signs off the type, or a text
+  window of at most N characters; at most 16 MiB and 1,000,000 characters;
+  a `fetchedFile` stdin never goes with the outcome, only a window or a
+  built file),
+  and `timeLimit`, when given, shortens
+  the driver's own. `runGrantFor(program, args, at:)` checks the proposed
+  `Args` itself and answers `({row, version, timeLimit, stdout, stdin})`;
+  the caller sends `stdout` and `timeLimit` on its allow, never taking
+  them from the proposal. No two such rows may name one program for one
+  trajectory.
 - `MayFollowRedirect(name:, where:, to:)`: a fetch by a trajectory the
   row covers, whose grant follows no redirect of its own, may follow one
   redirect to any of `to`'s sites (a `RedirectsTo`), fetched under no account:
