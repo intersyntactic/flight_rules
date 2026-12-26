@@ -2,11 +2,9 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        PinName,
         PostEndpoint,
-        PostsUnderWebAddress,
-        PostsThroughDriverToAddress,
-        PostsWithPinnedBodyFields,
-        WebPostEndpoint,
+        PostShape,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -41,12 +39,11 @@ typedef TrajectoryAddress = ({
   AddressInExternalSystem? containingAddress,
 });
 
-/// A post the rules allow: [to] is where it is sent, [account] whom it is
-/// sent as, [goesAs] the grant it goes as, which each of its requests
-/// names to [RulesVersion.webRequestsGrantForMethod], and [row] and [version]
-/// what allowed it. What [to] is confined to is as
-/// [RulesVersion.postGrantFor] says for each kind of endpoint.
+/// A post the rules allow: drawn in [shape], sent to [to] as [account],
+/// under the [goesAs] its row names, and [row] and [version] what allowed
+/// it.
 typedef PostGrant = ({
+  PostShape shape,
   PostEndpoint to,
   Account account,
   GoesAs goesAs,
@@ -541,7 +538,7 @@ sealed class Rule {
       },
       _RuleKind.fetch ||
       _RuleKind.makeWebRequests ||
-      _RuleKind.postThroughDriver ||
+      _RuleKind.post ||
       _RuleKind.followRedirect ||
       _RuleKind.fetchFromAnyAddress ||
       _RuleKind.makeWebRequestsToAnyAddress ||
@@ -596,13 +593,17 @@ sealed class Rule {
           where: where,
           grant: grant(GrantToMakeWebRequests.fromJson),
         );
-      case _RuleKind.postThroughDriver:
-        exactly(at, allows, const {'kind', 'goesAs'});
-        return MayPostThroughDriver(
-          name: name,
-          where: where,
-          goesAs: decodeAccount(allows.raw('goesAs'), '$at.goesAs'),
-        );
+      case _RuleKind.post:
+        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
+        return MayPost.of(
+              name: name,
+              where: where,
+              goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
+              shape:
+                  PostShapeName.parse(allows.string('shape')) ??
+                  (throw refused('$at.shape', 'not a post shape name')),
+            ) ??
+            (throw refused('$at.goesAs', 'goes as no one'));
       case _RuleKind.followRedirect:
         exactly(at, allows, const {'kind', 'to'});
         final sites = allows.value('to').asList();
@@ -792,28 +793,37 @@ final class MayMakeWebRequests extends Rule {
   });
 }
 
-/// A trajectory may post as [goesAs] through a driver that sends to an
-/// address in its external system, such as a WhatsApp linked device. It
-/// covers only a post to the trajectory's own conversation: the
-/// endpoint's address must be the one the trajectory is at.
-final class MayPostThroughDriver extends Rule {
-  const MayPostThroughDriver({
+/// A trajectory may post into its own conversation as [goesAs], drawn in
+/// the table's post shape named [shape]. The shape's platform says which
+/// conversations' posts the row covers, so one row never covers a post to
+/// a platform its shape can't be drawn for.
+final class MayPost extends Rule {
+  const MayPost._({
     required RuleName name,
     required Where where,
     required this.goesAs,
+    required this.shape,
   }) : super(name, where);
 
-  _RuleKind get _kind => _RuleKind.postThroughDriver;
+  /// The row; null when [goesAs] is [GoesAsNobody], since a post is always
+  /// sent as someone.
+  static MayPost? of({
+    required RuleName name,
+    required Where where,
+    required GoesAs goesAs,
+    required PostShapeName shape,
+  }) => goesAs is GoesAsNobody
+      ? null
+      : MayPost._(name: name, where: where, goesAs: goesAs, shape: shape);
 
-  /// The account the post is sent as. A post is always sent as someone,
-  /// so the row names an account, never nobody.
-  final Account goesAs;
+  _RuleKind get _kind => _RuleKind.post;
 
-  /// Whether the row lets a trajectory at [at] post to [endpoint]. A
-  /// trajectory with no conversation has no address to post to, so [at] is
-  /// never null here.
-  bool coversPost(PostsThroughDriverToAddress endpoint, TrajectoryAddress at) =>
-      endpoint.address == at.address && where.covers(at);
+  /// Whom the post is sent as: a named account, or the bot this trajectory
+  /// leases from a pool. Never [GoesAsNobody].
+  final GoesAs goesAs;
+
+  /// The name, in the table's post shapes, of the shape a post is drawn in.
+  final PostShapeName shape;
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -822,8 +832,36 @@ final class MayPostThroughDriver extends Rule {
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
-    'allows': {'kind': _kind.name, 'goesAs': encodeAccount(goesAs)},
+    'allows': {
+      'kind': _kind.name,
+      'goesAs': goesAs.toJson(),
+      'shape': shape.value,
+    },
   });
+}
+
+/// The name a rules table gives one of its post shapes, which its post rows
+/// name: a letter or `_`, then up to 63 letters, digits or `_`.
+final class PostShapeName {
+  const PostShapeName._(this.value);
+
+  static final _alphabet = RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$');
+
+  /// [s] as a shape name; null unless it fits the alphabet.
+  static PostShapeName? parse(String s) =>
+      _alphabet.hasMatch(s) ? PostShapeName._(s) : null;
+
+  final String value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostShapeName && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => value;
 }
 
 /// A fetch by a trajectory this row covers, whose grant follows no redirect
@@ -986,6 +1024,27 @@ String? _clashBetween(Rule a, Rule b) {
   };
 }
 
+/// Whether [a] and [b] are both post rows that could cover one trajectory
+/// with shapes that fit the same endpoints, so either could grant one
+/// post. They compete whatever each goes as, since a post names no account
+/// before it is granted.
+bool _couldGrantOnePost(Rule a, Rule b, Map<PostShapeName, PostShape> shapes) {
+  if ((a, b) case (MayPost(shape: final x), MayPost(shape: final y))) {
+    if ((shapes[x], shapes[y]) case (final mine?, final theirs?)) {
+      return _couldCoverOneTrajectory(a.where, b.where) &&
+          mine.platform == theirs.platform &&
+          _samePins(mine.pinNames, theirs.pinNames);
+    }
+  }
+  return false;
+}
+
+/// Whether [a] and [b] hold the same names.
+bool _samePins(Set<PinName> a, Iterable<PinName> b) {
+  final other = b.toSet();
+  return a.length == other.length && a.containsAll(other);
+}
+
 /// The request [rule] grants, or null when it grants none. Every kind of
 /// row is named, so a new kind can't be added without deciding whether its
 /// rows can overlap.
@@ -1000,7 +1059,7 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
   MayCreateFromBuiltFile(:final grant) => _CreateFromBuiltFileGrant(grant),
   MayChooseCallSettings() ||
   MaySendToMission() ||
-  MayPostThroughDriver() ||
+  MayPost() ||
   MayFollowRedirect() ||
   MayRunProgram() => null,
 };
@@ -1074,7 +1133,7 @@ enum _RuleKind {
   sendToMission,
   fetch,
   makeWebRequests,
-  postThroughDriver,
+  post,
   followRedirect,
   fetchFromAnyAddress,
   makeWebRequestsToAnyAddress,
@@ -1098,8 +1157,9 @@ enum _RemovedRuleKind {
 enum RulesTableFormat {
   /// Every fetch and web-request row says what of a response it keeps, and
   /// the table holds the words posted when a trajectory's hops run out. A
-  /// grant going as one account names it under `account`.
-  v5,
+  /// grant going as one account names it under `account`. The table holds
+  /// its post shapes, and each post row names the one a post is drawn in.
+  v6,
 }
 
 /// One version of the live rules: the model calls start on, the people
@@ -1109,31 +1169,39 @@ enum RulesTableFormat {
 /// No two rows share a name, every person a row names is on [people], no
 /// two fetch rows, nor two web-request rows, nor two rows creating from a
 /// built file, could grant one request, and no two program rows name one
-/// program for one trajectory. None can be built otherwise, so at most one
-/// row answers a fetch, a web request, a creation or a run, and the order
-/// of the rows never decides what it keeps, where it may be redirected, or
-/// where a run's stdout goes.
+/// program for one trajectory. Every post row names one of [postShapes],
+/// and no two post rows could cover one trajectory with shapes that fit the
+/// same endpoints: of one platform, pinning the same names. None can be
+/// built otherwise, so at most one row answers a fetch, a web request, a
+/// creation, a run or a post, and the order of the rows never decides what
+/// it keeps, where it may be redirected, where a run's stdout goes, or what
+/// shape a post takes.
 final class RulesTable {
   RulesTable._(
     this.startingModel,
     this.askWhetherToGoOn,
     this.people,
+    Map<PostShapeName, PostShape> postShapes,
     this._rowsByName,
-  );
+  ) : postShapes = Map.unmodifiable(postShapes);
 
   /// The table, or null when two of [rules] share a name, one names a
-  /// person not on [people], or two could grant one fetch, web request or
-  /// creation from a built file.
+  /// person not on [people], two could grant one fetch, web request or
+  /// creation from a built file, a post row names a shape not in
+  /// [postShapes], or two post rows could cover one trajectory with shapes
+  /// that fit the same endpoints.
   static RulesTable? of({
     required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
     required PersonAccounts people,
+    Map<PostShapeName, PostShape> postShapes = const {},
     required Iterable<Rule> rules,
-  }) => switch (_indexRows(people, rules)) {
+  }) => switch (_indexRows(people, postShapes, rules)) {
     (final rows, null) => RulesTable._(
       startingModel,
       askWhetherToGoOn,
       people,
+      postShapes,
       rows,
     ),
     (_, _?) => null,
@@ -1144,6 +1212,7 @@ final class RulesTable {
   /// does.
   static (Map<RuleName, Rule>, ({String part, String what})?) _indexRows(
     PersonAccounts people,
+    Map<PostShapeName, PostShape> postShapes,
     Iterable<Rule> rules,
   ) {
     final byName = <RuleName, Rule>{};
@@ -1162,7 +1231,22 @@ final class RulesTable {
           );
         }
       }
+      if (rule case MayPost(:final shape) when !postShapes.containsKey(shape)) {
+        return (
+          const {},
+          (part: '[$i].allows.shape', what: 'names no post shape in the table'),
+        );
+      }
       for (final earlier in byName.values) {
+        if (_couldGrantOnePost(earlier, rule, postShapes)) {
+          return (
+            const {},
+            (
+              part: '[$i]',
+              what: 'could grant the same post as row ${earlier.name.value}',
+            ),
+          );
+        }
         if (_clashBetween(earlier, rule) case final clash?) {
           return (
             const {},
@@ -1188,6 +1272,7 @@ final class RulesTable {
       'startingModel',
       'askWhetherToGoOn',
       'people',
+      'postShapes',
       'rules',
     });
     oneOf(RulesTableFormat.values, json.string('format'), '$field.format');
@@ -1210,14 +1295,30 @@ final class RulesTable {
               'at most ${AskWhetherToGoOnText.maxLength} long',
         ));
     final people = PersonAccounts.fromJson(json.object('people'));
-    final (rows, why) = _indexRows(people, [
+    final postShapes = {
+      for (final (:where, :key, :value)
+          in json.object('postShapes').decodedFields(PostShape.fromJson))
+        PostShapeName.parse(key) ??
+                (throw refused(
+                  '$field.postShapes$where',
+                  'not a post shape name',
+                )):
+            value,
+    };
+    final (rows, why) = _indexRows(people, postShapes, [
       for (final (i, row) in json.objects('rules').indexed)
         Rule.fromJson(row, '$field.rules[$i]'),
     ]);
     if (why case (:final part, :final what)?) {
       throw refused('$field.rules$part', what);
     }
-    return RulesTable._(startingModel, askWhetherToGoOn, people, rows);
+    return RulesTable._(
+      startingModel,
+      askWhetherToGoOn,
+      people,
+      postShapes,
+      rows,
+    );
   }
 
   /// The model and account a trajectory's calls go as when no one has
@@ -1231,6 +1332,9 @@ final class RulesTable {
   /// Each person, with every account that is theirs.
   final PersonAccounts people;
 
+  /// The shapes a post may be drawn in, by the name a post row gives one.
+  final Map<PostShapeName, PostShape> postShapes;
+
   final Map<RuleName, Rule> _rowsByName;
 
   /// The rows, in the order the table lists them.
@@ -1241,10 +1345,14 @@ final class RulesTable {
 
   /// The table as a rules file writes it.
   JsonObject toJson() => JsonObject.of({
-    'format': RulesTableFormat.v5.name,
+    'format': RulesTableFormat.v6.name,
     'startingModel': startingModel.toJson(),
     'askWhetherToGoOn': askWhetherToGoOn.toJson(),
     'people': people.toJson(),
+    'postShapes': {
+      for (final MapEntry(:key, :value) in postShapes.entries)
+        key.value: value.toJson(),
+    },
     'rules': [for (final rule in rules) rule.toJson()],
   });
 }
@@ -1327,7 +1435,7 @@ final class RulesVersion {
       MaySendToMission() ||
       MayFetch() ||
       MayMakeWebRequests() ||
-      MayPostThroughDriver() ||
+      MayPost() ||
       MayFollowRedirect() ||
       MayFetchFromAnyAddress() ||
       MayMakeWebRequestsToAnyAddress() ||
@@ -1554,7 +1662,7 @@ final class RulesVersion {
       MayChooseCallSettings() ||
       MaySendToMission() ||
       MayMakeWebRequests() ||
-      MayPostThroughDriver() ||
+      MayPost() ||
       MayFollowRedirect() ||
       MayMakeWebRequestsToAnyAddress() ||
       MayCreateFromBuiltFile() ||
@@ -1571,12 +1679,6 @@ final class RulesVersion {
   /// [pooled] is every account ever added to any pool, whoever holds it,
   /// since a bot taken out of a pool must not become grantable by name
   /// while a lease on it may still run.
-  /// [postEndpoint] is where the trajectory's posts go, taken from the
-  /// event that started it, or null when no event did. A [ToTrajectoryConversation] grant
-  /// lets a request through only under a [PostsUnderWebAddress] prefix;
-  /// for a [PostsWithPinnedBodyFields] it lets none through, since the
-  /// conversation is named in the body, which these rules never read, so
-  /// such a post leaves only as one the airlock builds from the endpoint.
   ///
   /// A request matches only a grant going as exactly [goesAs], so a grant
   /// to reach a site anonymously never lets the trajectory make requests
@@ -1606,22 +1708,19 @@ final class RulesVersion {
     WebPath path,
     GoesAs goesAs, {
     required Set<Account> pooled,
-    required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
   }) => _webRequestsGrant(
     site,
     path,
     goesAs,
     pooled: pooled,
-    postEndpoint: postEndpoint,
     at: at,
     method: null,
   );
 
   /// As [webRequestsGrantFor], for a request sent with [method]: a grant
   /// answers only the methods its destination allows
-  /// ([WhereWebRequestsGo.allows]), so a row posting into the trajectory's
-  /// own conversation never lets a message be deleted.
+  /// ([WhereWebRequestsGo.allows]).
   ({
     RuleName row,
     EntryId version,
@@ -1634,14 +1733,12 @@ final class RulesVersion {
     GoesAs goesAs, {
     required ChangingMethod method,
     required Set<Account> pooled,
-    required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
   }) => _webRequestsGrant(
     site,
     path,
     goesAs,
     pooled: pooled,
-    postEndpoint: postEndpoint,
     at: at,
     method: method,
   );
@@ -1657,7 +1754,6 @@ final class RulesVersion {
     WebPath path,
     GoesAs goesAs, {
     required Set<Account> pooled,
-    required PostEndpoint? postEndpoint,
     required TrajectoryAddress? at,
     required ChangingMethod? method,
   }) {
@@ -1667,8 +1763,7 @@ final class RulesVersion {
           when rule.where.covers(at)) {
         if (grant.goesAs != goesAs) continue;
         if (method != null && !grant.to.allows(method)) continue;
-        if (grant.to.redirectsFor(site, path, postEndpoint)
-            case final redirects?) {
+        if (grant.to.redirectsFor(site, path) case final redirects?) {
           return (
             row: rule.name,
             version: entry,
@@ -1780,29 +1875,18 @@ final class RulesVersion {
     return null;
   }
 
-  /// Where and as whom a post to [postEndpoint] may go, for a trajectory
-  /// at [at]; null when it may not. The caller sends to the answer's `to`,
-  /// never to an endpoint of its own. What `to` is confined to depends on
-  /// the endpoint's kind, as below.
+  /// The shape and account a post to [postEndpoint] may go in and as, for
+  /// a trajectory at [at]; null when it may not.
   ///
-  /// For a web endpoint: the account a [ToTrajectoryConversation] row covering it
-  /// on [postEndpoint]'s origin goes as, by name before by lease, and the
-  /// [GoesAs] every request the loop builds under a [PostsUnderWebAddress]
-  /// names, so each goes as it is granted. For a
-  /// [PostsWithPinnedBodyFields], whether and as whom the trajectory may
-  /// post in its conversation at all, since this is the only lookup that
-  /// allows it. A post grant under no account is never chosen, since a
-  /// post is sent as someone. `to` is [postEndpoint] itself: the rows
-  /// check only its origin, since one row covers every conversation its
-  /// `where` covers and so can't name one. Which conversation it is in rests
-  /// on the caller passing the endpoint of the event that started the
-  /// trajectory.
-  ///
-  /// For a [PostsThroughDriverToAddress]: the account of the first
-  /// [MayPostThroughDriver] row covering it, only when the endpoint's
-  /// address is the trajectory's own, and `to` is built from [at]'s own
-  /// address, not taken from the endpoint. Web post rows never cover a
-  /// driver endpoint, and driver rows never cover a web one.
+  /// The one [MayPost] row covering [at] whose shape fits [postEndpoint]
+  /// answers: a shape of its platform pinning exactly the names it holds,
+  /// and only when the shape admits the values too. The table holds at
+  /// most one such row, so no order among rows decides the shape. A row going as a
+  /// named account answers only when that account is in no pool; one going
+  /// as a pool's leased bot answers with the bot in [leasedNow], and not at
+  /// all when there is none. `to` is [postEndpoint] itself, which the
+  /// caller takes from the relay's vouched admission of the event that
+  /// started the trajectory, never from what the agent proposes.
   ///
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] is each bot this trajectory
@@ -1813,74 +1897,31 @@ final class RulesVersion {
     required Map<BotPool, Account> leasedNow,
     required Set<Account> pooled,
     required TrajectoryAddress? at,
-  }) => switch (postEndpoint) {
-    final WebPostEndpoint web => _webPostGrant(web, leasedNow, pooled, at),
-    final PostsThroughDriverToAddress driver => _driverPostGrant(
-      driver,
-      pooled,
-      at,
-    ),
-  };
-
-  PostGrant? _driverPostGrant(
-    PostsThroughDriverToAddress endpoint,
-    Set<Account> pooled,
-    TrajectoryAddress? at,
-  ) {
-    if (at == null) return null;
+  }) {
     for (final rule in rules.rules) {
-      if (rule case MayPostThroughDriver(:final goesAs)
-          when rule.coversPost(endpoint, at) && !pooled.contains(goesAs)) {
+      if (rule case MayPost(:final shape, :final goesAs)
+          when rule.where.covers(at)) {
+        final drawnIn = rules.postShapes[shape]!; // the table holds it
+        if (drawnIn.platform != postEndpoint.platform ||
+            !_samePins(drawnIn.pinNames, postEndpoint.pinMap.keys)) {
+          continue;
+        }
+        if (!drawnIn.admitsPins(postEndpoint.pinMap)) return null;
+        final account = switch (goesAs) {
+          GoesAsAccount(:final account) when !pooled.contains(account) =>
+            account,
+          GoesAsBotLeasedFrom(:final pool) => leasedNow[pool],
+          GoesAsAccount() || GoesAsNobody() => null,
+        };
+        if (account == null) return null;
         return (
-          to: PostsThroughDriverToAddress(at.address),
-          account: goesAs,
-          goesAs: GoesAsAccount(goesAs),
+          shape: drawnIn,
+          to: postEndpoint,
+          account: account,
+          goesAs: goesAs,
           row: rule.name,
           version: entry,
         );
-      }
-    }
-    return null;
-  }
-
-  PostGrant? _webPostGrant(
-    WebPostEndpoint endpoint,
-    Map<BotPool, Account> leasedNow,
-    Set<Account> pooled,
-    TrajectoryAddress? at,
-  ) {
-    final origin = endpoint.origin;
-    final postRows = [
-      for (final rule in rules.rules)
-        if (rule case MayMakeWebRequests(:final grant, :final where)
-            when where.covers(at))
-          if (grant.to case ToTrajectoryConversation(:final onOneOf)
-              when onOneOf.contains(origin))
-            (row: rule.name, goesAs: grant.goesAs),
-    ];
-    for (final (:row, :goesAs) in postRows) {
-      if (goesAs case GoesAsAccount(:final account)
-          when !pooled.contains(account)) {
-        return (
-          to: endpoint,
-          account: account,
-          goesAs: goesAs,
-          row: row,
-          version: entry,
-        );
-      }
-    }
-    for (final (:row, :goesAs) in postRows) {
-      if (goesAs case GoesAsBotLeasedFrom(:final pool)) {
-        if (leasedNow[pool] case final leased?) {
-          return (
-            to: endpoint,
-            account: leased,
-            goesAs: goesAs,
-            row: row,
-            version: entry,
-          );
-        }
       }
     }
     return null;

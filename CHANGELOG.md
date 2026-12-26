@@ -1,7 +1,13 @@
 ## 0.34.0
 
-For r5: is_tool_definition_vocabulary ^0.14.0, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). It includes everything in 0.32.1, 0.32.2, 0.33.0 and 0.33.1. Otherwise this package's API, checks and wire are unchanged, and the rules-file format stays `v5`.
+For r5: posts go under post shapes, on is_conversation_vocabulary ^0.17.0 and is_action_vocabulary ^0.6.0, and is_tool_definition_vocabulary ^0.14.1, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). A connector declares each shape it draws posts in as data, and each agency signs the ones it uses into its rules. A shape's platform is an opaque `PlatformName`, which flight_rules only compares for equality. It includes everything in 0.32.1, 0.32.2, 0.33.0 and 0.33.1. The rules-file format is `v6`.
 
+- **Breaking:** a rules table holds `postShapes`, a map from a `PostShapeName` to a `PostShape`, and `RulesTable.of` takes them. Rules tables are format `v6`, and a reader refuses `v5`.
+- **Breaking:** `MayPost(goesAs, shape)` replaces `MayPostThroughDriver`. It goes as an account or a pool's leased bot, never nobody, and names one of the table's shapes. Wire: `{"kind": "post", "goesAs": …, "shape": "<name>"}`.
+- **Breaking:** the reader refuses a post row naming a shape the table doesn't hold, and two post rows that could cover one trajectory with shapes that fit the same endpoints: one platform, the same pin names (whatever shape or account each names). So a Slack direct-message shape and a Slack thread shape can sit side by side.
+- **Breaking:** `postGrantFor` answers with the row whose shape fits the endpoint (its platform, pinning exactly its pin names), only when the shape admits the endpoint's values, and its `PostGrant` carries the `shape`. Its `postEndpoint` is is_conversation_vocabulary's one `PostEndpoint` class.
+- **Breaking:** `ToTrajectoryConversation` is gone, so no web-request grant lets a post out, and `webRequestsGrantFor` takes no `postEndpoint`.
+- **Breaking:** denials: `PostDoesNotFitEndpoint` is `DrawingDoesNotFitShape` (`drawingDoesNotFitShape`), and `NoDriverForPostEndpoint` is gone. New: `PostTooLongForShape(maxMessages, maxUnitsPerMessage)`, whose words give the agent the shape's limits, and `ShapeNotDrawnByConnector(shape)`, for a connector that refused to draw.
 - **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
 
 ## 0.33.1

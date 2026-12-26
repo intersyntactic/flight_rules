@@ -77,10 +77,11 @@ void main() {
       RulesTable.fromJson(JsonObject.decode(jsonEncode(table.toJson())));
   JsonObject tableJson(List<Object?> rules) => JsonObject.decode(
     jsonEncode({
-      'format': 'v5',
+      'format': 'v6',
       'askWhetherToGoOn': askWhetherToGoOnWords,
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
+      'postShapes': <String, Object?>{},
       'rules': rules,
     }),
   );
@@ -380,7 +381,6 @@ void main() {
         anyPath,
         const GoesAsNobody(),
         pooled: const {},
-        postEndpoint: null,
         at: inFinance,
       );
       expect(granted?.row, row('request-anything'));
@@ -415,7 +415,6 @@ void main() {
           anyPath,
           GoesAsAccount(bot),
           pooled: const {},
-          postEndpoint: null,
           at: inFinance,
         ),
         isNull,
@@ -439,7 +438,6 @@ void main() {
           anyPath,
           const GoesAsNobody(),
           pooled: const {},
-          postEndpoint: null,
           at: inLegal,
         ),
         isNull,

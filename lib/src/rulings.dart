@@ -10,6 +10,8 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart'
         RunAction,
         WriteAction;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show PostShapeId;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
@@ -229,8 +231,10 @@ final class HopsSpent extends DenialReason {
 }
 
 /// The rules allowed it, but what they granted can't be bound to it or
-/// sent, so nothing is. Each case's [why] is fixed text: it names nothing
-/// from the grant, since the model is told it.
+/// sent, so nothing is. Each case's [why] is fixed text that names nothing
+/// from the grant, since the model is told it, except
+/// [PostTooLongForShape]'s, which names the shape's limits so the agent
+/// can write a post that fits.
 sealed class GrantDoesNotFit extends DenialReason {
   const GrantDoesNotFit();
 }
@@ -263,21 +267,67 @@ final class KeepRuleDoesNotFit extends GrantDoesNotFit {
   String get why => 'a keep rule can not be granted to its request';
 }
 
-/// The post, as its endpoint's writer drew it, can't be sent to that
-/// endpoint, or the writer threw while drawing it.
-final class PostDoesNotFitEndpoint extends GrantDoesNotFit {
-  const PostDoesNotFitEndpoint();
+/// The connector drew the post, but what it drew doesn't fit the shape
+/// the post was granted in, so it isn't sent.
+final class DrawingDoesNotFitShape extends GrantDoesNotFit {
+  const DrawingDoesNotFitShape();
 
   @override
-  String get why => 'the post can not be sent to its endpoint as drawn';
+  String get why => 'the post as drawn does not fit its granted shape';
 }
 
-/// No driver sends a post to the trajectory's endpoint.
-final class NoDriverForPostEndpoint extends GrantDoesNotFit {
-  const NoDriverForPostEndpoint();
+/// The connector refused to draw the post because it is too long for its
+/// granted shape: at most [maxMessages] messages, each holding at most
+/// [maxUnitsPerMessage] units of text. Units are counted after the shape's
+/// escape table has run, so one character it escapes counts as the length
+/// of its replacement.
+final class PostTooLongForShape extends GrantDoesNotFit {
+  const PostTooLongForShape._(this.maxMessages, this.maxUnitsPerMessage);
+
+  /// The refusal; null unless both limits are at least 1.
+  static PostTooLongForShape? of({
+    required int maxMessages,
+    required int maxUnitsPerMessage,
+  }) => maxMessages < 1 || maxUnitsPerMessage < 1
+      ? null
+      : PostTooLongForShape._(maxMessages, maxUnitsPerMessage);
+
+  final int maxMessages;
+  final int maxUnitsPerMessage;
 
   @override
-  String get why => 'no driver sends a post to this endpoint';
+  String get why =>
+      'the post is too long: it may be at most $maxMessages messages of '
+      'at most $maxUnitsPerMessage units each, counted after the platform '
+      'escapes the text, so a character such as & can count as several';
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostTooLongForShape &&
+      other.maxMessages == maxMessages &&
+      other.maxUnitsPerMessage == maxUnitsPerMessage;
+
+  @override
+  int get hashCode => Object.hash(maxMessages, maxUnitsPerMessage);
+}
+
+/// The connector refused to draw the post because it can't draw [shape],
+/// the shape the post was granted in. [shape] is kept for the record,
+/// never told the model.
+final class ShapeNotDrawnByConnector extends GrantDoesNotFit {
+  const ShapeNotDrawnByConnector(this.shape);
+
+  final PostShapeId shape;
+
+  @override
+  String get why => 'the connector can not draw the shape this post is in';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShapeNotDrawnByConnector && other.shape == shape;
+
+  @override
+  int get hashCode => shape.hashCode;
 }
 
 /// What an action changes outside the station: what a trajectory may not
@@ -583,8 +633,16 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
-  PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
-  NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
+  DrawingDoesNotFitShape() => 'drawingDoesNotFitShape',
+  PostTooLongForShape(:final maxMessages, :final maxUnitsPerMessage) => {
+    'postTooLongForShape': {
+      'maxMessages': maxMessages,
+      'maxUnitsPerMessage': maxUnitsPerMessage,
+    },
+  },
+  ShapeNotDrawnByConnector(:final shape) => {
+    'shapeNotDrawnByConnector': {'shape': shape.hex},
+  },
   RefusedByRules(:final why) => {'refusedByRules': why},
   RefusedByPerson(:final why) => {'refusedByPerson': why},
 };
@@ -727,8 +785,32 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
-  (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
-  (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
+  (_DenialCase.drawingDoesNotFitShape, _) => const DrawingDoesNotFitShape(),
+  (_DenialCase.postTooLongForShape, final body) => atField(
+    '$field.postTooLongForShape',
+    () {
+      final at = '$field.postTooLongForShape';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'maxMessages', 'maxUnitsPerMessage'});
+      return PostTooLongForShape.of(
+            maxMessages: json.integer('maxMessages'),
+            maxUnitsPerMessage: json.integer('maxUnitsPerMessage'),
+          ) ??
+          (throw refused(at, 'a limit is below 1'));
+    },
+  ),
+  (_DenialCase.shapeNotDrawnByConnector, final body) => atField(
+    '$field.shapeNotDrawnByConnector',
+    () {
+      final at = '$field.shapeNotDrawnByConnector';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'shape'});
+      return ShapeNotDrawnByConnector(
+        PostShapeId.parse(json.string('shape')) ??
+            (throw refused('$at.shape', 'not a post shape id')),
+      );
+    },
+  ),
   (_DenialCase.noModelDriverForAccount, final body) => atField(
     '$field.noModelDriverForAccount',
     () {
@@ -845,8 +927,9 @@ enum _DenialCase implements WireCase {
   noRulesEntry(bare: true),
   redirectRuleDoesNotFit(bare: true),
   keepRuleDoesNotFit(bare: true),
-  postDoesNotFitEndpoint(bare: true),
-  noDriverForPostEndpoint(bare: true),
+  drawingDoesNotFitShape(bare: true),
+  postTooLongForShape(),
+  shapeNotDrawnByConnector(),
   noModelDriverForAccount(),
   noRowCovers(),
   grantWithdrawn(),

@@ -78,7 +78,7 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayPostThroughDriver`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
+  `MayPost`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
   and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
   act, and an any-address row names no account, so it can't hand one to a
@@ -127,10 +127,9 @@ newest.fetchGrantFor(graph,
     GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
     at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.webRequestsGrantFor(teams, postPath, GoesAsBotLeasedFrom(teamsAgents),
-    pooled: pooled,
-    postEndpoint: startEntry.postEndpoint, at: trajectoryAddress);
-    // the post grant's row, while postPath is under that endpoint
+newest.postGrantFor(postEndpoint: startEntry.postEndpoint,
+    leasedNow: leasedNow, pooled: pooled, at: trajectoryAddress);
+    // the shape to draw the post in, the account it goes as, its row
 ```
 
 A request names the one grant it goes as: nobody, an account by name, or
@@ -305,7 +304,7 @@ as a bot leased to another.
   needs, as a folder listing keeps `value`'s `name`, `size`,
   `lastModifiedDateTime` and `folder`. No name holding `@` can be kept,
   so Graph's `@microsoft.graph.downloadUrl` never can.
-- Format: every table is `v5`, and a reader refuses any other. In `v5` a
+- Format: every table is `v6`, and a reader refuses any other. In `v6` a
   grant going as one account names it under `account`, and
   every grant row carries `keeps`, and the table carries
   `askWhetherToGoOn`: the plain-text words posted to a trajectory's own
@@ -313,22 +312,22 @@ as a bot leased to another.
   most 1000 UTF-16 code units, so a character outside the Basic
   Multilingual Plane, such as most emoji, counts as two; no other brace, no
   control character but newline). Its refusal names the field, never the words.
-- `ToTrajectoryConversation`: one row covers every trajectory its `where` covers,
-  while each trajectory's conversation is its own, so a grant to post names
-  the role, and the airlock passes in the endpoint from the trajectory's
-  start entry. The endpoint comes from an inbound event, so the grant names
-  the origins it may be on, and never none. The endpoint is
-  is_conversation_vocabulary's `PostEndpoint`. Under a
-  `PostsUnderWebAddress`, as Teams takes posts, the grant lets through
-  web requests under the endpoint's prefix. Under a
-  `PostsWithPinnedBodyFields` it lets none through: the conversation is
-  named in the request's body, which these rules never read. There,
-  `postGrantFor` says only whether, and as whom, the trajectory may post
-  at all, with the row that allowed it. Every post grant names its `to`,
-  where the post is sent, and the airlock sends there and nowhere else.
-  For a driver endpoint, `to` is built from the trajectory's own address.
-  For a web endpoint it is the endpoint passed in, whose origin the rows
-  checked.
+- Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
+  `PostShape` that an agency signed, by a name its rows use. A `MayPost`
+  row names one shape and whom the post goes as: an account, or the bot
+  a pool leases the trajectory, never nobody. A shape fits the endpoints
+  of its `platform` that pin exactly its pin names, so one agency can post
+  to Slack and WhatsApp side by side, and to Slack's direct messages
+  (`channel`) beside its threads (`channel`, `thread_ts`). The reader
+  refuses two post rows that could cover one trajectory with shapes that
+  fit the same endpoints, whatever each goes as, and a row naming a shape
+  the table doesn't hold. `postGrantFor` takes the trajectory's
+  `PostEndpoint` from the relay's vouched admission and answers with the
+  one row whose shape fits it, only when the shape admits the endpoint's
+  values too: the shape, `to` (the endpoint
+  itself), the account, the row and the version. The flight director
+  passes these to `GrantToPost.of` and records the shape's id. No web
+  request grant ever lets a post out.
 - `couldEverFetch(origin, path, account, pooled:, at:)`: whether some fetch
   row covering the trajectory could ever let that fetch out, whatever the
   leases. A grant of a pooled bot by name never counts, since none is ever

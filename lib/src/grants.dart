@@ -2,12 +2,6 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
-import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show
-        PostEndpoint,
-        PostsThroughDriverToAddress,
-        PostsUnderWebAddress,
-        PostsWithPinnedBodyFields;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show
         ChangingMethod,
@@ -534,9 +528,9 @@ final class GrantToMakeWebRequests {
   });
 }
 
-/// Where web requests may go: [ToAddressesUnder] a prefix the rules name,
-/// or [ToTrajectoryConversation], wherever the trajectory posts into its own
-/// conversation.
+/// Where web requests may go: [ToAddressesUnder] a prefix the rules name.
+/// A post never goes as a web request a grant lets through: it goes under
+/// a post shape, by a `MayPost` row.
 sealed class WhereWebRequestsGo {
   const WhereWebRequestsGo();
 
@@ -547,47 +541,21 @@ sealed class WhereWebRequestsGo {
         return ToAddressesUnder(
           _addressPrefixFromJson(json.object('prefix'), '$field.prefix'),
         );
-      case _WhereKind.trajectoryConversation:
-        exactly(field, json, const {'kind', 'onOneOf'});
-        return ToTrajectoryConversation.of([
-              for (final origin in json.value('onOneOf').asList())
-                decodeOrigin(origin),
-            ]) ??
-            (throw refused('$field.onOneOf', 'names no origin'));
     }
   }
 
   /// The redirects a request to [path] on [site] may follow when it goes
   /// here, or null when it doesn't go here. The rule is this grant's own
   /// limit, carried whole, never one derived from the path.
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  );
+  RedirectRule? redirectsFor(Origin site, WebPath path);
 
   /// Whether a request sent with [method] may go here.
   bool allows(ChangingMethod method);
 
-  /// Whether some request could go both here and to [other]. A post
-  /// endpoint is known only from the event that starts a trajectory, so one
-  /// on an origin a prefix is on counts as sharing an address with it.
+  /// Whether some request could go both here and to [other].
   bool sharesAnAddressWith(WhereWebRequestsGo other) => switch ((this, other)) {
     (ToAddressesUnder(prefix: final a), ToAddressesUnder(prefix: final b)) =>
       a.origin == b.origin && prefixesMeet(a.pathPrefix, b.pathPrefix),
-    (
-      ToAddressesUnder(:final prefix),
-      ToTrajectoryConversation(:final onOneOf),
-    ) ||
-    (
-      ToTrajectoryConversation(:final onOneOf),
-      ToAddressesUnder(:final prefix),
-    ) => onOneOf.contains(prefix.origin),
-    (
-      ToTrajectoryConversation(onOneOf: final mine),
-      ToTrajectoryConversation(onOneOf: final theirs),
-    ) =>
-      mine.any(theirs.contains),
   };
 
   JsonObject _toJson();
@@ -601,11 +569,8 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
 
   /// A redirect stays under exactly [prefix].
   @override
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  ) => prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
+  RedirectRule? redirectsFor(Origin site, WebPath path) =>
+      prefix.covers(site, path) ? RedirectsStayUnder(prefix) : null;
 
   /// Every method, DELETE and PATCH included: no row names its methods
   /// yet, so a row under a prefix lets out whatever a request there does.
@@ -626,69 +591,8 @@ final class ToAddressesUnder extends WhereWebRequestsGo {
   });
 }
 
-/// Requests go under the post endpoint of the event that started the
-/// trajectory, when that endpoint is on one of [onOneOf]. One row covers
-/// every trajectory its `where` covers, while each trajectory's conversation is its
-/// own, so a grant can't name the conversation. The
-/// endpoint comes from the inbound event, so the rules name the origins it
-/// may be on, never leaving them open.
-final class ToTrajectoryConversation extends WhereWebRequestsGo {
-  const ToTrajectoryConversation._(this.onOneOf);
-
-  /// The grant's destination, or null when [onOneOf] names no origin.
-  static ToTrajectoryConversation? of(Iterable<Origin> onOneOf) {
-    final origins = Set<Origin>.unmodifiable(onOneOf);
-    return origins.isEmpty ? null : ToTrajectoryConversation._(origins);
-  }
-
-  final Set<Origin> onOneOf;
-
-  /// A redirect stays under exactly the endpoint's own prefix.
-  @override
-  RedirectRule? redirectsFor(
-    Origin site,
-    WebPath path,
-    PostEndpoint? postEndpoint,
-  ) => switch (postEndpoint) {
-    PostsUnderWebAddress(:final prefix)
-        when onOneOf.contains(postEndpoint.origin) &&
-            postEndpoint.admitsAddress(site, path) =>
-      RedirectsStayUnder(prefix),
-    // These endpoints name the conversation in the request's body, which
-    // these rules never read, so no raw request to one is confined to it.
-    // A driver endpoint takes no web request at all: its driver sends.
-    PostsUnderWebAddress() ||
-    PostsWithPinnedBodyFields() ||
-    PostsThroughDriverToAddress() ||
-    null => null,
-  };
-
-  /// POST, a new message, and PUT, which replaces one already sent: Teams
-  /// lets a bot replace only its own messages. Never DELETE or PATCH.
-  @override
-  bool allows(ChangingMethod method) => switch (method) {
-    ChangingMethod.post || ChangingMethod.put => true,
-    ChangingMethod.patch || ChangingMethod.delete => false,
-  };
-
-  @override
-  bool operator ==(Object other) =>
-      other is ToTrajectoryConversation &&
-      other.onOneOf.length == onOneOf.length &&
-      other.onOneOf.containsAll(onOneOf);
-
-  @override
-  int get hashCode => Object.hashAllUnordered(onOneOf);
-
-  @override
-  JsonObject _toJson() => JsonObject.of({
-    'kind': _WhereKind.trajectoryConversation.name,
-    'onOneOf': [for (final origin in onOneOf) encodeOrigin(origin)],
-  });
-}
-
 /// The tag a [WhereWebRequestsGo] carries on the wire.
-enum _WhereKind { addressesUnder, trajectoryConversation }
+enum _WhereKind { addressesUnder }
 
 /// [json] as an [AddressPrefix], read strictly: is_effects' reader skips a
 /// key it does not know.
@@ -705,6 +609,10 @@ AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
 /// account", here or on the wire.
 sealed class GoesAs {
   const GoesAs();
+
+  /// [json] read back, strictly, as [toJson] writes it.
+  static GoesAs fromJson(JsonObject json, String field) =>
+      _fromJson(json, field);
 
   static GoesAs _fromJson(JsonObject json, String field) {
     switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
@@ -723,6 +631,9 @@ sealed class GoesAs {
         return const GoesAsNobody();
     }
   }
+
+  /// The grant as a rules file writes it.
+  JsonObject toJson() => _toJson();
 
   JsonObject _toJson();
 }

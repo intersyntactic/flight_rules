@@ -177,7 +177,6 @@ void main() {
         GoesAsAccount(writer),
         method: ChangingMethod.put,
         pooled: const {},
-        postEndpoint: null,
         at: null,
       )!;
       expect(plain.row, named('any-graph-request'));
