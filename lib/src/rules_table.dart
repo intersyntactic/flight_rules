@@ -1876,7 +1876,10 @@ final class RulesVersion {
   }
 
   /// The shape and account a post to [postEndpoint] may go in and as, for
-  /// a trajectory at [at]; null when it may not.
+  /// a trajectory at [at]; null when it may not. Null too when [at] is
+  /// null, since only a trajectory's own conversation takes a post, and when
+  /// [postEndpoint] is on another platform than [at]'s address. Which
+  /// conversation on that platform the endpoint is, the caller vouches.
   ///
   /// The one [MayPost] row covering [at] whose shape fits [postEndpoint]
   /// answers: a shape of its platform pinning exactly the names it holds,
@@ -1898,6 +1901,9 @@ final class RulesVersion {
     required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
+    if (at == null || at.address.platform != postEndpoint.platform) {
+      return null;
+    }
     for (final rule in rules.rules) {
       if (rule case MayPost(:final shape, :final goesAs)
           when rule.where.covers(at)) {

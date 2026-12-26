@@ -21,6 +21,9 @@ void main() {
   final leased = Account.parse('agent-7')!;
   final finance = AddressInExternalSystem.parse('slack:C123')!;
   final legal = AddressInExternalSystem.parse('slack:C456')!;
+  final cartChat = AddressInExternalSystem.parse(
+    'whatsapp-business:61400000001',
+  )!;
   final slack = PostShapeName.parse('slack')!;
   final slackUnfurling = PostShapeName.parse('slack_unfurling')!;
   final whatsApp = PostShapeName.parse('whatsapp')!;
@@ -86,7 +89,11 @@ void main() {
       expect(onSlack.row, RuleName.parse('posts-on-slack'));
       expect(onSlack.version, entry);
 
-      final onWhatsApp = grantFor(both, whatsAppEndpoint)!;
+      final onWhatsApp = grantFor(
+        both,
+        whatsAppEndpoint,
+        at: (address: cartChat, containingAddress: null),
+      )!;
       expect(onWhatsApp.shape, whatsAppShape);
       expect(onWhatsApp.account, cartCoach);
       expect(onWhatsApp.row, RuleName.parse('posts-on-whatsapp'));
@@ -94,7 +101,40 @@ void main() {
 
     test('is not granted on a platform no row has a shape for', () {
       final slackOnly = tableOf([row('posts-on-slack', slack)])!;
-      expect(grantFor(slackOnly, whatsAppEndpoint), isNull);
+      expect(
+        grantFor(
+          slackOnly,
+          whatsAppEndpoint,
+          at: (address: cartChat, containingAddress: null),
+        ),
+        isNull,
+      );
+    });
+
+    test('is not granted for no trajectory, whatever row fits', () {
+      expect(
+        RulesVersion(entry, both).postGrantFor(
+          postEndpoint: slackEndpoint,
+          leasedNow: const {},
+          pooled: const {},
+          at: null,
+        ),
+        isNull,
+      );
+    });
+
+    test("is not granted to an endpoint on another platform than the "
+        "trajectory's address", () {
+      // A row fits the WhatsApp endpoint, but the trajectory is in Slack.
+      expect(grantFor(both, whatsAppEndpoint), isNull);
+      expect(
+        grantFor(
+          both,
+          slackEndpoint,
+          at: (address: cartChat, containingAddress: null),
+        ),
+        isNull,
+      );
     });
 
     test('is not granted when the endpoint pins other values than the '
@@ -261,7 +301,7 @@ void main() {
           postEndpoint: whatsAppEndpoint,
           leasedNow: const {},
           pooled: const {},
-          at: (address: finance, containingAddress: null),
+          at: (address: cartChat, containingAddress: null),
         );
         expect(post?.shape.id, whatsAppShape.id);
       });
