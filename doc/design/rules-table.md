@@ -256,6 +256,18 @@ Each kind of row is its own class, named for what it grants:
   column: a card never waits for a card, and an agent that may not post
   freely can still ask. The card shows the action it asks about, so anyone
   in the conversation reads that text before it is okayed.
+- `MayStream(goesAs, piece, retraction, end)`: a model call's text may
+  stream into the trajectory's own conversation while the call runs
+  (https://github.com/intersyntactic/flight_director/issues/125). It names
+  three shapes: one for a piece of text, one that withdraws all text so far,
+  and one that closes the stream. They share a platform, a driver and pins,
+  each holds the stream position, and only `piece` takes text, so
+  `streamGrantFor` answers for all three from one row. A `MayPost` row can't
+  name such a shape. A piece goes out before anyone sees the whole answer and
+  can't wait for a person, so a table is refused when a stream row and a
+  `MayPost` row needing an okay could cover one trajectory on one platform:
+  the words would be out before the okay. "Stream a preview, approve the
+  final post" can't be written.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
@@ -298,7 +310,8 @@ caller can't take a grant without seeing that it waits for an okay.
 
 These rows have no such column: a call-settings row, since a person is the
 one acting and a model call must never wait for one; a redirect row, since a
-redirect is followed in the middle of a fetch; and an approval-card row.
+redirect is followed in the middle of a fetch; an approval-card row; and a
+stream row.
 
 - `NeedsNothingFirst`
 - `NeedsOkayFrom(who, answerWithin:)`: someone `who` covers okays that exact

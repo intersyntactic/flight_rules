@@ -79,7 +79,7 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayPost`, `MayPostApprovalCard`, `MayFollowRedirect`,
+  `MayPost`, `MayPostApprovalCard`, `MayStream`, `MayFollowRedirect`,
   `MayFetchFromAnyAddress`, `MayMakeWebRequestsToAnyAddress`,
   `MayCreateFromBuiltFile` and `MayRunProgram`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
@@ -87,8 +87,9 @@ be written:
   site the agent picks.
 - **needs first**, on a crossing and on every row that lets the agent act:
   `NeedsNothingFirst`, or `NeedsOkayFrom(who, answerWithin:)`. A
-  call-settings row, a redirect row and an approval-card row have no such
-  column, so a model call or a card can never wait for a person.
+  call-settings row, a redirect row, an approval-card row and a stream row
+  have no such column, so a model call, a card or a streamed piece can never
+  wait for a person.
 
 Every lookup is on a `RulesVersion` and answers with the row that allowed
 it and the version, so the logbook can say why something was allowed:
@@ -119,6 +120,8 @@ it and the version, so the logbook can say why something was allowed:
   or null when it doesn't count.
 - `approvalCardGrantFor`: the card shape and account to ask in, or null
   when no card can be posted to this trajectory's conversation.
+- `streamGrantFor`: the shapes and account a model call's text may stream
+  in and as, all from one row, or null.
 - `couldEverFetch`, as below. It says yes for a row that needs an okay.
 
 Whether a refusal is a withdrawal is the same lookup against an older

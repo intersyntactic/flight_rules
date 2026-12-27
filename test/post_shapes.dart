@@ -138,6 +138,36 @@ Map<String, Object?> slackCardShapeJson() {
   };
 }
 
+/// xflow's shape for [kind], as xflow_connector's `XflowPostShape` declares
+/// it: `piece`, `retraction`, `end` or `posted`.
+Map<String, Object?> xflowShapeJson(String kind) => {
+  'platform': 'xflow',
+  'driver': 'xflow-driver',
+  'toConversation': {'pinned': 'conversation'},
+  'escapeTables': {'plain': <String, Object?>{}},
+  'templates': {
+    'event': {
+      'object': {
+        'kind': {'literal': kind},
+        if (kind != 'posted')
+          'position': {'streamPosition': <String, Object?>{}},
+        if (kind == 'posted') 'trajectory': {'trajectory': <String, Object?>{}},
+        if (kind == 'piece' || kind == 'posted')
+          'text': {
+            'text': {
+              'source': 'post',
+              'escape': 'plain',
+              'maxLength': kind == 'piece' ? 4000 : 100000,
+              'nonEmpty': true,
+            },
+          },
+      },
+    },
+  },
+  'body': 'event',
+  'maxRequestsPerPost': 1,
+};
+
 PostShape shapeOf(Map<String, Object?> json) =>
     PostShape.fromJson(JsonValue.parse(json));
 
