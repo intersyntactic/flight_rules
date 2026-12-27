@@ -13,7 +13,7 @@ dependencies:
   is_action_vocabulary: ^0.6.0
   is_conversation_vocabulary: ^0.17.0
   is_file_request_vocabulary: ^0.9.0
-  is_model_vocabulary: ^0.10.0
+  is_model_vocabulary: ^0.11.1
   is_node_vocabulary: ^0.1.0
   is_outcome_vocabulary: ^0.5.0
   is_program_request_vocabulary: ^0.8.1
@@ -37,6 +37,10 @@ dependency_overrides:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary
       ref: f52d26f2e248590ddba6d154a8ba61773c7fe968
+  is_model_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/model_vocabulary
+      ref: 1a12e9d06251800ef021cae6b7d14dbeb24127c7
   is_tool_definition_vocabulary:
     git:
       url: https://github.com/intersyntactic/tool_definition_vocabulary
