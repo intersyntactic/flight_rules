@@ -254,6 +254,7 @@ void main() {
         goesAs ?? GoesAsAccount(bot),
         keeps: const KeepsWholeBody(),
       ),
+      needsFirst: const NeedsNothingFirst(),
     );
 
     test('takes a listing row and a file row, which never share a path', () {
@@ -350,6 +351,7 @@ void main() {
               const GoesAsNobody(),
               keeps: const KeepsWholeBody(),
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -359,6 +361,7 @@ void main() {
             name: named(name),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -372,6 +375,7 @@ void main() {
               const GoesAsNobody(),
               keeps: const KeepsWholeBody(),
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -381,6 +385,7 @@ void main() {
             name: named(name),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -400,6 +405,7 @@ void main() {
             where: const Anywhere(),
             goesAs: GoesAsAccount(bot),
             shape: slack,
+            needsFirst: const NeedsNothingFirst(),
           )!,
         ),
         (

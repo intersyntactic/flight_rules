@@ -57,21 +57,114 @@ typedef PostGrant = ({
   EntryId version,
 });
 
-/// Whose action a row covers: [Anyone] named, or one [Person].
+/// The row and version that let a fetch go, the redirects it may follow and
+/// the rows that add them, and what of the response it keeps.
+typedef FetchGrant = ({
+  RuleName row,
+  EntryId version,
+  RedirectRule redirects,
+  Set<RuleName> redirectRows,
+  ResponseBodyRule keeps,
+});
+
+/// As [FetchGrant], for a fetch whose body is saved to a file as [saves]
+/// says.
+typedef SavingToFileGrant = ({
+  RuleName row,
+  EntryId version,
+  RedirectRule redirects,
+  Set<RuleName> redirectRows,
+  SavesBodyToFile saves,
+});
+
+/// The row and version that let a web request go, the redirects it may
+/// follow, and what of the response it keeps.
+typedef WebRequestGrant = ({
+  RuleName row,
+  EntryId version,
+  RedirectRule redirects,
+  ResponseBodyRule keeps,
+});
+
+/// The row and version that let a creation from a built file go, the
+/// account it goes as, the cap on the file, and what of the answer it keeps.
+typedef CreateFromBuiltFileGrant = ({
+  RuleName row,
+  EntryId version,
+  Account account,
+  SendsBuiltFile sendsBuiltFile,
+  KeepsJsonFields keeps,
+});
+
+/// The row and version that let a program run, how long it may take (null
+/// for the driver's own limit), where its stdout goes, and the stdin rule
+/// its arguments met.
+typedef RunGrant = ({
+  RuleName row,
+  EntryId version,
+  RunTimeLimit? timeLimit,
+  StdoutRoute stdout,
+  StdinRule stdin,
+});
+
+/// What a row that covers an action says of it: [GrantedNow], or
+/// [GrantedOnceOkayed]. Neither the grant nor its row can be read without
+/// first telling the two apart, so no caller lets an action go by
+/// overlooking that it needs an okay.
+sealed class GrantUnderRules<G> {
+  const GrantUnderRules();
+}
+
+/// The action may go now, as [grant] says.
+final class GrantedNow<G> extends GrantUnderRules<G> {
+  const GrantedNow._(this.grant);
+
+  final G grant;
+}
+
+/// The action may go as [grant] says, once a person okays it as [needs]
+/// says. [RulesTable.personWhoMayOkay] says whether an account's okay
+/// counts.
+final class GrantedOnceOkayed<G> extends GrantUnderRules<G> {
+  const GrantedOnceOkayed._(this.grant, this.needs, this.people);
+
+  final G grant;
+  final NeedsOkayFrom needs;
+
+  /// Everyone whose okay would count. Never empty.
+  final Set<PersonName> people;
+}
+
+/// Whose action or okay a row covers: [Anyone] named, one [Person], or
+/// [AnyOfPeople].
 sealed class Who {
   const Who();
 
   /// [raw] as a rules file writes it: the bare word `anyone`, or
-  /// `{person: name}`. A person is always an object, so a person named
-  /// `anyone` can't be read as the keyword.
+  /// `{person: name}`, or `{people: [name, name]}`. A person is always an
+  /// object, so a person named `anyone` can't be read as the keyword.
   static Who fromJson(Object? raw, String field) => switch (raw) {
     final String word => switch (oneOf(_WhoWord.values, word, field)) {
       _WhoWord.anyone => const Anyone(),
     },
     _ => switch (_soleCase(raw, field, _WhoCase.values)) {
       (_WhoCase.person, final value) => Person(_personName(value, field)),
+      (_WhoCase.people, final value) => _anyOf(value, '$field.people'),
     },
   };
+
+  static AnyOfPeople _anyOf(Object? raw, String field) {
+    final names = raw is List<Object?> ? raw : const <Object?>[];
+    final people = AnyOfPeople.of([
+      for (final name in names)
+        (name is String ? PersonName.parse(name) : null) ??
+            (throw refused(field, 'holds something not a person\'s name')),
+    ]);
+    if (people == null || people.names.length != names.length) {
+      throw refused(field, 'not two or more people, each once');
+    }
+    return people;
+  }
 
   /// Whether the row covers an action by [person], or by an account on no
   /// one's list when it is null.
@@ -117,9 +210,39 @@ final class Person extends Who {
   Object toJson() => {_WhoCase.person.name: name.toJson()};
 }
 
+/// Any one of [names], two or more: one person is a [Person].
+final class AnyOfPeople extends Who {
+  const AnyOfPeople._(this.names);
+
+  /// [names] as a set, or null for fewer than two.
+  static AnyOfPeople? of(Iterable<PersonName> names) {
+    final set = Set<PersonName>.unmodifiable(names);
+    return set.length < 2 ? null : AnyOfPeople._(set);
+  }
+
+  final Set<PersonName> names;
+
+  @override
+  bool covers(PersonName? person) => names.contains(person);
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnyOfPeople &&
+      other.names.length == names.length &&
+      other.names.containsAll(names);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(names);
+
+  @override
+  Object toJson() => {
+    _WhoCase.people.name: [for (final name in names) name.toJson()],
+  };
+}
+
 enum _WhoWord { anyone }
 
-enum _WhoCase { person }
+enum _WhoCase { person, people }
 
 /// Which conversations a row covers: [Anywhere], [InMission] for every
 /// trajectory in a mission, or [AtTrajectoryAddress] for one trajectory.
@@ -427,23 +550,38 @@ enum _MissionWord { anyMission }
 
 enum _MissionCase { mission }
 
-/// What must happen before a crossing goes: [NeedsNothingFirst], or
-/// [NeedsOkayFrom] someone.
+/// What must happen before an action a row covers goes: [NeedsNothingFirst],
+/// or [NeedsOkayFrom] someone.
 sealed class NeedsFirst {
   const NeedsFirst();
 
   /// [raw] as a rules file writes it: the bare word `nothing`, or
-  /// `{okayFrom: who}`.
+  /// `{okayFrom: {who: who, answerWithinSeconds: n}}`.
   static NeedsFirst fromJson(Object? raw, String field) => switch (raw) {
     final String word => switch (oneOf(_NeedsWord.values, word, field)) {
       _NeedsWord.nothing => const NeedsNothingFirst(),
     },
     _ => switch (_soleCase(raw, field, _NeedsCase.values)) {
-      (_NeedsCase.okayFrom, final value) => NeedsOkayFrom(
-        Who.fromJson(value, '$field.${_NeedsCase.okayFrom.name}'),
+      (_NeedsCase.okayFrom, final value) => _okayFrom(
+        value,
+        '$field.${_NeedsCase.okayFrom.name}',
       ),
     },
   };
+
+  static NeedsOkayFrom _okayFrom(Object? raw, String at) {
+    final json = JsonObject.parse(raw) ?? (throw refused(at, 'not an object'));
+    exactly(at, json, const {'who', 'answerWithinSeconds'});
+    return NeedsOkayFrom(
+      Who.fromJson(json.raw('who'), '$at.who'),
+      answerWithin:
+          AnswerWithin.ofSeconds(json.integer('answerWithinSeconds')) ??
+          (throw refused(
+            '$at.answerWithinSeconds',
+            'not from 1 to ${AnswerWithin.longest.inSeconds}',
+          )),
+    );
+  }
 
   Object toJson();
 }
@@ -461,21 +599,59 @@ final class NeedsNothingFirst extends NeedsFirst {
   Object toJson() => _NeedsWord.nothing.name;
 }
 
-/// Someone [who] covers, in the sending conversation, okays that exact text
-/// going out.
+/// Someone [who] covers okays that exact action, in the conversation it was
+/// proposed in, no later than [answerWithin] after being asked. The rules
+/// have no clock, so the caller judges whether an okay came in time.
 final class NeedsOkayFrom extends NeedsFirst {
-  const NeedsOkayFrom(this.who);
+  const NeedsOkayFrom(this.who, {required this.answerWithin});
 
   final Who who;
+  final AnswerWithin answerWithin;
 
   @override
-  bool operator ==(Object other) => other is NeedsOkayFrom && other.who == who;
+  bool operator ==(Object other) =>
+      other is NeedsOkayFrom &&
+      other.who == who &&
+      other.answerWithin == answerWithin;
 
   @override
-  int get hashCode => who.hashCode;
+  int get hashCode => Object.hash(who, answerWithin);
 
   @override
-  Object toJson() => {_NeedsCase.okayFrom.name: who.toJson()};
+  Object toJson() => {
+    _NeedsCase.okayFrom.name: {
+      'who': who.toJson(),
+      'answerWithinSeconds': answerWithin.seconds,
+    },
+  };
+}
+
+/// How long a person has to okay an action once asked: whole seconds, from
+/// one to [longest].
+final class AnswerWithin {
+  const AnswerWithin._(this.seconds);
+
+  static const longest = Duration(days: 30);
+
+  /// [seconds] as a limit, or null outside one to [longest].
+  static AnswerWithin? ofSeconds(int seconds) =>
+      seconds < 1 || seconds > longest.inSeconds
+      ? null
+      : AnswerWithin._(seconds);
+
+  final int seconds;
+
+  Duration get duration => Duration(seconds: seconds);
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnswerWithin && other.seconds == seconds;
+
+  @override
+  int get hashCode => seconds.hashCode;
+
+  @override
+  String toString() => '${seconds}s';
 }
 
 enum _NeedsWord { nothing }
@@ -521,17 +697,20 @@ sealed class Rule {
       _RuleKind.fetch ||
       _RuleKind.makeWebRequests ||
       _RuleKind.post ||
-      _RuleKind.followRedirect ||
       _RuleKind.fetchFromAnyAddress ||
       _RuleKind.makeWebRequestsToAnyAddress ||
       _RuleKind.createFromBuiltFile ||
-      _RuleKind.runProgram => const {'name', 'where', 'allows'},
+      _RuleKind.runProgram => const {'name', 'where', 'allows', 'needsFirst'},
+      _RuleKind.postApprovalCard ||
+      _RuleKind.followRedirect => const {'name', 'where', 'allows'},
     });
     final name =
         RuleName.parse(json.string('name')) ??
         (throw refused('$field.name', 'not a row name'));
     final where = Where.fromJson(json.raw('where'), '$field.where');
     Who who() => Who.fromJson(json.raw('who'), '$field.who');
+    NeedsFirst needsFirst() =>
+        NeedsFirst.fromJson(json.raw('needsFirst'), '$field.needsFirst');
     final at = '$field.allows';
     T grant<T>(T Function(JsonObject json, String field) read) =>
         read(allows.object('grant'), '$at.grant');
@@ -556,10 +735,7 @@ sealed class Rule {
           who: who(),
           where: where,
           to: MissionsReached.fromJson(allows.raw('to'), '$at.to'),
-          needsFirst: NeedsFirst.fromJson(
-            json.raw('needsFirst'),
-            '$field.needsFirst',
-          ),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.fetch:
         exactly(at, allows, const {'kind', 'grant'});
@@ -567,6 +743,7 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToFetch.fromJson),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.makeWebRequests:
         exactly(at, allows, const {'kind', 'grant'});
@@ -574,10 +751,23 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToMakeWebRequests.fromJson),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.post:
         exactly(at, allows, const {'kind', 'goesAs', 'shape'});
         return MayPost.of(
+              name: name,
+              where: where,
+              goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
+              shape:
+                  PostShapeName.parse(allows.string('shape')) ??
+                  (throw refused('$at.shape', 'not a post shape name')),
+              needsFirst: needsFirst(),
+            ) ??
+            (throw refused('$at.goesAs', 'goes as no one'));
+      case _RuleKind.postApprovalCard:
+        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
+        return MayPostApprovalCard.of(
               name: name,
               where: where,
               goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
@@ -606,6 +796,7 @@ sealed class Rule {
           name: name,
           where: where,
           keeps: readKeeps(allows),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.makeWebRequestsToAnyAddress:
         exactly(at, allows, const {'kind', 'keeps'});
@@ -613,6 +804,7 @@ sealed class Rule {
           name: name,
           where: where,
           keeps: readKeeps(allows),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.createFromBuiltFile:
         exactly(at, allows, const {'kind', 'grant'});
@@ -620,6 +812,7 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToCreateFromBuiltFile.fromJson),
+          needsFirst: needsFirst(),
         );
       case _RuleKind.runProgram:
         exactly(at, allows, const {'kind', 'grant'});
@@ -627,6 +820,7 @@ sealed class Rule {
           name: name,
           where: where,
           grant: grant(GrantToRunProgram.fromJson),
+          needsFirst: needsFirst(),
         );
     }
   }
@@ -716,7 +910,7 @@ final class MaySendToMission extends Rule {
   @override
   Iterable<PersonName> get peopleNamed => [
     ..._peopleIn(who),
-    if (needsFirst case NeedsOkayFrom(:final who)) ..._peopleIn(who),
+    ..._peopleNeeded(needsFirst),
   ];
 
   @override
@@ -729,49 +923,60 @@ final class MaySendToMission extends Rule {
   });
 }
 
+/// A row that lets a trajectory act, and says what must happen before each
+/// action it covers goes. A row a person acts under ([MayChooseCallSettings])
+/// or that is no action of its own ([MayFollowRedirect],
+/// [MayPostApprovalCard]) isn't one, so none of those can need an okay.
+sealed class RuleThatMayNeedOkay extends Rule {
+  const RuleThatMayNeedOkay(super.name, super.where, this.needsFirst);
+
+  final NeedsFirst needsFirst;
+
+  @override
+  Iterable<PersonName> get peopleNamed => _peopleNeeded(needsFirst);
+}
+
 /// A trajectory may fetch as [grant] lets it.
-final class MayFetch extends Rule {
+final class MayFetch extends RuleThatMayNeedOkay {
   const MayFetch({
     required RuleName name,
     required Where where,
     required this.grant,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   _RuleKind get _kind => _RuleKind.fetch;
 
   final GrantToFetch grant;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
 /// A trajectory's tools may make web requests as [grant] lets them.
-final class MayMakeWebRequests extends Rule {
+final class MayMakeWebRequests extends RuleThatMayNeedOkay {
   const MayMakeWebRequests({
     required RuleName name,
     required Where where,
     required this.grant,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   _RuleKind get _kind => _RuleKind.makeWebRequests;
 
   final GrantToMakeWebRequests grant;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
@@ -779,13 +984,14 @@ final class MayMakeWebRequests extends Rule {
 /// the table's post shape named [shape]. The shape's platform says which
 /// conversations' posts the row covers, so one row never covers a post to
 /// a platform its shape can't be drawn for.
-final class MayPost extends Rule {
+final class MayPost extends RuleThatMayNeedOkay {
   const MayPost._({
     required RuleName name,
     required Where where,
     required this.goesAs,
     required this.shape,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   /// The row; null when [goesAs] is [GoesAsNobody], since a post is always
   /// sent as someone.
@@ -794,9 +1000,16 @@ final class MayPost extends Rule {
     required Where where,
     required GoesAs goesAs,
     required PostShapeName shape,
+    required NeedsFirst needsFirst,
   }) => goesAs is GoesAsNobody
       ? null
-      : MayPost._(name: name, where: where, goesAs: goesAs, shape: shape);
+      : MayPost._(
+          name: name,
+          where: where,
+          goesAs: goesAs,
+          shape: shape,
+          needsFirst: needsFirst,
+        );
 
   _RuleKind get _kind => _RuleKind.post;
 
@@ -805,6 +1018,57 @@ final class MayPost extends Rule {
   final GoesAs goesAs;
 
   /// The name, in the table's post shapes, of the shape a post is drawn in.
+  final PostShapeName shape;
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {
+      'kind': _kind.name,
+      'goesAs': goesAs.toJson(),
+      'shape': shape.value,
+    },
+    'needsFirst': needsFirst.toJson(),
+  });
+}
+
+/// A trajectory's own conversation may be shown an approval card as
+/// [goesAs], drawn in the table's card shape named [shape], asking a person
+/// to okay an action another row covers. A card's texts are the flight
+/// director's, except the agent's own reason.
+///
+/// The row has no `needsFirst`, so a card never waits for a card.
+final class MayPostApprovalCard extends Rule {
+  const MayPostApprovalCard._({
+    required RuleName name,
+    required Where where,
+    required this.goesAs,
+    required this.shape,
+  }) : super(name, where);
+
+  /// The row; null when [goesAs] is [GoesAsNobody], since a card is always
+  /// sent as someone.
+  static MayPostApprovalCard? of({
+    required RuleName name,
+    required Where where,
+    required GoesAs goesAs,
+    required PostShapeName shape,
+  }) => goesAs is GoesAsNobody
+      ? null
+      : MayPostApprovalCard._(
+          name: name,
+          where: where,
+          goesAs: goesAs,
+          shape: shape,
+        );
+
+  _RuleKind get _kind => _RuleKind.postApprovalCard;
+
+  /// Whom the card is sent as, as [MayPost.goesAs].
+  final GoesAs goesAs;
+
+  /// The name, in the table's post shapes, of the card shape.
   final PostShapeName shape;
 
   @override
@@ -885,12 +1149,13 @@ final class MayFollowRedirect extends Rule {
 /// everything. The row has no account column, so it can never hand a
 /// account to a site the agent names; a fetch as someone still needs a
 /// [MayFetch] row for its site.
-final class MayFetchFromAnyAddress extends Rule {
+final class MayFetchFromAnyAddress extends RuleThatMayNeedOkay {
   const MayFetchFromAnyAddress({
     required RuleName name,
     required Where where,
     required this.keeps,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   /// What of a response's body reaches the trajectory, as
   /// [GrantToFetch.keeps].
@@ -899,25 +1164,24 @@ final class MayFetchFromAnyAddress extends Rule {
   _RuleKind get _kind => _RuleKind.fetchFromAnyAddress;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'keeps': encodeResponseBodyRule(keeps)},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
 /// A trajectory's tools may make web requests to any address, under no
 /// account, following no redirect at all: [MayFollowRedirect] rows reach
 /// fetches only.
-final class MayMakeWebRequestsToAnyAddress extends Rule {
+final class MayMakeWebRequestsToAnyAddress extends RuleThatMayNeedOkay {
   const MayMakeWebRequestsToAnyAddress({
     required RuleName name,
     required Where where,
     required this.keeps,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   /// What of a response's body reaches the trajectory, as
   /// [GrantToMakeWebRequests.keeps].
@@ -926,62 +1190,58 @@ final class MayMakeWebRequestsToAnyAddress extends Rule {
   _RuleKind get _kind => _RuleKind.makeWebRequestsToAnyAddress;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'keeps': encodeResponseBodyRule(keeps)},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
 /// A trajectory may create things from a built file as [grant] lets it, and
 /// never replace one: every path it reaches carries the grant's
 /// [GrantToCreateFromBuiltFile.refusesOverwriteBy].
-final class MayCreateFromBuiltFile extends Rule {
+final class MayCreateFromBuiltFile extends RuleThatMayNeedOkay {
   const MayCreateFromBuiltFile({
     required RuleName name,
     required Where where,
     required this.grant,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   _RuleKind get _kind => _RuleKind.createFromBuiltFile;
 
   final GrantToCreateFromBuiltFile grant;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
 /// A trajectory may run a program as [grant] lets it, when its makeup
 /// lets it run that program too: both must allow a run.
-final class MayRunProgram extends Rule {
+final class MayRunProgram extends RuleThatMayNeedOkay {
   const MayRunProgram({
     required RuleName name,
     required Where where,
     required this.grant,
-  }) : super(name, where);
+    required NeedsFirst needsFirst,
+  }) : super(name, where, needsFirst);
 
   _RuleKind get _kind => _RuleKind.runProgram;
 
   final GrantToRunProgram grant;
 
   @override
-  Iterable<PersonName> get peopleNamed => const [];
-
-  @override
   JsonObject toJson() => JsonObject.of({
     'name': name.toJson(),
     'where': where.toJson(),
     'allows': {'kind': _kind.name, 'grant': grant.toJson()},
+    'needsFirst': needsFirst.toJson(),
   });
 }
 
@@ -1006,12 +1266,17 @@ String? _clashBetween(Rule a, Rule b) {
   };
 }
 
-/// Whether [a] and [b] are both post rows that could cover one trajectory
-/// with shapes that fit the same endpoints, so either could grant one
+/// Whether [a] and [b] are both post rows, or both approval-card rows, that
+/// could cover one trajectory with shapes that fit the same endpoints, so either could grant one
 /// post. They compete whatever each goes as, since a post names no account
 /// before it is granted.
 bool _couldGrantOnePost(Rule a, Rule b, Map<PostShapeName, PostShape> shapes) {
-  if ((a, b) case (MayPost(shape: final x), MayPost(shape: final y))) {
+  if ((a, b)
+      case (MayPost(shape: final x), MayPost(shape: final y)) ||
+          (
+            MayPostApprovalCard(shape: final x),
+            MayPostApprovalCard(shape: final y),
+          )) {
     if ((shapes[x], shapes[y]) case (final mine?, final theirs?)) {
       return _couldCoverOneTrajectory(a.where, b.where) &&
           mine.platform == theirs.platform &&
@@ -1042,6 +1307,7 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
   MayChooseCallSettings() ||
   MaySendToMission() ||
   MayPost() ||
+  MayPostApprovalCard() ||
   MayFollowRedirect() ||
   MayRunProgram() => null,
 };
@@ -1116,6 +1382,7 @@ enum _RuleKind {
   fetch,
   makeWebRequests,
   post,
+  postApprovalCard,
   followRedirect,
   fetchFromAnyAddress,
   makeWebRequestsToAnyAddress,
@@ -1151,7 +1418,9 @@ enum RulesTableFormat {
 /// No two rows share a name, every person a row names is on [people], no
 /// two fetch rows, nor two web-request rows, nor two rows creating from a
 /// built file, could grant one request, and no two program rows name one
-/// program for one trajectory. Every post row names one of [postShapes],
+/// program for one trajectory. Someone on [people] could give every okay a
+/// row needs before its action goes. Every post row names a shape in
+/// [postShapes] that draws posts, every approval-card row one that draws cards,
 /// and no two post rows could cover one trajectory with shapes that fit the
 /// same endpoints: of one platform, pinning the same names. None can be
 /// built otherwise, so at most one row answers a fetch, a web request, a
@@ -1170,8 +1439,10 @@ final class RulesTable {
   /// The table, or null when two of [rules] share a name, one names a
   /// person not on [people], two could grant one fetch, web request or
   /// creation from a built file, a post row names a shape not in
-  /// [postShapes], or two post rows could cover one trajectory with shapes
-  /// that fit the same endpoints.
+  /// [postShapes] or one that draws cards, a card row names any other, a row
+  /// needs an okay no one on [people] could give, or two post rows, or two
+  /// card rows, could cover one trajectory with shapes that fit the same
+  /// endpoints.
   static RulesTable? of({
     required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
@@ -1213,7 +1484,15 @@ final class RulesTable {
           );
         }
       }
-      if (rule case MayPost(:final shape)) {
+      if (rule case RuleThatMayNeedOkay(needsFirst: NeedsOkayFrom(:final who))
+          when !people.people.any(who.covers)) {
+        return (
+          const {},
+          (part: '[$i].needsFirst', what: 'needs an okay no one could give'),
+        );
+      }
+      if (rule
+          case MayPost(:final shape) || MayPostApprovalCard(:final shape)) {
         final drawnIn = postShapes[shape];
         if (drawnIn == null) {
           return (
@@ -1226,10 +1505,16 @@ final class RulesTable {
         }
         // A card shape draws an approval card from texts the flight
         // director writes, never an agent's post.
-        if (drawnIn.textSlots.any((slot) => slot.source != TextSource.post)) {
+        final isCard = drawnIn.textSlots.any(
+          (slot) => slot.source != TextSource.post,
+        );
+        if (isCard != (rule is MayPostApprovalCard)) {
           return (
             const {},
-            (part: '[$i].allows.shape', what: 'names a card shape'),
+            (
+              part: '[$i].allows.shape',
+              what: isCard ? 'names a card shape' : 'names no card shape',
+            ),
           );
         }
       }
@@ -1336,6 +1621,14 @@ final class RulesTable {
   /// The rows, in the order the table lists them.
   Iterable<Rule> get rules => _rowsByName.values;
 
+  /// The person whose account [actor] is, when their okay meets [needs];
+  /// null when it doesn't, or when [actor] is on no one's list.
+  PersonName? personWhoMayOkay(ActorId actor, NeedsOkayFrom needs) =>
+      switch (people.personOf(actor)) {
+        final person? when needs.who.covers(person) => person,
+        _ => null,
+      };
+
   /// The row named [name], or null when the table has none.
   Rule? rowNamed(RuleName name) => _rowsByName[name];
 
@@ -1432,6 +1725,7 @@ final class RulesVersion {
       MayFetch() ||
       MayMakeWebRequests() ||
       MayPost() ||
+      MayPostApprovalCard() ||
       MayFollowRedirect() ||
       MayFetchFromAnyAddress() ||
       MayMakeWebRequestsToAnyAddress() ||
@@ -1475,14 +1769,7 @@ final class RulesVersion {
   /// the airlock copies whole into the granted request. Whether it pairs
   /// with what the fetch proposed to keep is checked there, by
   /// `GrantedRequest.under`, the one place that rule lives.
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    Set<RuleName> redirectRows,
-    ResponseBodyRule keeps,
-  })?
-  fetchGrantFor(
+  GrantUnderRules<FetchGrant>? fetchGrantFor(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1497,23 +1784,23 @@ final class RulesVersion {
       // A row that saves to a file answers only savingToFileGrantFor,
       // so its keeps never lets a plain fetch bring the document back.
       if (row.grant.savesToFile != null) return null;
-      return _withMissionRedirects(
-        row.name,
-        redirects,
-        row.grant.keeps,
-        site,
-        at,
+      return _asNeeded(
+        row,
+        _withMissionRedirects(row.name, redirects, row.grant.keeps, site, at),
       );
     }
     if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
         if (rule is MayFetchFromAnyAddress && rule.where.covers(at)) {
-          return _withMissionRedirects(
-            rule.name,
-            const FollowsNoRedirect(),
-            rule.keeps,
-            site,
-            at,
+          return _asNeeded(
+            rule,
+            _withMissionRedirects(
+              rule.name,
+              const FollowsNoRedirect(),
+              rule.keeps,
+              site,
+              at,
+            ),
           );
         }
       }
@@ -1528,14 +1815,7 @@ final class RulesVersion {
   /// [saves]: no other row lends it one. A [MayFetchFromAnyAddress] row
   /// never saves one. The row's `keeps` plays no part: nothing of the body
   /// comes back, only the saved file's hash, size and type.
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    Set<RuleName> redirectRows,
-    SavesBodyToFile saves,
-  })?
-  savingToFileGrantFor(
+  GrantUnderRules<SavingToFileGrant>? savingToFileGrantFor(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1555,13 +1835,13 @@ final class RulesVersion {
       site,
       at,
     );
-    return (
+    return _asNeeded(row, (
       row: granted.row,
       version: granted.version,
       redirects: granted.redirects,
       redirectRows: granted.redirectRows,
       saves: saves,
-    );
+    ));
   }
 
   /// The one [MayFetch] row covering [at] whose grant goes as [goesAs] and
@@ -1590,14 +1870,7 @@ final class RulesVersion {
   /// redirect may never be sent on to the fetch's own site unsigned, so a
   /// row listing only that site gives the fetch nothing and isn't named.
   /// [keeps] passes through unchanged.
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    Set<RuleName> redirectRows,
-    ResponseBodyRule keeps,
-  })
-  _withMissionRedirects(
+  FetchGrant _withMissionRedirects(
     RuleName row,
     RedirectRule own,
     ResponseBodyRule keeps,
@@ -1659,6 +1932,7 @@ final class RulesVersion {
       MaySendToMission() ||
       MayMakeWebRequests() ||
       MayPost() ||
+      MayPostApprovalCard() ||
       MayFollowRedirect() ||
       MayMakeWebRequestsToAnyAddress() ||
       MayCreateFromBuiltFile() ||
@@ -1693,13 +1967,7 @@ final class RulesVersion {
   /// It never asks the request's method, so a grant answers every method:
   /// [webRequestsGrantForMethod] is the lookup to use.
   @Deprecated('pass the method: use webRequestsGrantForMethod')
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    ResponseBodyRule keeps,
-  })?
-  webRequestsGrantFor(
+  GrantUnderRules<WebRequestGrant>? webRequestsGrantFor(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1717,13 +1985,7 @@ final class RulesVersion {
   /// As [webRequestsGrantFor], for a request sent with [method]: a grant
   /// answers only the methods its destination allows
   /// ([WhereWebRequestsGo.allows]).
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    ResponseBodyRule keeps,
-  })?
-  webRequestsGrantForMethod(
+  GrantUnderRules<WebRequestGrant>? webRequestsGrantForMethod(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1739,13 +2001,7 @@ final class RulesVersion {
     method: method,
   );
 
-  ({
-    RuleName row,
-    EntryId version,
-    RedirectRule redirects,
-    ResponseBodyRule keeps,
-  })?
-  _webRequestsGrant(
+  GrantUnderRules<WebRequestGrant>? _webRequestsGrant(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
@@ -1760,24 +2016,24 @@ final class RulesVersion {
         if (grant.goesAs != goesAs) continue;
         if (method != null && !grant.to.allows(method)) continue;
         if (grant.to.redirectsFor(site, path) case final redirects?) {
-          return (
+          return _asNeeded(rule, (
             row: rule.name,
             version: entry,
             redirects: redirects,
             keeps: grant.keeps,
-          );
+          ));
         }
       }
     }
     if (goesAs == const GoesAsNobody()) {
       for (final rule in rules.rules) {
         if (rule is MayMakeWebRequestsToAnyAddress && rule.where.covers(at)) {
-          return (
+          return _asNeeded(rule, (
             row: rule.name,
             version: entry,
             redirects: const FollowsNoRedirect(),
             keeps: rule.keeps,
-          );
+          ));
         }
       }
     }
@@ -1801,14 +2057,7 @@ final class RulesVersion {
   /// holds no two that could. Every path a row reaches carries its
   /// [GrantToCreateFromBuiltFile.refusesOverwriteBy], so the site refuses a
   /// write where a document already is rather than replacing it.
-  ({
-    RuleName row,
-    EntryId version,
-    Account account,
-    SendsBuiltFile sendsBuiltFile,
-    KeepsJsonFields keeps,
-  })?
-  createFromBuiltFileGrantFor(
+  GrantUnderRules<CreateFromBuiltFileGrant>? createFromBuiltFileGrantFor(
     Origin site,
     WebPath path, {
     required ChangingMethod method,
@@ -1820,13 +2069,13 @@ final class RulesVersion {
       if (rule case MayCreateFromBuiltFile(:final grant)
           when rule.where.covers(at) && grant.covers(site, path)) {
         if (pooled.contains(grant.account)) return null;
-        return (
+        return _asNeeded(rule, (
           row: rule.name,
           version: entry,
           account: grant.account,
           sendsBuiltFile: grant.sendsBuiltFile,
           keeps: grant.keeps,
-        );
+        ));
       }
     }
     return null;
@@ -1843,14 +2092,7 @@ final class RulesVersion {
   /// The caller also needs the trajectory's makeup to let it run
   /// [program]: a run needs both. It sends [stdout] and [timeLimit] to the
   /// program driver on its allow, never taking either from [args].
-  ({
-    RuleName row,
-    EntryId version,
-    RunTimeLimit? timeLimit,
-    StdoutRoute stdout,
-    StdinRule stdin,
-  })?
-  runGrantFor(
+  GrantUnderRules<RunGrant>? runGrantFor(
     ProgramName program,
     Args args, {
     required TrajectoryAddress? at,
@@ -1859,13 +2101,13 @@ final class RulesVersion {
       if (rule case MayRunProgram(:final grant)
           when grant.program == program && rule.where.covers(at)) {
         if (!grant.allows(args)) return null;
-        return (
+        return _asNeeded(rule, (
           row: rule.name,
           version: entry,
           timeLimit: grant.timeLimit,
           stdout: grant.stdout,
           stdin: grant.stdin,
-        );
+        ));
       }
     }
     return null;
@@ -1891,45 +2133,96 @@ final class RulesVersion {
   /// every lookup here answers. [leasedNow] is each bot this trajectory
   /// holds a lease on right now, by the pool it came from; [pooled] is as
   /// [webRequestsGrantForMethod] takes it.
-  PostGrant? postGrantFor({
+  GrantUnderRules<PostGrant>? postGrantFor({
     required Map<BotPool, Account> leasedNow,
     required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
-    final postEndpoint = at?.postEndpoint;
-    if (at == null ||
-        postEndpoint == null ||
-        at.address.platform != postEndpoint.platform) {
-      return null;
-    }
     for (final rule in rules.rules) {
       if (rule case MayPost(:final shape, :final goesAs)
-          when rule.where.covers(at)) {
-        final drawnIn = rules.postShapes[shape]!; // the table holds it
-        if (drawnIn.platform != postEndpoint.platform ||
-            !_samePins(drawnIn.pinNames, postEndpoint.pinMap.keys)) {
-          continue;
-        }
-        if (!drawnIn.admitsPins(postEndpoint.pinMap)) return null;
-        final account = switch (goesAs) {
-          GoesAsAccount(:final account) when !pooled.contains(account) =>
-            account,
-          GoesAsBotLeasedFrom(:final pool) => leasedNow[pool],
-          GoesAsAccount() || GoesAsNobody() => null,
-        };
-        if (account == null) return null;
-        return (
-          shape: drawnIn,
-          to: postEndpoint,
-          account: account,
-          goesAs: goesAs,
-          row: rule.name,
-          version: entry,
-        );
+          when _postRowFits(rule, shape, at)) {
+        final grant = _postGrant(rule, shape, goesAs, leasedNow, pooled, at);
+        return grant == null ? null : _asNeeded(rule, grant);
       }
     }
     return null;
   }
+
+  /// The card shape and account an approval card may be posted in and as,
+  /// into the conversation of the trajectory at [at]; null when none may.
+  /// The one [MayPostApprovalCard] row covering [at] whose shape fits the
+  /// endpoint answers, by the rules [postGrantFor] picks a post row by.
+  ///
+  /// It never says a card needs an okay, whatever the row of the action the
+  /// card is about needs. A null means no one can be asked here, so an
+  /// action needing an okay has no way to get one.
+  PostGrant? approvalCardGrantFor({
+    required Map<BotPool, Account> leasedNow,
+    required Set<Account> pooled,
+    required TrajectoryAddress? at,
+  }) {
+    for (final rule in rules.rules) {
+      if (rule case MayPostApprovalCard(:final shape, :final goesAs)
+          when _postRowFits(rule, shape, at)) {
+        return _postGrant(rule, shape, goesAs, leasedNow, pooled, at);
+      }
+    }
+    return null;
+  }
+
+  /// Whether [rule], drawing in the shape named [shape], covers [at] and
+  /// that shape is one of its endpoint's platform, pinning exactly the
+  /// names the endpoint holds.
+  bool _postRowFits(Rule rule, PostShapeName shape, TrajectoryAddress? at) {
+    final to = at?.postEndpoint;
+    if (at == null || to == null || at.address.platform != to.platform) {
+      return false;
+    }
+    final drawnIn = rules.postShapes[shape]!; // the table holds it
+    return rule.where.covers(at) &&
+        drawnIn.platform == to.platform &&
+        _samePins(drawnIn.pinNames, to.pinMap.keys);
+  }
+
+  /// The grant of a [rule] that [_postRowFits], or null when its shape
+  /// doesn't admit the endpoint's values or it has no account to go as.
+  PostGrant? _postGrant(
+    Rule rule,
+    PostShapeName shape,
+    GoesAs goesAs,
+    Map<BotPool, Account> leasedNow,
+    Set<Account> pooled,
+    TrajectoryAddress? at,
+  ) {
+    final drawnIn = rules.postShapes[shape]!; // the table holds it
+    final to = at?.postEndpoint;
+    if (to == null || !drawnIn.admitsPins(to.pinMap)) return null;
+    final account = switch (goesAs) {
+      GoesAsAccount(:final account) when !pooled.contains(account) => account,
+      GoesAsBotLeasedFrom(:final pool) => leasedNow[pool],
+      GoesAsAccount() || GoesAsNobody() => null,
+    };
+    if (account == null) return null;
+    return (
+      shape: drawnIn,
+      to: to,
+      account: account,
+      goesAs: goesAs,
+      row: rule.name,
+      version: entry,
+    );
+  }
+
+  /// [grant] as [row] gives it: now, or once okayed.
+  GrantUnderRules<G> _asNeeded<G>(RuleThatMayNeedOkay row, G grant) =>
+      switch (row.needsFirst) {
+        NeedsNothingFirst() => GrantedNow._(grant),
+        final NeedsOkayFrom needs => GrantedOnceOkayed._(
+          grant,
+          needs,
+          Set.unmodifiable(rules.people.people.where(needs.who.covers)),
+        ),
+      };
 
   /// What this version says about words of [author]'s person, from a
   /// trajectory at [at], crossing to the mission at [mission]:
@@ -1947,7 +2240,8 @@ final class RulesVersion {
   /// row needing an okay always needs someone else's. An allowed crossing
   /// names, for an okay, every person whose okay that row counts, so the
   /// logbook says on whose say-so the words went, whatever order the okays
-  /// came in.
+  /// came in. It takes no times, so no row's [NeedsOkayFrom.answerWithin] is
+  /// judged here.
   CrossingUnderRules crossingUnderRules({
     required ActorId author,
     required TrajectoryAddress? at,
@@ -2165,6 +2459,13 @@ final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
 Iterable<PersonName> _peopleIn(Who who) => switch (who) {
   Anyone() => const [],
   Person(:final name) => [name],
+  AnyOfPeople(:final names) => names,
+};
+
+/// The people whose okay [needs] names.
+Iterable<PersonName> _peopleNeeded(NeedsFirst needs) => switch (needs) {
+  NeedsNothingFirst() => const [],
+  NeedsOkayFrom(:final who) => _peopleIn(who),
 };
 
 /// The one case [raw] names, an object with exactly one key from [cases],

@@ -249,6 +249,13 @@ Each kind of row is its own class, named for what it grants:
   row and the version, and only when the shape admits the endpoint's
   values, such as a pinned `serviceUrl` lying under one of its `within`
   prefixes.
+- `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
+  may be shown a card asking a person to okay an action another row covers.
+  `shape` names a card shape, which a `MayPost` row can't, and this row
+  can't name any other. It is its own kind so that it has no `needsFirst`
+  column: a card never waits for a card, and an agent that may not post
+  freely can still ask. The card shows the action it asks about, so anyone
+  in the conversation reads that text before it is okayed.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
@@ -283,9 +290,25 @@ Each kind of row is its own class, named for what it grants:
 
 ### needs first
 
+Every crossing row says it, and every row that lets the agent act: fetches,
+web requests, posts, creations and runs. The key is required, so a row that
+leaves it out is refused rather than read as needing nothing. The lookups
+answer `GrantedNow` or `GrantedOnceOkayed`, two cases of a sealed class, so a
+caller can't take a grant without seeing that it waits for an okay.
+
+These rows have no such column: a call-settings row, since a person is the
+one acting and a model call must never wait for one; a redirect row, since a
+redirect is followed in the middle of a fetch; and an approval-card row.
+
 - `NeedsNothingFirst`
-- `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
-  okays that exact text going out. This is trajectory_runner's "decided like
+- `NeedsOkayFrom(who, answerWithin:)`: someone `who` covers okays that exact
+  action, within `answerWithin` (1 second to 30 days) of being asked. `who`
+  is `anyone` on the people list, one person, or any of two or more. The
+  rules have no clock, so the caller judges the time. A table is refused when
+  no one on its people list could give the okay a row needs.
+
+For an agent's action, the person who asked the agent for it may okay it. For
+a crossing, the okay is trajectory_runner's "decided like
   a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
@@ -439,7 +462,8 @@ that carries a value, so no value can be read as a keyword:
   "rules": [
     {"name": "posts-on-slack", "where": "anywhere",
      "allows": {"kind": "post", "goesAs": {"kind": "account", "account": "hart-bot"},
-                "shape": "slack_no_previews"}},
+                "shape": "slack_no_previews"},
+     "needsFirst": "nothing"},
     {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
      "allows": {"kind": "chooseCallSettings", "account": "claude-team",
                 "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
@@ -447,12 +471,13 @@ that carries a value, so no value can be read as a keyword:
      "where": {"inMission": "teams:19:legal@thread.v2"},
      "allows": {"kind": "sendToMission",
                 "to": {"mission": "teams:19:finance@thread.v2"}},
-     "needsFirst": {"okayFrom": {"person": "hart"}}},
+     "needsFirst": {"okayFrom": {"who": {"person": "hart"}, "answerWithinSeconds": 3600}}},
     {"name": "finance-reads-ledger",
      "where": {"inMission": "teams:19:finance@thread.v2"},
      "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
                                            "goesAs": {"kind": "nobody"},
-                                           "keeps": {"rule": "wholeBody"}}}}
+                                           "keeps": {"rule": "wholeBody"}}},
+     "needsFirst": "nothing"}
   ]
 }
 ```

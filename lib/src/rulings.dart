@@ -5,6 +5,7 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart'
         FetchAction,
         MakeWebRequestsAction,
         PostAction,
+        PostApprovalCardAction,
         ReadAction,
         ReadBytesAction,
         RunAction,
@@ -93,16 +94,32 @@ final class AllowedByStartingModel extends AllowedBy {
   int get hashCode => rules.hashCode;
 }
 
-/// The person said yes.
+/// [person] okayed it, in the flight director's entry [approval], as the
+/// row [rule] of the rules version written as [rules] needed.
 final class AllowedByPerson extends AllowedByRowOrPerson
     implements AllowedRunBy {
-  const AllowedByPerson();
+  const AllowedByPerson(
+    this.person, {
+    required this.approval,
+    required this.rule,
+    required this.rules,
+  });
+
+  final PersonName person;
+  final EntryId approval;
+  final RuleName rule;
+  final EntryId rules;
 
   @override
-  bool operator ==(Object other) => other is AllowedByPerson;
+  bool operator ==(Object other) =>
+      other is AllowedByPerson &&
+      other.person == person &&
+      other.approval == approval &&
+      other.rule == rule &&
+      other.rules == rules;
 
   @override
-  int get hashCode => (AllowedByPerson).hashCode;
+  int get hashCode => Object.hash(person, approval, rule, rules);
 }
 
 /// Why an action was denied.
@@ -212,6 +229,26 @@ final class WaitsOn extends DenialReason {
   String get why =>
       'an earlier action on $target has not finished; propose this again '
       'once it has';
+}
+
+/// A row covers it, but needs an okay from one of [people], and none is on
+/// record for it. Ended by a person's answer: the loop can propose this
+/// again once it has one.
+final class WaitsOnPerson extends DenialReason {
+  const WaitsOnPerson._(this.people);
+
+  /// Waiting on [people], or null when there are none.
+  static WaitsOnPerson? of(Iterable<PersonName> people) {
+    final set = Set<PersonName>.unmodifiable(people);
+    return set.isEmpty ? null : WaitsOnPerson._(set);
+  }
+
+  /// Everyone whose okay would count. Never empty.
+  final Set<PersonName> people;
+
+  @override
+  String get why =>
+      'a person must okay it first; propose this again once they have';
 }
 
 /// A post refused because the trajectory's count of hops left is zero.
@@ -344,14 +381,15 @@ sealed class WhatAnActionChanges {
 
   /// What [action] changes, as far as the action alone says. A read and a
   /// model call change nothing. A run changes its program and, since a
-  /// program can change any file, [ChangesAnything]. A post changes
+  /// program can change any file, [ChangesAnything]. A post or a card changes
   /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
   static Set<WhatAnActionChanges> of(Action<Object> action) => switch (action) {
     ReadAction() ||
     ReadBytesAction() ||
     AskTheModelAction() ||
-    PostAction() => const {},
+    PostAction() ||
+    PostApprovalCardAction() => const {},
     WriteAction(:final file) => {ChangesFileAt(file.path)},
     RunAction(:final program) => {
       ChangesThroughProgram(program),
@@ -460,9 +498,16 @@ final class ChangesFileAt extends WhatAnActionChanges {
   String toString() => path.value;
 }
 
-/// The person refused it, or stopped the trajectory.
+/// [person] refused it, in the flight director's entry [approval].
 final class RefusedByPerson extends DenialReason {
-  const RefusedByPerson(this.why);
+  const RefusedByPerson(
+    this.person, {
+    required this.approval,
+    required this.why,
+  });
+
+  final PersonName person;
+  final EntryId approval;
 
   @override
   final String why;
@@ -582,7 +627,15 @@ Object? _allowedByToJson(AllowedBy by) => switch (by) {
   AllowedByMakeup(:final admission) => {
     'makeup': {'admission': admission.hex},
   },
-  AllowedByPerson() => 'person',
+  AllowedByPerson(:final person, :final approval, :final rule, :final rules) =>
+    {
+      'person': {
+        'person': person.value,
+        'approval': approval.hex,
+        'rule': rule.value,
+        'rules': rules.hex,
+      },
+    },
 };
 
 /// [reason] as the logbook holds it, as [_allowedByToJson] writes a case.
@@ -644,7 +697,18 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
     'shapeNotDrawnByConnector': {'shape': shape.hex},
   },
   RefusedByRules(:final why) => {'refusedByRules': why},
-  RefusedByPerson(:final why) => {'refusedByPerson': why},
+  RefusedByPerson(:final person, :final approval, :final why) => {
+    'refusedByPerson': {
+      'person': person.value,
+      'approval': approval.hex,
+      'why': why,
+    },
+  },
+  WaitsOnPerson(:final people) => {
+    'waitsOnPerson': {
+      'people': [for (final person in people) person.value],
+    },
+  },
 };
 
 /// [target] as a bare word for a case that carries nothing, or a one-key
@@ -731,15 +795,13 @@ enum _ChoiceRefusalCase implements WireCase {
 
 /// The cases [_allowedByFromJson] reads.
 enum _AllowedByCase implements WireCase {
-  person(bare: true),
+  person(),
   row(),
   startingModel(),
   makeup();
 
-  const _AllowedByCase({this.bare = false});
-
   @override
-  final bool bare;
+  bool get bare => false;
 }
 
 /// [raw] read back as `_allowedByToJson` wrote it.
@@ -748,7 +810,17 @@ AllowedBy _allowedByFromJson(Object? raw, String field) => switch (soleCase(
   field,
   _AllowedByCase.values,
 )) {
-  (_AllowedByCase.person, _) => const AllowedByPerson(),
+  (_AllowedByCase.person, final body) => atField('$field.person', () {
+    final at = '$field.person';
+    final json = objectAt(at, body);
+    exactlyKeys(at, json, const {'person', 'approval', 'rule', 'rules'});
+    return AllowedByPerson(
+      _person(json.string('person'), '$at.person'),
+      approval: _entryId(json.string('approval'), '$at.approval'),
+      rule: _ruleName(json.string('rule'), '$at.rule'),
+      rules: _entryId(json.string('rules'), '$at.rules'),
+    );
+  }),
   (_AllowedByCase.row, final body) => atField('$field.row', () {
     final json = objectAt('$field.row', body);
     exactlyKeys('$field.row', json, const {'rule', 'rules'});
@@ -910,9 +982,39 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
     },
   ),
   (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
-  (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
-  (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
-    throw refused(field, 'its words are not a string'),
+  (_DenialCase.refusedByRules, _) => throw refused(
+    field,
+    'its words are not a string',
+  ),
+  (_DenialCase.refusedByPerson, final body) => atField(
+    '$field.refusedByPerson',
+    () {
+      final at = '$field.refusedByPerson';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'person', 'approval', 'why'});
+      return RefusedByPerson(
+        _person(json.string('person'), '$at.person'),
+        approval: _entryId(json.string('approval'), '$at.approval'),
+        why: json.string('why'),
+      );
+    },
+  ),
+  (_DenialCase.waitsOnPerson, final body) => atField(
+    '$field.waitsOnPerson',
+    () {
+      final at = '$field.waitsOnPerson';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'people'});
+      final names = json.strings('people');
+      final waits = WaitsOnPerson.of([
+        for (final name in names) _person(name, '$at.people'),
+      ]);
+      if (waits == null || waits.people.length != names.length) {
+        throw refused('$at.people', 'not one or more people, each once');
+      }
+      return waits;
+    },
+  ),
 };
 
 /// The `entry` of a model request refusal's [body], at [at].
@@ -942,7 +1044,8 @@ enum _DenialCase implements WireCase {
   modelRequestEntryUnreadable(),
   modelRequestTextDoesNotMatchHash(),
   refusedByRules(),
-  refusedByPerson();
+  refusedByPerson(),
+  waitsOnPerson();
 
   const _DenialCase({this.bare = false});
 
@@ -991,3 +1094,6 @@ EntryId _entryId(String raw, String at) =>
 
 RuleName _ruleName(String raw, String at) =>
     RuleName.parse(raw) ?? (throw refused(at, 'not a rule name'));
+
+PersonName _person(String raw, String at) =>
+    PersonName.parse(raw) ?? (throw refused(at, 'not a person'));

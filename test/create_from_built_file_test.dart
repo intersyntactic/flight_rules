@@ -10,6 +10,8 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 void main() {
   final graph = Origin.parse('https://graph.microsoft.com')!;
   final other = Origin.parse('https://graph.example.com')!;
@@ -50,6 +52,7 @@ void main() {
         name: named(name),
         where: const Anywhere(),
         grant: grant,
+        needsFirst: const NeedsNothingFirst(),
       );
 
   RulesTable? table(List<Rule> rules) => RulesTable.of(
@@ -78,6 +81,7 @@ void main() {
           GoesAsAccount(writer),
           keeps: const KeepsWholeBody(),
         ),
+        needsFirst: const NeedsNothingFirst(),
       ),
     ])!,
   );
@@ -97,13 +101,15 @@ void main() {
       Origin? site,
       Set<Account> pooled = const {},
       ChangingMethod method = ChangingMethod.put,
-    }) => rules.createFromBuiltFileGrantFor(
-      site ?? graph,
-      path(raw),
-      method: method,
-      pooled: pooled,
-      at: null,
-    );
+    }) => rules
+        .createFromBuiltFileGrantFor(
+          site ?? graph,
+          path(raw),
+          method: method,
+          pooled: pooled,
+          at: null,
+        )
+        .now;
 
     test("answers with the row's account, cap and keeps", () {
       final found = lookUp('$report?$refusesToReplace')!;
@@ -171,25 +177,29 @@ void main() {
 
     test('is the only lookup that answers from the row', () {
       expect(
-        rules.fetchGrantFor(
-          graph,
-          path('$report?$refusesToReplace'),
-          GoesAsAccount(writer),
-          pooled: const {},
-          at: null,
-        ),
+        rules
+            .fetchGrantFor(
+              graph,
+              path('$report?$refusesToReplace'),
+              GoesAsAccount(writer),
+              pooled: const {},
+              at: null,
+            )
+            .now,
         isNull,
       );
       // A web-request row reaching the same path answers a plain PUT, never
       // from the create row, and web_request refuses it a built body.
-      final plain = rules.webRequestsGrantForMethod(
-        graph,
-        path('$report?$refusesToReplace'),
-        GoesAsAccount(writer),
-        method: ChangingMethod.put,
-        pooled: const {},
-        at: null,
-      )!;
+      final plain = rules
+          .webRequestsGrantForMethod(
+            graph,
+            path('$report?$refusesToReplace'),
+            GoesAsAccount(writer),
+            method: ChangingMethod.put,
+            pooled: const {},
+            at: null,
+          )
+          .now!;
       expect(plain.row, named('any-graph-request'));
     });
 

@@ -13,6 +13,8 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody;
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
@@ -260,7 +262,10 @@ void main() {
         who: const Anyone(),
         where: InMission(legal),
         to: ToMission(finance),
-        needsFirst: NeedsOkayFrom(Person(person('hart'))),
+        needsFirst: NeedsOkayFrom(
+          Person(person('hart')),
+          answerWithin: AnswerWithin.ofSeconds(3600)!,
+        ),
       ),
       MayFetch(
         name: row('finance-reads-ledger'),
@@ -275,6 +280,7 @@ void main() {
           const GoesAsNobody(),
           keeps: const KeepsWholeBody(),
         ),
+        needsFirst: const NeedsNothingFirst(),
       ),
     ]);
 
@@ -328,7 +334,10 @@ void main() {
               who: const Anyone(),
               where: const Anywhere(),
               to: const ToAnyMission(),
-              needsFirst: NeedsOkayFrom(Person(person('ghost'))),
+              needsFirst: NeedsOkayFrom(
+                Person(person('ghost')),
+                answerWithin: AnswerWithin.ofSeconds(3600)!,
+              ),
             ),
           ],
         ),
@@ -694,7 +703,10 @@ void main() {
       person('lee'): {leeSlack},
       person('maya'): {mayaSlack},
     });
-    final needsHart = NeedsOkayFrom(Person(person('hart')));
+    final needsHart = NeedsOkayFrom(
+      Person(person('hart')),
+      answerWithin: AnswerWithin.ofSeconds(3600)!,
+    );
 
     MaySendToMission send(
       String name, {
@@ -820,7 +832,13 @@ void main() {
 
     test('an okay from anyone needs someone on the list', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       expect(
         judge(rules, okayedBy: {strangerSlack}),
@@ -834,7 +852,13 @@ void main() {
 
     test('the author never okays their own words, under any account', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
         send(
           'hart-needs-hart',
           who: Person(person('hart')),
@@ -857,7 +881,13 @@ void main() {
 
     test('never asks for an okay only the author could give', () {
       final rules = version([
-        send('needs-lee', needsFirst: NeedsOkayFrom(Person(person('lee')))),
+        send(
+          'needs-lee',
+          needsFirst: NeedsOkayFrom(
+            Person(person('lee')),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       expect(judge(rules), noRowFor('lee'));
       expect(judge(rules, okayedBy: {leeSlack}), noRowFor('lee'));
@@ -865,7 +895,15 @@ void main() {
       final leeAlone = RulesVersion(
         entry(9),
         table(
-          [send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone()))],
+          [
+            send(
+              'needs-anyone',
+              needsFirst: NeedsOkayFrom(
+                const Anyone(),
+                answerWithin: AnswerWithin.ofSeconds(3600)!,
+              ),
+            ),
+          ],
           on: PersonAccounts.of({
             person('lee'): {leeSlack},
           }),
@@ -876,7 +914,13 @@ void main() {
 
     test('every okay a row counts is named, whatever order they came in', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       final both = allowedUnder(
         'needs-anyone',
@@ -939,32 +983,37 @@ void main() {
             const GoesAsNobody(),
             keeps: const KeepsWholeBody(),
           ),
+          needsFirst: const NeedsNothingFirst(),
         ),
       ]),
     );
     final path = WebPath.parse('/api/accounts')!;
 
     test('names the row and version that allowed it', () {
-      final grant = rules.fetchGrantFor(
-        ledger,
-        path,
-        const GoesAsNobody(),
-        pooled: const {},
-        at: trajectoryAt(financeThread, finance),
-      );
+      final grant = rules
+          .fetchGrantFor(
+            ledger,
+            path,
+            const GoesAsNobody(),
+            pooled: const {},
+            at: trajectoryAt(financeThread, finance),
+          )
+          .now;
       expect(grant?.row, row('finance-reads-ledger'));
       expect(grant?.version, entry(3));
     });
 
     test('is refused outside the row\'s where', () {
       expect(
-        rules.fetchGrantFor(
-          ledger,
-          path,
-          const GoesAsNobody(),
-          pooled: const {},
-          at: trajectoryAt(legal, null),
-        ),
+        rules
+            .fetchGrantFor(
+              ledger,
+              path,
+              const GoesAsNobody(),
+              pooled: const {},
+              at: trajectoryAt(legal, null),
+            )
+            .now,
         isNull,
       );
       expect(

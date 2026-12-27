@@ -17,6 +17,7 @@ import 'package:test/test.dart';
 void main() {
   EntryId id(String c) => EntryId.parse(c * 64)!;
   final rule = RuleName.parse('reads-news')!;
+  final hart = PersonName.parse('hart')!;
   final origin = Origin.parse('https://graph.microsoft.com')!;
   Object? wire(Object? json) => jsonDecode(jsonEncode(json));
 
@@ -47,7 +48,8 @@ void main() {
     ModelRequestEntryOfWrongKind(id('c')),
     ModelRequestEntryUnreadable(id('d')),
     ModelRequestTextDoesNotMatchHash(id('e'), TextOfModelRequest.request),
-    const RefusedByPerson('not now'),
+    RefusedByPerson(hart, approval: id('f'), why: 'not now'),
+    WaitsOnPerson.of([hart, PersonName.parse('maya')!])!,
   ];
 
   test('every denial reason reads back as written', () {
@@ -58,13 +60,16 @@ void main() {
       expect(jsonEncode(back.toJson()), jsonEncode(json));
       expect(back.why, reason.why);
     }
-    expect(const RefusedByPerson('no').by, DecidedBy.person);
+    expect(
+      RefusedByPerson(hart, approval: id('f'), why: 'no').by,
+      DecidedBy.person,
+    );
     expect(const NoRulesEntry().by, DecidedBy.rules);
   });
 
   test('every allowed-by reads back as written, and equal', () {
     for (final by in <AllowedBy>[
-      const AllowedByPerson(),
+      AllowedByPerson(hart, approval: id('d'), rule: rule, rules: id('a')),
       AllowedByRow(rule, rules: id('a')),
       AllowedByStartingModel(rules: id('b')),
       AllowedByMakeup(admission: id('c')),
@@ -115,6 +120,21 @@ void main() {
         {'noRowCovers': <String, Object?>{}, 'hopsSpent': <String, Object?>{}},
       ),
       ('words not a string', {'refusedByRules': 3}),
+      ('a refusal with no person', {'refusedByPerson': 'secret-token'}),
+      (
+        'waiting on no one',
+        {
+          'waitsOnPerson': {'people': <Object?>[]},
+        },
+      ),
+      (
+        'waiting on one person twice',
+        {
+          'waitsOnPerson': {
+            'people': ['hart', 'hart'],
+          },
+        },
+      ),
       (
         'a key it does not know',
         {

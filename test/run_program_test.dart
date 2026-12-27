@@ -9,6 +9,8 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 void main() {
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;
   final docxToText = ProgramName.parse('docx_to_text')!;
@@ -36,8 +38,12 @@ void main() {
     stdout: StdoutToBuiltFile.upTo(4 * 1024 * 1024, docx)!,
   )!;
 
-  Rule row(String name, GrantToRunProgram grant) =>
-      MayRunProgram(name: named(name), where: const Anywhere(), grant: grant);
+  Rule row(String name, GrantToRunProgram grant) => MayRunProgram(
+    name: named(name),
+    where: const Anywhere(),
+    grant: grant,
+    needsFirst: const NeedsNothingFirst(),
+  );
 
   RulesTable? table(List<Rule> rules) => RulesTable.of(
     askWhetherToGoOn: AskWhetherToGoOnText.parse(
@@ -72,11 +78,13 @@ void main() {
 
   group('runGrantFor', () {
     test("answers a run within the row with its stdout and time limit", () {
-      final found = rules.runGrantFor(
-        docxToText,
-        args(['--offset', '0', '--max-chars', '20000']),
-        at: null,
-      )!;
+      final found = rules
+          .runGrantFor(
+            docxToText,
+            args(['--offset', '0', '--max-chars', '20000']),
+            at: null,
+          )
+          .now!;
       expect(found.row, named('reads-docx'));
       expect(found.version, entry);
       expect(found.timeLimit?.seconds, 30);
@@ -87,11 +95,13 @@ void main() {
 
     test('takes the flags in either order', () {
       expect(
-        rules.runGrantFor(
-          docxToText,
-          args(['--max-chars', '1', '--offset', '100000000']),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              docxToText,
+              args(['--max-chars', '1', '--offset', '100000000']),
+              at: null,
+            )
+            .now,
         isNotNull,
       );
     });
@@ -116,7 +126,7 @@ void main() {
         ['0', '--offset', '1', '--max-chars'],
       ]) {
         expect(
-          rules.runGrantFor(docxToText, args(given), at: null),
+          rules.runGrantFor(docxToText, args(given), at: null).now,
           isNull,
           reason: '$given',
         );
@@ -126,41 +136,52 @@ void main() {
     test('refuses stdin the row does not allow', () {
       final flags = ['--offset', '0', '--max-chars', '1'];
       expect(
-        rules.runGrantFor(
-          docxToText,
-          args(flags, stdin: {'kind': 'text', 'text': 'hi'}),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              docxToText,
+              args(flags, stdin: {'kind': 'text', 'text': 'hi'}),
+              at: null,
+            )
+            .now,
         isNull,
       );
       expect(
-        rules.runGrantFor(
-          docxToText,
-          args(flags, stdin: {'kind': 'none'}),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              docxToText,
+              args(flags, stdin: {'kind': 'none'}),
+              at: null,
+            )
+            .now,
         isNull,
       );
       expect(
-        rules.runGrantFor(
-          markdownToDocx,
-          args(const [], stdin: {'kind': 'text', 'text': 'é' * 32768}),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              markdownToDocx,
+              args(const [], stdin: {'kind': 'text', 'text': 'é' * 32768}),
+              at: null,
+            )
+            .now,
         isNotNull,
         reason: 'exactly 64 KiB in UTF-8',
       );
       expect(
-        rules.runGrantFor(
-          markdownToDocx,
-          args(const [], stdin: {'kind': 'text', 'text': '${'é' * 32768}a'}),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              markdownToDocx,
+              args(
+                const [],
+                stdin: {'kind': 'text', 'text': '${'é' * 32768}a'},
+              ),
+              at: null,
+            )
+            .now,
         isNull,
         reason: 'one byte over',
       );
       expect(
-        rules.runGrantFor(markdownToDocx, args(const []), at: null),
+        rules.runGrantFor(markdownToDocx, args(const []), at: null).now,
         isNull,
         reason: 'a fetched file where text is allowed',
       );
@@ -168,32 +189,38 @@ void main() {
 
     test('refuses a run outside the driver root', () {
       expect(
-        rules.runGrantFor(
-          docxToText,
-          args(['--offset', '0', '--max-chars', '1'], inFolder: 'sub'),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              docxToText,
+              args(['--offset', '0', '--max-chars', '1'], inFolder: 'sub'),
+              at: null,
+            )
+            .now,
         isNull,
       );
     });
 
     test('refuses a program no row names', () {
       expect(
-        rules.runGrantFor(
-          ProgramName.parse('sh')!,
-          args(const [], stdin: {'kind': 'none'}),
-          at: null,
-        ),
+        rules
+            .runGrantFor(
+              ProgramName.parse('sh')!,
+              args(const [], stdin: {'kind': 'none'}),
+              at: null,
+            )
+            .now,
         isNull,
       );
     });
 
     test('has no time limit when the row sets none', () {
-      final found = rules.runGrantFor(
-        markdownToDocx,
-        args(const [], stdin: {'kind': 'text', 'text': '# Q3'}),
-        at: null,
-      )!;
+      final found = rules
+          .runGrantFor(
+            markdownToDocx,
+            args(const [], stdin: {'kind': 'text', 'text': '# Q3'}),
+            at: null,
+          )
+          .now!;
       expect(found.timeLimit, isNull);
       expect((found.stdout as StdoutToBuiltFile).mostBytes, 4 * 1024 * 1024);
     });

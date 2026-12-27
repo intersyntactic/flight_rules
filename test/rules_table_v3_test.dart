@@ -23,6 +23,8 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
         ResponseBodyRule;
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
@@ -54,6 +56,7 @@ void main() {
     name: row('reads-team-drive'),
     where: const Anywhere(),
     grant: driveGrant('b!team'),
+    needsFirst: const NeedsNothingFirst(),
   );
 
   /// Redirects to [sites], each an https origin.
@@ -116,13 +119,15 @@ void main() {
       WebPath? at,
       GoesAs goesAs = const GoesAsNobody(),
       TrajectoryAddress? where,
-    }) => rules.fetchGrantFor(
-      site ?? graph,
-      at ?? drivePath,
-      goesAs,
-      pooled: const {},
-      at: where,
-    );
+    }) => rules
+        .fetchGrantFor(
+          site ?? graph,
+          at ?? drivePath,
+          goesAs,
+          pooled: const {},
+          at: where,
+        )
+        .now;
 
     test("sends a pattern grant's fetch on to the site it names", () {
       final granted = fetch(
@@ -173,6 +178,7 @@ void main() {
               GoesAsAccount(bot),
               keeps: const KeepsWholeBody(),
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
@@ -189,6 +195,7 @@ void main() {
             name: row('fetch-anything'),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
           redirect('to-team-site', [teamSite]),
         ]),
@@ -205,6 +212,7 @@ void main() {
         name: row('fetch-anything'),
         where: const Anywhere(),
         keeps: const KeepsWholeBody(),
+        needsFirst: const NeedsNothingFirst(),
       );
       final teamSitePages = MayFetch(
         name: row('reads-team-site'),
@@ -216,6 +224,7 @@ void main() {
           GoesAsAccount(bot),
           keeps: const KeepsWholeBody(),
         ),
+        needsFirst: const NeedsNothingFirst(),
       );
 
       test('so a row listing only that site gives it nothing', () {
@@ -346,11 +355,13 @@ void main() {
         name: row('fetch-anything'),
         where: InMission(finance),
         keeps: namesOnly,
+        needsFirst: const NeedsNothingFirst(),
       ),
       MayMakeWebRequestsToAnyAddress(
         name: row('request-anything'),
         where: InMission(finance),
         keeps: namesOnly,
+        needsFirst: const NeedsNothingFirst(),
       ),
     ]);
     final inFinance = (
@@ -368,13 +379,15 @@ void main() {
     test(
       'lets a fetch under no account go anywhere, following no redirect',
       () {
-        final granted = rules.fetchGrantFor(
-          anySite,
-          anyPath,
-          const GoesAsNobody(),
-          pooled: const {},
-          at: inFinance,
-        );
+        final granted = rules
+            .fetchGrantFor(
+              anySite,
+              anyPath,
+              const GoesAsNobody(),
+              pooled: const {},
+              at: inFinance,
+            )
+            .now;
         expect(granted?.row, row('fetch-anything'));
         expect(granted?.redirects, const FollowsNoRedirect());
         expect(granted?.keeps, namesOnly);
@@ -392,13 +405,15 @@ void main() {
     );
 
     test('lets a web request under no account go anywhere', () {
-      final granted = rules.webRequestsGrantFor(
-        anySite,
-        anyPath,
-        const GoesAsNobody(),
-        pooled: const {},
-        at: inFinance,
-      );
+      final granted = rules
+          .webRequestsGrantFor(
+            anySite,
+            anyPath,
+            const GoesAsNobody(),
+            pooled: const {},
+            at: inFinance,
+          )
+          .now;
       expect(granted?.row, row('request-anything'));
       expect(granted?.redirects, const FollowsNoRedirect());
       expect(granted?.keeps, namesOnly);
@@ -406,13 +421,15 @@ void main() {
 
     test('never lets a request go as an account', () {
       expect(
-        rules.fetchGrantFor(
-          anySite,
-          anyPath,
-          GoesAsAccount(bot),
-          pooled: const {},
-          at: inFinance,
-        ),
+        rules
+            .fetchGrantFor(
+              anySite,
+              anyPath,
+              GoesAsAccount(bot),
+              pooled: const {},
+              at: inFinance,
+            )
+            .now,
         isNull,
       );
       expect(
@@ -426,36 +443,42 @@ void main() {
         isFalse,
       );
       expect(
-        rules.webRequestsGrantFor(
-          anySite,
-          anyPath,
-          GoesAsAccount(bot),
-          pooled: const {},
-          at: inFinance,
-        ),
+        rules
+            .webRequestsGrantFor(
+              anySite,
+              anyPath,
+              GoesAsAccount(bot),
+              pooled: const {},
+              at: inFinance,
+            )
+            .now,
         isNull,
       );
     });
 
     test("covers only where its own where says", () {
       expect(
-        rules.fetchGrantFor(
-          anySite,
-          anyPath,
-          const GoesAsNobody(),
-          pooled: const {},
-          at: inLegal,
-        ),
+        rules
+            .fetchGrantFor(
+              anySite,
+              anyPath,
+              const GoesAsNobody(),
+              pooled: const {},
+              at: inLegal,
+            )
+            .now,
         isNull,
       );
       expect(
-        rules.webRequestsGrantFor(
-          anySite,
-          anyPath,
-          const GoesAsNobody(),
-          pooled: const {},
-          at: inLegal,
-        ),
+        rules
+            .webRequestsGrantFor(
+              anySite,
+              anyPath,
+              const GoesAsNobody(),
+              pooled: const {},
+              at: inLegal,
+            )
+            .now,
         isNull,
       );
     });
@@ -468,6 +491,7 @@ void main() {
             name: row('fetch-anything'),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
           MayFetch(
             name: row('reads-news'),
@@ -477,6 +501,7 @@ void main() {
               const GoesAsNobody(),
               keeps: namesOnly,
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ],
         'web request': [
@@ -484,6 +509,7 @@ void main() {
             name: row('request-anything'),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
           MayMakeWebRequests(
             name: row('posts-news'),
@@ -493,6 +519,7 @@ void main() {
               const GoesAsNobody(),
               keeps: namesOnly,
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ],
       };
@@ -522,6 +549,7 @@ void main() {
                 GoesAsAccount(bot),
                 keeps: namesOnly,
               ),
+              needsFirst: const NeedsNothingFirst(),
             ),
           ]),
           isNotNull,
@@ -535,6 +563,7 @@ void main() {
               name: row('fetch-anything'),
               where: InMission(legal),
               keeps: const KeepsWholeBody(),
+              needsFirst: const NeedsNothingFirst(),
             ),
             pairs['fetch']![1],
           ]),
@@ -564,6 +593,7 @@ void main() {
                   'keeps': wholeBody,
                   'goesAs': {'kind': 'account', 'account': 'graph-reader'},
                 },
+                'needsFirst': 'nothing',
               },
             ]),
           ),
@@ -577,6 +607,7 @@ void main() {
                 'name': 'r',
                 'where': 'anywhere',
                 'allows': {'kind': kind},
+                'needsFirst': 'nothing',
               },
             ]),
           ),

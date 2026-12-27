@@ -11,6 +11,8 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, PersonAccounts, RuleName;
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 import 'post_shapes.dart';
 
 void main() {
@@ -43,6 +45,7 @@ void main() {
     where: where,
     goesAs: goesAs ?? GoesAsAccount(hart),
     shape: shape,
+    needsFirst: const NeedsNothingFirst(),
   )!;
 
   RulesTable? tableOf(
@@ -67,15 +70,17 @@ void main() {
     AddressInExternalSystem? address,
     Map<BotPool, Account> leasedNow = const {},
     Set<Account> pooled = const {},
-  }) => RulesVersion(entry, table).postGrantFor(
-    leasedNow: leasedNow,
-    pooled: pooled,
-    at: (
-      address: address ?? finance,
-      containingAddress: null,
-      postEndpoint: endpoint,
-    ),
-  );
+  }) => RulesVersion(entry, table)
+      .postGrantFor(
+        leasedNow: leasedNow,
+        pooled: pooled,
+        at: (
+          address: address ?? finance,
+          containingAddress: null,
+          postEndpoint: endpoint,
+        ),
+      )
+      .now;
 
   group('a post', () {
     final both = tableOf([
@@ -109,15 +114,21 @@ void main() {
         'whatever row fits', () {
       final rules = RulesVersion(entry, both);
       expect(
-        rules.postGrantFor(leasedNow: const {}, pooled: const {}, at: null),
+        rules.postGrantFor(leasedNow: const {}, pooled: const {}, at: null).now,
         isNull,
       );
       expect(
-        rules.postGrantFor(
-          leasedNow: const {},
-          pooled: const {},
-          at: (address: finance, containingAddress: null, postEndpoint: null),
-        ),
+        rules
+            .postGrantFor(
+              leasedNow: const {},
+              pooled: const {},
+              at: (
+                address: finance,
+                containingAddress: null,
+                postEndpoint: null,
+              ),
+            )
+            .now,
         isNull,
       );
     });
@@ -168,6 +179,7 @@ void main() {
           where: const Anywhere(),
           goesAs: const GoesAsNobody(),
           shape: slack,
+          needsFirst: const NeedsNothingFirst(),
         ),
         isNull,
       );
@@ -292,15 +304,17 @@ void main() {
         expect(back.postShapes.keys, unorderedEquals(shapes.keys));
         expect(back.postShapes[slackUnfurling]!.id, slackUnfurlingShape.id);
         expect(jsonEncode(back.toJson()), jsonEncode(table.toJson()));
-        final post = RulesVersion(entry, back).postGrantFor(
-          leasedNow: const {},
-          pooled: const {},
-          at: (
-            address: cartChat,
-            containingAddress: null,
-            postEndpoint: whatsAppEndpoint,
-          ),
-        );
+        final post = RulesVersion(entry, back)
+            .postGrantFor(
+              leasedNow: const {},
+              pooled: const {},
+              at: (
+                address: cartChat,
+                containingAddress: null,
+                postEndpoint: whatsAppEndpoint,
+              ),
+            )
+            .now;
         expect(post?.shape.id, whatsAppShape.id);
       });
 
@@ -315,6 +329,7 @@ void main() {
             'goesAs': {'kind': 'botLeasedFrom', 'pool': 'slack-agents'},
             'shape': 'slack_unfurling',
           },
+          'needsFirst': 'nothing',
         });
       });
 
@@ -341,6 +356,7 @@ void main() {
             'goesAs': {'kind': 'nobody'},
             'shape': 'slack',
           },
+          'needsFirst': 'nothing',
         };
         expect(() => read(json), refusedAt('rules[0].allows.goesAs'));
       });
@@ -356,6 +372,7 @@ void main() {
             'goesAs': {'kind': 'account', 'account': 'hart-bot'},
             'shape': 'slack',
           },
+          'needsFirst': 'nothing',
         });
         expect(() => read(json), refusedAt('could grant the same post'));
       });

@@ -21,6 +21,8 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
@@ -53,12 +55,14 @@ void main() {
             name: RuleName.parse('fetch-$i')!,
             where: const Anywhere(),
             grant: grant,
+            needsFirst: const NeedsNothingFirst(),
           ),
         for (final (i, grant) in webRequests.indexed)
           MayMakeWebRequests(
             name: RuleName.parse('request-$i')!,
             where: const Anywhere(),
             grant: grant,
+            needsFirst: const NeedsNothingFirst(),
           ),
       ],
     )!,
@@ -191,7 +195,9 @@ void main() {
 
   GrantToFetch? fetch(Origin site, String raw, GoesAs goesAs) => fetchGrantOf(
     rules,
-    rules.fetchGrantFor(site, path(raw), goesAs, pooled: const {}, at: null),
+    rules
+        .fetchGrantFor(site, path(raw), goesAs, pooled: const {}, at: null)
+        .now,
   );
 
   test('a grant naming the wrong kind of row fails the test, not refuses', () {
@@ -236,13 +242,15 @@ void main() {
   });
 
   test('a fetch says the row that granted it, and the version', () {
-    final granted = rules.fetchGrantFor(
-      docs,
-      path('/guide'),
-      const GoesAsNobody(),
-      pooled: const {},
-      at: null,
-    );
+    final granted = rules
+        .fetchGrantFor(
+          docs,
+          path('/guide'),
+          const GoesAsNobody(),
+          pooled: const {},
+          at: null,
+        )
+        .now;
     expect(granted?.row, RuleName.parse('fetch-1'));
     expect(granted?.version, entry);
   });
@@ -324,13 +332,15 @@ void main() {
       ],
     );
     expect(
-      fetchOnly.webRequestsGrantFor(
-        teams,
-        path('/v3/conversations/x/activities'),
-        GoesAsAccount(bot),
-        pooled: const {},
-        at: null,
-      ),
+      fetchOnly
+          .webRequestsGrantFor(
+            teams,
+            path('/v3/conversations/x/activities'),
+            GoesAsAccount(bot),
+            pooled: const {},
+            at: null,
+          )
+          .now,
       isNull,
     );
     final requestsOnly = version(
@@ -343,13 +353,15 @@ void main() {
       ],
     );
     expect(
-      requestsOnly.fetchGrantFor(
-        teams,
-        path('/v3/conversations/x/activities'),
-        GoesAsAccount(bot),
-        pooled: const {},
-        at: null,
-      ),
+      requestsOnly
+          .fetchGrantFor(
+            teams,
+            path('/v3/conversations/x/activities'),
+            GoesAsAccount(bot),
+            pooled: const {},
+            at: null,
+          )
+          .now,
       isNull,
     );
   });
@@ -364,6 +376,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.redirects,
       RedirectsStayUnder(driveAbc),
     );
@@ -386,6 +399,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.redirects,
       RedirectsStayUnder(fixed),
     );
@@ -399,6 +413,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.redirects,
       RedirectsStayUnder(fixed),
     );
@@ -426,13 +441,15 @@ void main() {
       Set<Account> pooled = const {},
     }) => webRequestGrantOf(
       rules,
-      rules.webRequestsGrantFor(
-        site,
-        path('/v3/conversations/x/activities'),
-        goesAs,
-        pooled: pooled,
-        at: null,
-      ),
+      rules
+          .webRequestsGrantFor(
+            site,
+            path('/v3/conversations/x/activities'),
+            goesAs,
+            pooled: pooled,
+            at: null,
+          )
+          .now,
     );
 
     test("matches a request going as that pool's leased bot, and only it", () {
@@ -495,13 +512,15 @@ void main() {
   group("a Graph folder's patterns", () {
     const folderAt = '/v1.0/drives/b!d_1/items/01F';
     RedirectRule? redirects(Origin site, String raw, [GoesAs? goesAs]) {
-      final granted = rules.fetchGrantFor(
-        site,
-        path(raw),
-        goesAs ?? GoesAsAccount(bot),
-        pooled: const {},
-        at: null,
-      );
+      final granted = rules
+          .fetchGrantFor(
+            site,
+            path(raw),
+            goesAs ?? GoesAsAccount(bot),
+            pooled: const {},
+            at: null,
+          )
+          .now;
       if (granted == null) return null;
       expect(fetchGrantOf(rules, granted), anyOf(listingGrant, fileGrant));
       return granted.redirects;
@@ -516,6 +535,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.keeps;
       expect(keeps('$folderAt/children?\$select=name,size'), listingFields);
       expect(keeps('$folderAt:/a.docx:/content'), const KeepsWholeBody());
@@ -617,13 +637,15 @@ void main() {
     test('reads only on Graph, and only as its account', () {
       expect(redirects(docs, '$folderAt/children'), isNull);
       expect(
-        rules.fetchGrantFor(
-          graph,
-          path('$folderAt/children'),
-          const GoesAsNobody(),
-          pooled: const {},
-          at: null,
-        ),
+        rules
+            .fetchGrantFor(
+              graph,
+              path('$folderAt/children'),
+              const GoesAsNobody(),
+              pooled: const {},
+              at: null,
+            )
+            .now,
         isNull,
       );
       expect(
@@ -961,13 +983,15 @@ void main() {
                 if (account != null) GoesAsBotLeasedFrom(agents),
               ].any(
                 (goesAs) =>
-                    withPool.fetchGrantFor(
-                      site,
-                      path(raw),
-                      goesAs,
-                      pooled: pooled,
-                      at: null,
-                    ) !=
+                    withPool
+                        .fetchGrantFor(
+                          site,
+                          path(raw),
+                          goesAs,
+                          pooled: pooled,
+                          at: null,
+                        )
+                        .now !=
                     null,
               );
           expect(
@@ -1066,6 +1090,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.keeps,
       same(listingFields),
     );
@@ -1078,6 +1103,7 @@ void main() {
             pooled: const {},
             at: null,
           )
+          .now
           ?.keeps,
       isA<KeepsWholeBody>(),
     );
@@ -1092,6 +1118,7 @@ void main() {
           'name': 'bad',
           'where': 'anywhere',
           'allows': {'kind': kind, 'grant': grant},
+          'needsFirst': 'nothing',
         },
       ],
     };
@@ -1112,11 +1139,38 @@ void main() {
       'origin': 'https://docs.example.com',
       'patterns': [pattern],
     };
-    final fetchGrant = {'from': fromUnder(from), 'goesAs': nobody};
+    final keeps = {'rule': 'wholeBody'};
+    final fetchGrant = {
+      'from': fromUnder(from),
+      'goesAs': nobody,
+      'keeps': keeps,
+    };
     final requestGrant = {
       'to': {'kind': 'addressesUnder', 'prefix': from},
       'goesAs': nobody,
+      'keeps': keeps,
     };
+    // Each row the bad ones below are made from reads, so each is refused
+    // for what is changed in it.
+    for (final json in [
+      good,
+      withRow('fetch', fetchGrant),
+      withRow('makeWebRequests', requestGrant),
+      withRow('fetch', {
+        ...fetchGrant,
+        'from': {
+          ...matching,
+          'patterns': [
+            {
+              ...pattern,
+              'queryOptions': [option],
+            },
+          ],
+        },
+      }),
+    ]) {
+      RulesTable.fromJson(JsonObject.decode(jsonEncode(json)));
+    }
     for (final json in [
       null,
       <String, Object?>{},
@@ -1124,14 +1178,23 @@ void main() {
       // The lists rows replaced, never read as rows.
       {...good, 'fetchesMayReach': const <Object?>[]},
       {...good, 'webRequestsMayReach': const <Object?>[]},
-      // A grant row names no person and needs nothing first.
-      for (final (key, value) in [('who', 'anyone'), ('needsFirst', 'nothing')])
-        {
-          ...good,
-          'rules': [
-            {...rules.rules.rules.first.toJson().asUncheckedMap(), key: value},
-          ],
-        },
+      // A grant row names no person, and always says what it needs first.
+      {
+        ...good,
+        'rules': [
+          {
+            ...rules.rules.rules.first.toJson().asUncheckedMap(),
+            'who': 'anyone',
+          },
+        ],
+      },
+      {
+        ...good,
+        'rules': [
+          {...rules.rules.rules.first.toJson().asUncheckedMap()}
+            ..remove('needsFirst'),
+        ],
+      },
       for (final bad in <Object?>[
         {...fetchGrant, 'goesAs': null},
         {...fetchGrant, 'goesAs': 'nobody'},

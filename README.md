@@ -54,6 +54,7 @@ final table = RulesTable.of(
         const GoesAsNobody(),
         keeps: const KeepsWholeBody(),
       ),
+      needsFirst: const NeedsNothingFirst(),
     ),
   ],
 ); // null when two rows share a name, a row names someone not on the
@@ -78,13 +79,16 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayPost`, `MayFollowRedirect`, `MayFetchFromAnyAddress`
-  and `MayMakeWebRequestsToAnyAddress`. Each carries only the columns it
+  `MayPost`, `MayPostApprovalCard`, `MayFollowRedirect`,
+  `MayFetchFromAnyAddress`, `MayMakeWebRequestsToAnyAddress`,
+  `MayCreateFromBuiltFile` and `MayRunProgram`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
   act, and an any-address row names no account, so it can't hand one to a
   site the agent picks.
-- **needs first**, crossings only: `NeedsNothingFirst` or
-  `NeedsOkayFrom(who)`.
+- **needs first**, on a crossing and on every row that lets the agent act:
+  `NeedsNothingFirst`, or `NeedsOkayFrom(who, answerWithin:)`. A
+  call-settings row, a redirect row and an approval-card row have no such
+  column, so a model call or a card can never wait for a person.
 
 Every lookup is on a `RulesVersion` and answers with the row that allowed
 it and the version, so the logbook can say why something was allowed:
@@ -107,8 +111,15 @@ it and the version, so the logbook can say why something was allowed:
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the airlock's decision type, which
   this package can't name.
-- `fetchGrantFor`, `webRequestsGrantFor`, `postGrantFor` and
-  `couldEverFetch`, as below, each taking the trajectory's `at`.
+- `fetchGrantFor`, `savingToFileGrantFor`, `webRequestsGrantForMethod`,
+  `createFromBuiltFileGrantFor`, `runGrantFor` and `postGrantFor`, as
+  below, each taking the trajectory's `at`. Each answers `GrantedNow`,
+  `GrantedOnceOkayed` with who could okay it and how soon, or null.
+- `RulesTable.personWhoMayOkay(actor, needs)`: whose okay an account gives,
+  or null when it doesn't count.
+- `approvalCardGrantFor`: the card shape and account to ask in, or null
+  when no card can be posted to this trajectory's conversation.
+- `couldEverFetch`, as below. It says yes for a row that needs an okay.
 
 Whether a refusal is a withdrawal is the same lookup against an older
 version: if the version the trajectory's last allowed request relied on would
