@@ -219,6 +219,43 @@ void main() {
     expect(tableOf([streams(pieceIn: odd)]), isNull, reason: 'no such piece');
   });
 
+  test('every body of its shapes holds the position', () {
+    final odd = shapeNamed('odd');
+    PostShape endHolding(List<String> of, {required int min}) =>
+        changed('end', {
+          'templates': {
+            'event': {
+              'object': {
+                'items': {
+                  'list': {'of': of, 'min': min, 'max': 2},
+                },
+              },
+            },
+            'at': {
+              'object': {
+                'position': {'streamPosition': <String, Object?>{}},
+              },
+            },
+            'bare': {
+              'object': {
+                'kind': {'literal': 'end'},
+              },
+            },
+          },
+        });
+    for (final (why, shape, taken) in [
+      ('in every item of a list never empty', endHolding(['at'], min: 1), true),
+      ('in a list that may be empty', endHolding(['at'], min: 0), false),
+      ('in one kind of item only', endHolding(['at', 'bare'], min: 1), false),
+    ]) {
+      expect(
+        tableOf([streams(endIn: odd)], also: {odd: shape}),
+        taken ? isNotNull : isNull,
+        reason: why,
+      );
+    }
+  });
+
   test('a post row may not name a stream shape, however deep its position', () {
     for (final shape in [piece, retraction, end]) {
       expect(tableOf([posts(shape)]), isNull);
@@ -302,7 +339,7 @@ void main() {
           {
             'allows': {...allows, 'end': 'posted'},
           },
-          'rules[0].allows.end: names a shape with no stream position',
+          'rules[0].allows.end: names a shape whose bodies may hold no stream',
         ),
         (
           {

@@ -1425,13 +1425,14 @@ bool _wouldStreamPastAnOkay(
 
 /// Whether one of [a] and [b] would let a tool send raw requests, as the
 /// other's account, to where the other's posts go: past its shape, its
-/// pinned conversation and any okay it needs.
+/// pinned conversation and any okay it needs. Which trajectories each covers
+/// doesn't matter: that says who sends a raw request, never which
+/// conversation it lands in.
 bool _wouldPostPastAShape(
   Rule a,
   Rule b,
   Map<PostShapeName, PostShape> shapes,
 ) {
-  if (!_couldCoverOneTrajectory(a.where, b.where)) return false;
   bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
     (
       (goesAs: final rawAs, :final prefix)?,
@@ -1502,7 +1503,9 @@ bool _wouldPostPastAShape(
     };
 
 /// The prefixes a post drawn in [shape] goes under; none when its driver
-/// makes no web request.
+/// makes no web request. The segments a shape puts after its base are left
+/// out on purpose: an API has other ways to post than the one a shape names,
+/// such as an older version of the same call.
 Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
     switch (shape.delivery) {
       PostAsWebRequests(:final address) => switch (address.base) {
@@ -1546,6 +1549,35 @@ enum _StreamShape {
   };
 }
 
+/// Whether every body drawn in [shape] holds a streamed piece's position. A
+/// template that reaches itself counts as holding none.
+bool _alwaysHoldsStreamPosition(PostShape shape) {
+  final holds = <TemplateName, bool>{};
+  bool inTemplate(TemplateName name) {
+    if (holds[name] case final known?) return known;
+    holds[name] = false; // until worked out, for one that reaches itself
+    return holds[name] = _nodeAlwaysHoldsPosition(
+      shape.templates[name]!,
+      inTemplate,
+    );
+  }
+
+  return inTemplate(shape.body);
+}
+
+bool _nodeAlwaysHoldsPosition(
+  BodyNode node,
+  bool Function(TemplateName) inTemplate,
+) => switch (node) {
+  StreamPositionNode() => true,
+  ObjectNode(:final fields) => fields.values.any(
+    (field) => _nodeAlwaysHoldsPosition(field, inTemplate),
+  ),
+  ListNode(:final items, :final min) => min > 0 && items.every(inTemplate),
+  TemplateNode(:final name) => inTemplate(name),
+  LiteralNode() || PinnedNode() || TextNode() || TrajectoryNode() => false,
+};
+
 /// What is wrong with the shapes [row] names, and which one; null when
 /// nothing is.
 ({_StreamShape at, String what})? _wrongWithStream(
@@ -1558,8 +1590,11 @@ enum _StreamShape {
     if (shape == null || piece == null) {
       return (at: at, what: 'names no post shape in the table');
     }
-    if (!_holdsStreamPosition(shape)) {
-      return (at: at, what: 'names a shape with no stream position');
+    if (!_alwaysHoldsStreamPosition(shape)) {
+      return (
+        at: at,
+        what: 'names a shape whose bodies may hold no stream position',
+      );
     }
     switch (at) {
       case _StreamShape.piece:

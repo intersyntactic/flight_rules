@@ -252,7 +252,9 @@ Each kind of row is its own class, named for what it grants:
   A table is refused when a web-request row, or a fetch row under a prefix,
   could reach where a post, card or stream row sends, as the same account:
   a raw request would skip the shape, the pinned conversation and any okay,
-  and could forge a card. A pattern row is allowed, since it fixes the path
+  and could forge a card. `where` doesn't matter here: it says who sends a raw
+  request, not which conversation it lands in. Nor do the segments after the
+  shape's base, since an API has other ways to post than the one it names. A pattern row is allowed, since it fixes the path
   and its options take only listed words.
 - `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
@@ -266,7 +268,7 @@ Each kind of row is its own class, named for what it grants:
   (https://github.com/intersyntactic/flight_director/issues/125). It names
   three shapes: one for a piece of text, one that withdraws all text so far,
   and one that closes the stream. They share a platform, a driver and pins,
-  each holds the stream position, and only `piece` takes text, so
+  every body of each holds the stream position, and only `piece` takes text, so
   `streamGrantFor` answers for all three from one row. A `MayPost` row can't
   name such a shape. A piece goes out before anyone sees the whole answer and
   can't wait for a person, so a table is refused when a stream row and a

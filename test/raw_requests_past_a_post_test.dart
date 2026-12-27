@@ -40,6 +40,7 @@ void main() {
     shapeNamed('slack'): slackShape,
     shapeNamed('pinned'): pinnedBase,
     shapeNamed('card'): slackCardShape,
+    shapeNamed('whatsapp'): whatsAppShape,
     for (final kind in ['piece', 'retraction', 'end', 'posted'])
       shapeNamed(kind): shapeOf(xflowShapeJson(kind)),
     // The same stream, sent as web requests to xflow's server.
@@ -148,7 +149,25 @@ void main() {
     }
   });
 
-  test('allowed as another account, elsewhere, or in no shared trajectory', () {
+  test('refused whichever mission each covers, since a raw request picks '
+      'where it lands', () {
+    refusedEitherWay(
+      requests(slackApi, where: InMission(channel)),
+      posts('slack', where: InMission(otherChannel)),
+      'another mission',
+    );
+  });
+
+  test("refused under a shape's base, not only at its own address", () {
+    // An older version of the call WhatsApp's shape names sends messages too.
+    refusedEitherWay(
+      requests(under('https://graph.facebook.com', '/v26.0/')),
+      posts('whatsapp'),
+      'an older version of the call',
+    );
+  });
+
+  test('allowed as another account, or elsewhere', () {
     for (final (why, rows) in [
       ('another account', [requests(slackApi, goesAs: other), posts('slack')]),
       (
@@ -158,13 +177,6 @@ void main() {
       (
         'another site',
         [requests(under('https://graph.example', '/api/')), posts('slack')],
-      ),
-      (
-        'another mission',
-        [
-          requests(slackApi, where: InMission(channel)),
-          posts('slack', where: InMission(otherChannel)),
-        ],
       ),
       (
         'posts that make no web request',
