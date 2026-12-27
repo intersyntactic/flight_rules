@@ -529,8 +529,8 @@ final class GrantToMakeWebRequests {
 }
 
 /// Where web requests may go: [ToAddressesUnder] a prefix the rules name.
-/// A post never goes as a web request a grant lets through: it goes under
-/// a post shape, by a `MayPost` row.
+/// A post goes under a post shape, by a `MayPost` row, and a table is refused
+/// when a prefix here reaches where a row posts as the same account.
 sealed class WhereWebRequestsGo {
   const WhereWebRequestsGo();
 

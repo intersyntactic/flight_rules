@@ -731,11 +731,12 @@ void main() {
       TrajectoryAddress? at,
       AddressInExternalSystem? mission,
       Set<ActorId> okayedBy = const {},
+      Duration after = Duration.zero,
     }) => rules.crossingUnderRules(
       author: author ?? leeSlack,
       at: at ?? fromLegal,
       mission: mission ?? finance,
-      okayedBy: okayedBy,
+      okayedBy: {for (final by in okayedBy) by: after},
     );
 
     TypeMatcher<CrossingAllowed> allowedUnder(
@@ -937,6 +938,38 @@ void main() {
         judge(rules, okayedBy: {mayaSlack, strangerSlack, hartSlack}),
         both,
       );
+    });
+
+    test('an okay counts only for a row it came in time for', () {
+      NeedsOkayFrom within(int seconds) => NeedsOkayFrom(
+        const Anyone(),
+        answerWithin: AnswerWithin.ofSeconds(seconds)!,
+      );
+      final rules = version([
+        send('short', needsFirst: within(1)),
+        send('long', needsFirst: within(600)),
+      ]);
+      expect(
+        judge(rules),
+        isA<CrossingNeedsFirst>().having(
+          (c) => {
+            for (final ask in c.asks.whereType<AskOkayFromOneOf>())
+              ask.answerWithin.seconds,
+          },
+          'limits',
+          {1, 600},
+        ),
+      );
+      CrossingUnderRules after(int seconds) => judge(
+        rules,
+        okayedBy: {hartSlack},
+        after: Duration(seconds: seconds),
+      );
+      final okays = {person('hart')};
+      expect(after(1), allowedUnder('short', okays: okays));
+      expect(after(2), allowedUnder('long', okays: okays));
+      expect(after(600), allowedUnder('long', okays: okays));
+      expect(after(601), isA<CrossingNeedsFirst>());
     });
 
     test('a rules file needing a projection is refused', () {

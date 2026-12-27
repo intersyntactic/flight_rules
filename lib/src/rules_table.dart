@@ -2,12 +2,16 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        BodiesToPinnedConversation,
         BodyNode,
         ListNode,
+        LiteralBase,
         LiteralNode,
         ObjectNode,
         PinName,
+        PinnedBase,
         PinnedNode,
+        PostAsWebRequests,
         PostEndpoint,
         PostShape,
         StreamPositionNode,
@@ -39,6 +43,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
+import 'path_pattern.dart' show prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 
@@ -1418,6 +1423,91 @@ bool _wouldStreamPastAnOkay(
   _ => false,
 };
 
+/// Whether one of [a] and [b] would let a tool send raw requests, as the
+/// other's account, to where the other's posts go: past its shape, its
+/// pinned conversation and any okay it needs.
+bool _wouldPostPastAShape(
+  Rule a,
+  Rule b,
+  Map<PostShapeName, PostShape> shapes,
+) {
+  if (!_couldCoverOneTrajectory(a.where, b.where)) return false;
+  bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
+    (
+      (goesAs: final rawAs, :final prefix)?,
+      (goesAs: final postAs, shape: final name)?,
+    ) =>
+      rawAs == postAs &&
+          _webAddressesOf(shapes[name]!).any(
+            (posts) =>
+                posts.origin == prefix.origin &&
+                prefixesMeet(posts.pathPrefix, prefix.pathPrefix),
+          ),
+    _ => false,
+  };
+  return past(a, b) || past(b, a);
+}
+
+/// Every address [rule] lets a tool reach with a path and query it picks,
+/// and whom it goes as; null when it lets it reach none. A fetch counts,
+/// since some sites act on a GET. A pattern row doesn't: its patterns fix
+/// the path, and its options take only words the row lists.
+({GoesAs goesAs, AddressPrefix prefix})? _rawReach(Rule rule) => switch (rule) {
+  MayMakeWebRequests(
+    grant: GrantToMakeWebRequests(
+      to: ToAddressesUnder(:final prefix),
+      :final goesAs,
+    ),
+  ) ||
+  MayFetch(
+    grant: GrantToFetch(from: FromAddressesUnder(:final prefix), :final goesAs),
+  ) => (goesAs: goesAs, prefix: prefix),
+  MayFetch(grant: GrantToFetch(from: FromPathsMatching())) ||
+  // Going as nobody, so never as an account a row posts as.
+  MayFetchFromAnyAddress() ||
+  MayMakeWebRequestsToAnyAddress() ||
+  // A new file at a path its patterns fix.
+  MayCreateFromBuiltFile() ||
+  MayRunProgram() ||
+  MayFollowRedirect() ||
+  MayPost() ||
+  MayPostApprovalCard() ||
+  MayStream() ||
+  MayChooseCallSettings() ||
+  MaySendToMission() => null,
+};
+
+/// Whom what [rule] posts goes as, and a shape saying where; null when it
+/// posts nothing.
+({GoesAs goesAs, PostShapeName shape})? _drawnIn(Rule rule) => switch (rule) {
+  MayPost(:final goesAs, :final shape) ||
+  MayPostApprovalCard(:final goesAs, :final shape) ||
+  MayStream(
+    :final goesAs,
+    piece: final shape,
+  ) => (goesAs: goesAs, shape: shape),
+  MayFetch() ||
+  MayFetchFromAnyAddress() ||
+  MayMakeWebRequests() ||
+  MayMakeWebRequestsToAnyAddress() ||
+  MayCreateFromBuiltFile() ||
+  MayRunProgram() ||
+  MayFollowRedirect() ||
+  MayChooseCallSettings() ||
+  MaySendToMission() => null,
+};
+
+/// The prefixes a post drawn in [shape] goes under; none when its driver
+/// makes no web request.
+Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
+    switch (shape.delivery) {
+      PostAsWebRequests(:final address) => switch (address.base) {
+        LiteralBase(:final prefix) => [prefix],
+        PinnedBase(:final within) => within,
+      },
+      BodiesToPinnedConversation() => const [],
+    };
+
 /// Whether a body drawn in [shape] can hold a streamed piece's position.
 bool _holdsStreamPosition(PostShape shape) {
   final seen = <TemplateName>{};
@@ -1631,7 +1721,8 @@ enum RulesTableFormat {
 /// row needs before its action goes. Every post row names a shape in
 /// [postShapes] that draws posts, every approval-card row one that draws cards,
 /// and every stream row three that draw one stream; no stream row could cover
-/// a trajectory whose posts need an okay,
+/// a trajectory whose posts need an okay, and no fetch or web-request row
+/// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
 /// same endpoints: of one platform, pinning the same names. None can be
 /// built otherwise, so at most one row answers a fetch, a web request, a
@@ -1652,8 +1743,8 @@ final class RulesTable {
   /// creation from a built file, a post row names a shape not in
   /// [postShapes] or one that draws cards, a card row names any other, a row
   /// needs an okay no one on [people] could give, a stream row's shapes don't
-  /// draw one stream, or a stream row could cover a trajectory whose posts
-  /// need an okay; or when two post rows, two card rows or two stream rows
+  /// draw one stream, a stream row could cover a trajectory whose posts need
+  /// an okay, or a fetch or web-request row could post past a shape; or when two post rows, two card rows or two stream rows
   /// could cover one trajectory with shapes that fit the same
   /// endpoints.
   static RulesTable? of({
@@ -1744,6 +1835,17 @@ final class RulesTable {
         }
       }
       for (final earlier in byName.values) {
+        if (_wouldPostPastAShape(earlier, rule, postShapes)) {
+          return (
+            const {},
+            (
+              part: '[$i]',
+              what:
+                  'with row ${earlier.name.value}, would let raw requests '
+                  "past a post's shape",
+            ),
+          );
+        }
         if (_wouldStreamPastAnOkay(earlier, rule, postShapes)) {
           return (
             const {},
@@ -2511,25 +2613,22 @@ final class RulesVersion {
   /// it, never the address of one trajectory in it.
   ///
   /// [okayedBy] is every account that okayed this exact text in the sending
-  /// conversation. A row needing an okay is met by one from an account whose person its
+  /// conversation, and how long after being asked each did. An okay counts
+  /// for a row only within its [NeedsOkayFrom.answerWithin]. A row needing an okay is met by one from an account whose person its
   /// [NeedsOkayFrom.who] covers. An account on no one's list okays nothing,
   /// and nor does the author's own person under any of their accounts, so a
   /// row needing an okay always needs someone else's. An allowed crossing
   /// names, for an okay, every person whose okay that row counts, so the
   /// logbook says on whose say-so the words went, whatever order the okays
-  /// came in. It takes no times, so no row's [NeedsOkayFrom.answerWithin] is
-  /// judged here.
+  /// came in.
   CrossingUnderRules crossingUnderRules({
     required ActorId author,
     required TrajectoryAddress? at,
     required AddressInExternalSystem mission,
-    required Set<ActorId> okayedBy,
+    required Map<ActorId, Duration> okayedBy,
   }) {
     final person = rules.people.personOf(author);
     if (person == null) return AuthorOnNoList._(entry);
-    final okayers = {
-      for (final account in okayedBy) ?rules.people.personOf(account),
-    }..remove(person);
     final asks = <CrossingAsk>{};
     for (final rule in rules.rules) {
       if (rule case MaySendToMission(:final needsFirst)
@@ -2538,15 +2637,25 @@ final class RulesVersion {
         switch (needsFirst) {
           case NeedsNothingFirst():
             counted = const {};
-          case NeedsOkayFrom(:final who):
-            counted = Set.unmodifiable(okayers.where(who.covers));
+          case final NeedsOkayFrom needs:
+            final NeedsOkayFrom(:who, :answerWithin) = needs;
+            counted = Set.unmodifiable({
+              for (final MapEntry(key: account, value: took)
+                  in okayedBy.entries)
+                if (took <= answerWithin.duration)
+                  if (rules.personWhoMayOkay(account, needs) case final okayer?
+                      when okayer != person)
+                    okayer,
+            });
             if (counted.isEmpty) {
               final askable = {
                 for (final p in rules.people.people)
                   if (p != person && who.covers(p)) p,
               };
               if (askable.isNotEmpty) {
-                asks.add(AskOkayFromOneOf._(Set.unmodifiable(askable)));
+                asks.add(
+                  AskOkayFromOneOf._(Set.unmodifiable(askable), answerWithin),
+                );
               }
               continue;
             }
@@ -2676,18 +2785,23 @@ sealed class CrossingAsk {
 /// the row's `okayFrom` covers, except the author. Never empty, and never
 /// the author, so every person named is one whose okay would count.
 final class AskOkayFromOneOf extends CrossingAsk {
-  const AskOkayFromOneOf._(this.people);
+  const AskOkayFromOneOf._(this.people, this.answerWithin);
 
   final Set<PersonName> people;
+
+  /// How soon after being asked the okay must come to count.
+  final AnswerWithin answerWithin;
 
   @override
   bool operator ==(Object other) =>
       other is AskOkayFromOneOf &&
+      other.answerWithin == answerWithin &&
       other.people.length == people.length &&
       other.people.containsAll(people);
 
   @override
-  int get hashCode => Object.hashAllUnordered(people);
+  int get hashCode =>
+      Object.hash(answerWithin, Object.hashAllUnordered(people));
 }
 
 /// What a model call goes as, and why: [FromStartingModel] when no one

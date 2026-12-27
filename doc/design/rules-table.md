@@ -249,6 +249,11 @@ Each kind of row is its own class, named for what it grants:
   row and the version, and only when the shape admits the endpoint's
   values, such as a pinned `serviceUrl` lying under one of its `within`
   prefixes.
+  A table is refused when a web-request row, or a fetch row under a prefix,
+  could reach where a post, card or stream row sends, as the same account:
+  a raw request would skip the shape, the pinned conversation and any okay,
+  and could forge a card. A pattern row is allowed, since it fixes the path
+  and its options take only listed words.
 - `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
   `shape` names a card shape, which a `MayPost` row can't, and this row
@@ -346,7 +351,7 @@ acting.
 #### What the need rests on, and nothing records yet
 
 `crossingUnderRules` takes `okayedBy` (every account that okayed this exact
-text in the sending conversation) as an argument. Nothing in the stack
+text in the sending conversation, and how long after being asked) as an argument. Nothing in the stack
 produces it yet: the airlock has no record of an account okaying a text.
 
 Whatever builds it must give the airlock its own record, read from what it

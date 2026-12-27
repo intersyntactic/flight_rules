@@ -341,8 +341,10 @@ as a bot leased to another.
   one row whose shape fits it, only when the shape admits the endpoint's
   values too: the shape, `to` (the endpoint
   itself), the account, the row and the version. The flight director
-  passes these to `GrantToPost.of` and records the shape's id. No web
-  request grant ever lets a post out.
+  passes these to `GrantToPost.of` and records the shape's id. The reader
+  refuses a table where a web-request row, or a fetch row under a prefix,
+  reaches where a row posts, streams or shows a card as the same account:
+  a raw request would skip the shape, the conversation and any okay.
 - `couldEverFetch(origin, path, account, pooled:, at:)`: whether some fetch
   row covering the trajectory could ever let that fetch out, whatever the
   leases. A grant of a pooled bot by name never counts, since none is ever
