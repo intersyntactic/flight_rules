@@ -5,6 +5,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PinName,
         PostEndpoint,
         PostShape,
+        TextSource,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -1212,11 +1213,25 @@ final class RulesTable {
           );
         }
       }
-      if (rule case MayPost(:final shape) when !postShapes.containsKey(shape)) {
-        return (
-          const {},
-          (part: '[$i].allows.shape', what: 'names no post shape in the table'),
-        );
+      if (rule case MayPost(:final shape)) {
+        final drawnIn = postShapes[shape];
+        if (drawnIn == null) {
+          return (
+            const {},
+            (
+              part: '[$i].allows.shape',
+              what: 'names no post shape in the table',
+            ),
+          );
+        }
+        // A card shape draws an approval card from texts the flight
+        // director writes, never an agent's post.
+        if (drawnIn.textSlots.any((slot) => slot.source != TextSource.post)) {
+          return (
+            const {},
+            (part: '[$i].allows.shape', what: 'names a card shape'),
+          );
+        }
       }
       for (final earlier in byName.values) {
         if (_couldGrantOnePost(earlier, rule, postShapes)) {

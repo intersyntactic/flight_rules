@@ -20,11 +20,18 @@ Map<String, Object?> slackShapeJson({
   List<String> pins = const ['channel', 'thread_ts'],
 }) => {
   'platform': 'slack',
-  'address': {
-    'base': {'literal': 'https://slack.com/api/'},
-    'segments': [
-      {'literal': 'chat.postMessage'},
-    ],
+  'driver': 'web-driver',
+  'webRequests': {
+    'address': {
+      'base': {'literal': 'https://slack.com/api/'},
+      'segments': [
+        {'literal': 'chat.postMessage'},
+      ],
+    },
+    'response': CreationReadingRule.of(
+      refusingStatuses: [RefusingStatus.parse(429)!],
+      createdAt: _pathOf(['ts']),
+    )!.toJson(),
   },
   'escapeTables': {
     'slack': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
@@ -34,7 +41,12 @@ Map<String, Object?> slackShapeJson({
       'object': {
         for (final pin in pins) pin: {'pinned': pin},
         'text': {
-          'text': {'escape': 'slack', 'maxLength': 4000, 'nonEmpty': true},
+          'text': {
+            'source': 'post',
+            'escape': 'slack',
+            'maxLength': 4000,
+            'nonEmpty': true,
+          },
         },
         'unfurl_links': {'literal': unfurlLinks},
       },
@@ -42,23 +54,31 @@ Map<String, Object?> slackShapeJson({
   },
   'body': 'message',
   'maxRequestsPerPost': 3,
-  'response': CreationReadingRule.of(
-    refusingStatuses: [RefusingStatus.parse(429)!],
-    createdAt: _pathOf(['ts']),
-  )!.toJson(),
 };
 
-/// The WhatsApp Cloud shape whatsapp_business_connector declares, copied
-/// from its `whatsAppCloudShapeJson` with link previews off.
+/// The WhatsApp Cloud shape whatsapp_business_connector declares (its
+/// `whatsAppCloudShapeJson`, link previews off), in conversation 0.17.0's
+/// form: a `driver`, the address and response under `webRequests`, and a
+/// `source` on the text.
 Map<String, Object?> whatsAppShapeJson() => {
   'platform': 'whatsapp-business',
-  'address': {
-    'base': {'literal': 'https://graph.facebook.com/'},
-    'segments': [
-      {'literal': 'v27.0'},
-      {'pinned': 'phone_number_id'},
-      {'literal': 'messages'},
-    ],
+  'driver': 'web-driver',
+  'webRequests': {
+    'address': {
+      'base': {'literal': 'https://graph.facebook.com/'},
+      'segments': [
+        {'literal': 'v27.0'},
+        {'pinned': 'phone_number_id'},
+        {'literal': 'messages'},
+      ],
+    },
+    'response': CreationReadingRule.of(
+      refusingStatuses: [
+        for (final code in const [400, 401, 403, 404, 429])
+          RefusingStatus.parse(code)!,
+      ],
+      createdAt: _pathOf(['messages', 0, 'id']),
+    )!.toJson(),
   },
   'escapeTables': {'none': <String, Object?>{}},
   'templates': {
@@ -71,7 +91,12 @@ Map<String, Object?> whatsAppShapeJson() => {
         'text': {
           'object': {
             'body': {
-              'text': {'escape': 'none', 'maxLength': 4096, 'nonEmpty': true},
+              'text': {
+                'source': 'post',
+                'escape': 'none',
+                'maxLength': 4096,
+                'nonEmpty': true,
+              },
             },
             'preview_url': {'literal': false},
           },
@@ -81,15 +106,37 @@ Map<String, Object?> whatsAppShapeJson() => {
   },
   'body': 'message',
   'maxRequestsPerPost': 10,
-  'response': CreationReadingRule.of(
-    refusingStatuses: [
-      for (final code in const [400, 401, 403, 404, 429])
-        RefusingStatus.parse(code)!,
-    ],
-    createdAt: _pathOf(['messages', 0, 'id']),
-  )!.toJson(),
   'footerJoin': '\n\n',
 };
+
+/// An approval card for Slack: three slots, each one of the card's own
+/// texts, as conversation_vocabulary's tests draw one.
+Map<String, Object?> slackCardShapeJson() {
+  Map<String, Object?> slot(String source) => {
+    'text': {
+      'source': source,
+      'escape': 'slack',
+      'maxLength': 4000,
+      'nonEmpty': true,
+    },
+  };
+  return {
+    ...slackShapeJson(),
+    'templates': {
+      'card': {
+        'object': {
+          'channel': {'pinned': 'channel'},
+          'thread_ts': {'pinned': 'thread_ts'},
+          'why': slot('why'),
+          'whatItDoes': slot('whatItDoes'),
+          'change': slot('change'),
+        },
+      },
+    },
+    'body': 'card',
+    'maxRequestsPerPost': 1,
+  };
+}
 
 PostShape shapeOf(Map<String, Object?> json) =>
     PostShape.fromJson(JsonValue.parse(json));
@@ -97,6 +144,7 @@ PostShape shapeOf(Map<String, Object?> json) =>
 final slackShape = shapeOf(slackShapeJson());
 final slackUnfurlingShape = shapeOf(slackShapeJson(unfurlLinks: true));
 final whatsAppShape = shapeOf(whatsAppShapeJson());
+final slackCardShape = shapeOf(slackCardShapeJson());
 
 PinName pin(String name) => PinName.parse(name)!;
 

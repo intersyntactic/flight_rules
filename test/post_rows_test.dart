@@ -211,6 +211,16 @@ void main() {
       );
     });
 
+    test('holds a card shape, but refuses a post row naming one', () {
+      final card = PostShapeName.parse('slack_card')!;
+      final withCard = {...shapes, card: slackCardShape};
+      expect(
+        tableOf([row('on-slack', slack)], postShapes: withCard),
+        isNotNull,
+      );
+      expect(tableOf([row('as-card', card)], postShapes: withCard), isNull);
+    });
+
     test('refuses a post row naming a shape it does not hold', () {
       expect(tableOf([row('posts', slack)], postShapes: const {}), isNull);
     });

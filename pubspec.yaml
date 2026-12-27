@@ -36,8 +36,8 @@ dependency_overrides:
   is_conversation_vocabulary:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary
-      ref: 9c58691761b27fbde94db5cc3be4644a97fea4f0
+      ref: f52d26f2e248590ddba6d154a8ba61773c7fe968
   is_tool_definition_vocabulary:
     git:
       url: https://github.com/intersyntactic/tool_definition_vocabulary
-      ref: 354e6119a0f755852cc043fbe65c35b5bbda8f20
+      ref: b2bd4ddb8e83ff5351c1633c0fd2b5b2771f1f70
