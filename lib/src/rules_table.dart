@@ -4,6 +4,8 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AddressInExternalSystem,
         BodiesToPinnedConversation,
         BodyNode,
+        CardSecretNode,
+        ListInOrderNode,
         ListNode,
         LiteralBase,
         LiteralNode,
@@ -1531,9 +1533,14 @@ bool _nodeHoldsPosition(
   ObjectNode(:final fields) => fields.values.any(
     (field) => _nodeHoldsPosition(field, inTemplate),
   ),
-  ListNode(:final items) => items.any(inTemplate),
+  ListNode(:final items) ||
+  ListInOrderNode(:final items) => items.any(inTemplate),
   TemplateNode(:final name) => inTemplate(name),
-  LiteralNode() || PinnedNode() || TextNode() || TrajectoryNode() => false,
+  LiteralNode() ||
+  PinnedNode() ||
+  TextNode() ||
+  TrajectoryNode() ||
+  CardSecretNode() => false,
 };
 
 /// The three shapes a stream row names, each under a key of its name.
@@ -1574,8 +1581,14 @@ bool _nodeAlwaysHoldsPosition(
     (field) => _nodeAlwaysHoldsPosition(field, inTemplate),
   ),
   ListNode(:final items, :final min) => min > 0 && items.every(inTemplate),
+  // Every item of one is always there.
+  ListInOrderNode(:final items) => items.any(inTemplate),
   TemplateNode(:final name) => inTemplate(name),
-  LiteralNode() || PinnedNode() || TextNode() || TrajectoryNode() => false,
+  LiteralNode() ||
+  PinnedNode() ||
+  TextNode() ||
+  TrajectoryNode() ||
+  CardSecretNode() => false,
 };
 
 /// What is wrong with the shapes [row] names, and which one; null when
@@ -2000,6 +2013,9 @@ final class RulesTable {
 
   /// The person whose account [actor] is, when their okay meets [needs];
   /// null when it doesn't, or when [actor] is on no one's list.
+  ///
+  /// It doesn't ask who wanted the action: a person the row names may okay
+  /// what they asked the agent for, so an okay isn't a second person's.
   PersonName? personWhoMayOkay(ActorId actor, NeedsOkayFrom needs) =>
       switch (people.personOf(actor)) {
         final person? when needs.who.covers(person) => person,

@@ -110,7 +110,7 @@ Map<String, Object?> whatsAppShapeJson() => {
 };
 
 /// An approval card for Slack: three slots, each one of the card's own
-/// texts, as conversation_vocabulary's tests draw one.
+/// texts, and a secret in each button, as conversation_vocabulary's tests draw one.
 Map<String, Object?> slackCardShapeJson() {
   Map<String, Object?> slot(String source) => {
     'text': {
@@ -130,6 +130,8 @@ Map<String, Object?> slackCardShapeJson() {
           'why': slot('why'),
           'whatItDoes': slot('whatItDoes'),
           'change': slot('change'),
+          'approve': {'cardSecret': 'approve'},
+          'refuse': {'cardSecret': 'refuse'},
         },
       },
     },

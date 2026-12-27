@@ -117,7 +117,8 @@ it and the version, so the logbook can say why something was allowed:
   below, each taking the trajectory's `at`. Each answers `GrantedNow`,
   `GrantedOnceOkayed` with who could okay it and how soon, or null.
 - `RulesTable.personWhoMayOkay(actor, needs)`: whose okay an account gives,
-  or null when it doesn't count.
+  or null when it doesn't count. A person the row names may okay an action
+  they asked for themselves, so an okay isn't a second pair of eyes.
 - `approvalCardGrantFor`: the card shape and account to ask in, or null
   when no card can be posted to this trajectory's conversation.
 - `streamGrantFor`: the shapes and account a model call's text may stream

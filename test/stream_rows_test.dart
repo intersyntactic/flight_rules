@@ -221,29 +221,41 @@ void main() {
 
   test('every body of its shapes holds the position', () {
     final odd = shapeNamed('odd');
-    PostShape endHolding(List<String> of, {required int min}) =>
-        changed('end', {
-          'templates': {
-            'event': {
-              'object': {
-                'items': {
-                  'list': {'of': of, 'min': min, 'max': 2},
-                },
-              },
-            },
-            'at': {
-              'object': {
-                'position': {'streamPosition': <String, Object?>{}},
-              },
-            },
-            'bare': {
-              'object': {
-                'kind': {'literal': 'end'},
-              },
-            },
+    PostShape endWith(Map<String, Object?> items) => changed('end', {
+      'templates': {
+        'event': {
+          'object': {'items': items},
+        },
+        'at': {
+          'object': {
+            'position': {'streamPosition': <String, Object?>{}},
           },
-        });
+        },
+        'bare': {
+          'object': {
+            'kind': {'literal': 'end'},
+          },
+        },
+      },
+    });
+    PostShape endHolding(List<String> of, {required int min}) => endWith({
+      'list': {'of': of, 'min': min, 'max': 2},
+    });
     for (final (why, shape, taken) in [
+      (
+        'in one item of a list that always holds each',
+        endWith({
+          'listInOrder': ['bare', 'at'],
+        }),
+        true,
+      ),
+      (
+        'in no item of one',
+        endWith({
+          'listInOrder': ['bare', 'bare'],
+        }),
+        false,
+      ),
       ('in every item of a list never empty', endHolding(['at'], min: 1), true),
       ('in a list that may be empty', endHolding(['at'], min: 0), false),
       ('in one kind of item only', endHolding(['at', 'bare'], min: 1), false),
@@ -282,6 +294,20 @@ void main() {
       },
     });
     expect(tableOf([posts(nested)], also: {nested: deep}), isNull);
+    final inOrder = changed('piece', {
+      'templates': {
+        'event': {
+          'object': {
+            'items': {
+              'listInOrder': ['bare', 'inner'],
+            },
+          },
+        },
+        'bare': {'literal': 'x'},
+        'inner': {'streamPosition': <String, Object?>{}},
+      },
+    });
+    expect(tableOf([posts(nested)], also: {nested: inOrder}), isNull);
   });
 
   group('as a rules file', () {

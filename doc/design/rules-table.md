@@ -263,6 +263,11 @@ Each kind of row is its own class, named for what it grants:
   column: a card never waits for a card, and an agent that may not post
   freely can still ask. The card shows the action it asks about, so anyone
   in the conversation reads that text before it is okayed.
+  Each of its buttons carries a secret, and a platform may return a message
+  with its buttons' data. So don't sign a fetch or web-request row, as any
+  account, that returns raw messages from a conversation where cards are
+  posted: the agent would read the secret that approves. The reader can't
+  tell which addresses return messages, so it doesn't refuse such a row.
 - `MayStream(goesAs, piece, retraction, end)`: a model call's text may
   stream into the trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). It names
@@ -327,8 +332,11 @@ stream row.
   rules have no clock, so the caller judges the time. A table is refused when
   no one on its people list could give the okay a row needs.
 
-For an agent's action, the person who asked the agent for it may okay it. For
-a crossing, the okay is trajectory_runner's "decided like
+For an agent's action, the person who asked the agent for it may okay it, as
+long as the row names them. So a row that needs an okay does not guarantee a
+second pair of eyes: if `who` is `anyone`, whoever asked can approve. To have
+someone else decide, name only people who won't be the ones asking. For a
+crossing, the okay is trajectory_runner's "decided like
   a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
