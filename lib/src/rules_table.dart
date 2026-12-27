@@ -1435,10 +1435,10 @@ bool _wouldPostPastAShape(
   bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
     (
       (goesAs: final rawAs, :final prefix)?,
-      (goesAs: final postAs, shape: final name)?,
+      (goesAs: final postAs, :final drawnIn)?,
     ) =>
       rawAs == postAs &&
-          _webAddressesOf(shapes[name]!).any(
+          [for (final name in drawnIn) ..._webAddressesOf(shapes[name]!)].any(
             (posts) =>
                 posts.origin == prefix.origin &&
                 prefixesMeet(posts.pathPrefix, prefix.pathPrefix),
@@ -1477,25 +1477,29 @@ bool _wouldPostPastAShape(
   MaySendToMission() => null,
 };
 
-/// Whom what [rule] posts goes as, and a shape saying where; null when it
-/// posts nothing.
-({GoesAs goesAs, PostShapeName shape})? _drawnIn(Rule rule) => switch (rule) {
-  MayPost(:final goesAs, :final shape) ||
-  MayPostApprovalCard(:final goesAs, :final shape) ||
-  MayStream(
-    :final goesAs,
-    piece: final shape,
-  ) => (goesAs: goesAs, shape: shape),
-  MayFetch() ||
-  MayFetchFromAnyAddress() ||
-  MayMakeWebRequests() ||
-  MayMakeWebRequestsToAnyAddress() ||
-  MayCreateFromBuiltFile() ||
-  MayRunProgram() ||
-  MayFollowRedirect() ||
-  MayChooseCallSettings() ||
-  MaySendToMission() => null,
-};
+/// Whom what [rule] posts goes as, and every shape it is drawn in; null when
+/// it posts nothing.
+({GoesAs goesAs, List<PostShapeName> drawnIn})? _drawnIn(Rule rule) =>
+    switch (rule) {
+      MayPost(:final goesAs, :final shape) ||
+      MayPostApprovalCard(
+        :final goesAs,
+        :final shape,
+      ) => (goesAs: goesAs, drawnIn: [shape]),
+      MayStream(:final goesAs, :final piece, :final retraction, :final end) => (
+        goesAs: goesAs,
+        drawnIn: [piece, retraction, end],
+      ),
+      MayFetch() ||
+      MayFetchFromAnyAddress() ||
+      MayMakeWebRequests() ||
+      MayMakeWebRequestsToAnyAddress() ||
+      MayCreateFromBuiltFile() ||
+      MayRunProgram() ||
+      MayFollowRedirect() ||
+      MayChooseCallSettings() ||
+      MaySendToMission() => null,
+    };
 
 /// The prefixes a post drawn in [shape] goes under; none when its driver
 /// makes no web request.

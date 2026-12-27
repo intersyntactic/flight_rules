@@ -49,7 +49,7 @@ void main() {
           ...xflowShapeJson(kind),
           'webRequests': {
             'address': {
-              'base': {'literal': 'https://xflow.example/'},
+              'base': {'literal': 'https://xflow.example/$kind/'},
               'segments': [
                 {'pinned': 'conversation'},
               ],
@@ -139,11 +139,13 @@ void main() {
       );
       refusedEitherWay(fetches(FromAddressesUnder(slackApi)), row, '$why, GET');
     }
-    refusedEitherWay(
-      requests(under('https://xflow.example', '/margin-1/')),
-      streams('web_'),
-      'a stream, from below',
-    );
+    for (final kind in ['piece', 'retraction', 'end']) {
+      refusedEitherWay(
+        requests(under('https://xflow.example', '/$kind/margin-1/')),
+        streams('web_'),
+        "a stream's $kind, from below",
+      );
+    }
   });
 
   test('allowed as another account, elsewhere, or in no shared trajectory', () {
