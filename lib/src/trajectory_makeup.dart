@@ -13,9 +13,10 @@ import 'read_strictly.dart';
 /// reaches trajectories already open.
 ///
 /// Every program in [programsItNeeds] is one in [programsItMayRun], so a
-/// trajectory never needs a program it could not run; and no two of
-/// [givenTools] share a name, so a model's call by name reaches exactly
-/// one.
+/// trajectory never needs a program it could not run; every program a
+/// tool in [givenTools] runs is one in [programsItMayRun], so no tool is
+/// offered that could never run; and no two of [givenTools] share a name,
+/// so a model's call by name reaches exactly one.
 final class TrajectoryMakeup {
   const TrajectoryMakeup._(
     this.programsNetwork,
@@ -24,8 +25,9 @@ final class TrajectoryMakeup {
     this.givenTools,
   );
 
-  /// The makeup, or null when a program in [programsItNeeds] is not in
-  /// [programsItMayRun], or two of [givenTools] share a name.
+  /// The makeup, or null when a program in [programsItNeeds], or one a
+  /// tool in [givenTools] runs, is not in [programsItMayRun], or two of
+  /// [givenTools] share a name.
   static TrajectoryMakeup? of({
     required ProgramsNetwork programsNetwork,
     required Iterable<ProgramName> programsItMayRun,
@@ -55,7 +57,9 @@ final class TrajectoryMakeup {
   ) {
     final needs = Set<ProgramName>.unmodifiable(programsItNeeds);
     final (tools, toolsBreak) = _toolsByName(givenTools);
-    return toolsBreak == null && _whyNot(mayRun, needs) == null
+    return toolsBreak == null &&
+            _whyNot(mayRun, needs) == null &&
+            _toolRunningUnlisted(mayRun, tools.values) == null
         ? TrajectoryMakeup._(programsNetwork, mayRun, needs, tools)
         : null;
   }
@@ -72,6 +76,20 @@ final class TrajectoryMakeup {
           part: 'programsItNeeds',
           what: 'names a program not in programsItMayRun',
         );
+
+  /// The place in [tools] of the first that runs a program [mayRun] does
+  /// not allow, or null when none does.
+  static int? _toolRunningUnlisted(
+    ProgramsItMayRun mayRun,
+    Iterable<OneActionTool> tools,
+  ) {
+    for (final (i, tool) in tools.indexed) {
+      if (tool.program case final program? when !mayRun.allows(program)) {
+        return i;
+      }
+    }
+    return null;
+  }
 
   /// [tools] by name, in the order given, and why they break the rules [of]
   /// holds them to, as [_whyNot] says it, or null when no two share a name.
@@ -152,6 +170,12 @@ final class TrajectoryMakeup {
     ]);
     if (toolsBreak case (:final part, :final what)?) {
       throw refused('$field.$part', what);
+    }
+    if (_toolRunningUnlisted(mayRun, tools.values) case final i?) {
+      throw refused(
+        '$field.givenTools[$i]',
+        'runs a program not in programsItMayRun',
+      );
     }
     return TrajectoryMakeup._(programsNetwork, mayRun, needs, tools);
   }

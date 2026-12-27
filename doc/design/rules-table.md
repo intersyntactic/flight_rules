@@ -37,7 +37,7 @@ work: `webRequestsGrantFor` returns the row that allowed it, not a yes.
 | who | whose action the row covers | `anyone` (any named person in the conversation), or a person from the people list |
 | where | which conversation | `anywhere`, or a mission (a channel) |
 | allows | what the row lets them do | choose call settings, send to another mission, fetch, or make web requests |
-| needs first | what must happen first | nothing, an okay from someone, or a Projection |
+| needs first | what must happen first | nothing, or an okay from someone |
 
 Not every kind of row has every column. A row is a sealed case per kind of
 `allows`, each carrying only the columns it uses: fetch and web-request rows
@@ -212,20 +212,78 @@ Each kind of row is its own class, named for what it grants:
 - `MaySendToMission(to)`: a message may cross to the mission `to`
   (`ToMission`, or `ToAnyMission`), sent by the mission's commander.
 - `MayFetch(grant)` and `MayMakeWebRequests(grant)`: the `GrantToFetch` and
-  `GrantToMakeWebRequests` grants, unchanged, moved into rows. The `May`
+  `GrantToMakeWebRequests` grants, moved into rows. The `May`
   keeps them apart from the tool action `Fetch` in
-  is_tool_definition_vocabulary.
-- `MayPostThroughDriver(goesAs)`: the trajectory may post as the account
-  `goesAs` through a driver that sends to an address, such as a WhatsApp
-  linked device (is_conversation_vocabulary's
-  `PostsThroughDriverToAddress`). It covers only a post whose endpoint's
-  address is the trajectory's own. `postGrantFor` is the only place that
-  check lives, and its answer names the destination, built from the
-  trajectory's address, so the airlock sends only where it was told. A post is always sent as
-  someone, so `goesAs` is an account, never nobody. When two driver rows
-  cover a post, the first in the table decides which account sends. A row
-  names no external system, since an address carries none as a type yet;
-  that waits for a second driver.
+  is_tool_definition_vocabulary. A fetch grant may add `savesToFile` (a
+  byte cap): such a row only saves bodies to files the trajectory never
+  reads, answered by `savingToFileGrantFor` from the row `fetchGrantFor`
+  would choose, and `fetchGrantFor` refuses every plain fetch it covers, so
+  its `keeps` never lets the document's bytes out. A web-request grant answers every
+  method under its prefix, until rows name their methods.
+- `MayCreateFromBuiltFile(grant)`: the trajectory may create, never
+  replace, at the paths the grant's patterns match, by a PUT whose body is
+  a built file of at most the grant's bytes. Every pattern must
+  carry the grant's `refusesOverwriteBy` option exactly once, with exactly
+  its word, so the site refuses a write where something already is. Only
+  `createFromBuiltFileGrantFor` answers from it.
+- `MayRunProgram(grant)`: the trajectory may run the grant's program, its
+  makeup allowing it too, with stdin as the grant allows, arguments only
+  its whole-number flags, in the driver's root, its stdout routed and its
+  time bounded as the row says. Only `runGrantFor` answers from it.
+- `MayPost(goesAs, shape)`: the trajectory may post into its own
+  conversation as `goesAs` (an account, or a pool's leased bot, never
+  nobody), drawn in the table's post shape named `shape`. Shapes are data
+  a connector declares and each agency signs once (Nick, 19 Dec 08:43); a
+  connector may publish several for one platform, such as Slack with link
+  previews on or off, and the agency's row names the one it signed (Nick,
+  19 Dec 08:48). The relay vouches only the endpoint's pinned values, so
+  this row is the only place a shape is chosen. A shape fits the endpoints
+  of its `platform` that pin exactly its pin names, so a Slack direct
+  message (`channel`) and a Slack thread (`channel`, `thread_ts`) each
+  need a shape, and an agency can sign both. Two post rows that could
+  cover one trajectory with shapes fitting the same endpoints are
+  refused, whatever each goes as, so no order among rows ever picks the
+  shape or the account. A row can't name a shape for another platform's
+  conversation, since it covers only endpoints its shape fits.
+  `postGrantFor` answers with the shape, the endpoint, the account, the
+  row and the version, and only when the shape admits the endpoint's
+  values, such as a pinned `serviceUrl` lying under one of its `within`
+  prefixes.
+  A table is refused when a web-request row, a fetch row under a prefix or a
+  row creating from a built file could reach where a post, card or stream
+  row sends, as the same account, or as any account when that row is a card
+  or a post needing an okay:
+  a raw request would skip the shape, the pinned conversation and any okay,
+  and could forge a card. `where` doesn't matter here: it says who sends a raw
+  request, not which conversation it lands in. Nor do the segments after the
+  shape's base, since an API has other ways to post than the one it names. A pattern row is allowed, since it fixes the path
+  and its options take only listed words.
+- `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
+  may be shown a card asking a person to okay an action another row covers.
+  `shape` names a card shape, which a `MayPost` row can't, and this row
+  can't name any other. It is its own kind so that it has no `needsFirst`
+  column: a card never waits for a card, and an agent that may not post
+  freely can still ask. The card shows the action it asks about, so anyone
+  in the conversation reads that text before it is okayed.
+  Each of its buttons carries a secret, and a platform may return a message
+  with its buttons' data. So don't sign a fetch or web-request row, as any
+  account, that returns raw messages from a conversation where cards are
+  posted: the agent would read the secret in the approve button. It approves
+  nothing alone, since a press must also arrive as a listed person's. The
+  reader refuses the broad rows, as above, but not a fetch by pattern, since
+  it can't tell which addresses return messages.
+- `MayStream(goesAs, piece, retraction, end)`: a model call's text may
+  stream into the trajectory's own conversation while the call runs
+  (https://github.com/intersyntactic/flight_director/issues/125). It names
+  three shapes: one for a piece of text, one that withdraws all text so far,
+  and one that closes the stream. They share a platform, a driver and pins,
+  every body of each holds the stream position, and only `piece` takes text, so
+  `streamGrantFor` answers for all three from one row. A `MayPost` row can't
+  name such a shape. A piece goes out before anyone sees the whole answer and
+  can't wait for a person, so a table is refused when a stream row and a
+  `MayPost` row needing an okay could cover one trajectory on one platform:
+  the words would be out before the okay. "Stream a preview, approve the
+  final post" can't be written.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any
@@ -260,13 +318,32 @@ Each kind of row is its own class, named for what it grants:
 
 ### needs first
 
+Every crossing row says it, and every row that lets the agent act: fetches,
+web requests, posts, creations and runs. The key is required, so a row that
+leaves it out is refused rather than read as needing nothing. The lookups
+answer `GrantedNow` or `GrantedOnceOkayed`, two cases of a sealed class, so a
+caller can't take a grant without seeing that it waits for an okay.
+
+These rows have no such column: a call-settings row, since a person is the
+one acting and a model call must never wait for one; a redirect row, since a
+redirect is followed in the middle of a fetch; an approval-card row; and a
+stream row.
+
 - `NeedsNothingFirst`
-- `NeedsOkayFrom(who)`: someone `who` covers, in the sending conversation,
-  okays that exact text going out. This is trajectory_runner's "decided like
+- `NeedsOkayFrom(who, answerWithin:)`: someone `who` covers okays that exact
+  action, within `answerWithin` (1 second to 30 days) of being asked. `who`
+  is `anyone` on the people list, one person, or any of two or more. The
+  rules have no clock, so the caller judges the time. A table is refused when
+  no one on its people list could give the okay a row needs.
+
+For an agent's action, the person who asked the agent for it may okay it, as
+long as the row names them. So a row that needs an okay does not guarantee a
+second pair of eyes: if `who` is `anyone`, whoever asked can approve. To have
+someone else decide, name only people who won't be the ones asking. For a
+crossing, the okay is trajectory_runner's "decided like
   a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
-- `NeedsProjection`: the text is drawn up by a Projection, not relayed.
 
 `crossingUnderRules` answers a crossing as `CrossingAllowed` (the row, the
 author's person, the need met, and every person whose okay counted), or
@@ -276,8 +353,7 @@ refuses it as one of:
   okay only the author could give;
 - `CrossingNeedsFirst`, naming what the airlock could ask for, any one of
   which would let it go: `AskOkayFromOneOf(people)`, the people on the list
-  the row's `okayFrom` covers except the author, or `AskForProjection`. It
-  names people rather than the row's `okayFrom`, so the airlock never has to
+  the row's `okayFrom` covers except the author. It names people rather than the row's `okayFrom`, so the airlock never has to
   work out that the author is excluded, and never asks them.
 
 Rows only add, so the first covering row whose need has happened allows
@@ -286,28 +362,18 @@ it, and the airlock never chooses between rows.
 Call-settings rows need nothing first: the person choosing is the one
 acting.
 
-#### What the needs rest on, and nothing records yet
+#### What the need rests on, and nothing records yet
 
 `crossingUnderRules` takes `okayedBy` (every account that okayed this exact
-text in the sending conversation) and `text` (whether a Projection drew it
-up) as arguments. Nothing in the stack produces either yet: the airlock has
-no record of an account okaying a text, and no Projection exists anywhere,
-neither in the airlock nor in is_airlock_api. Both are new.
+text in the sending conversation, and how long after being asked) as an argument. Nothing in the stack
+produces it yet: the airlock has no record of an account okaying a text.
 
-Whatever builds them must give the airlock its own record of each, read
-from what it saw happen, never from the crossing's proposal. The lookup
-trusts its arguments, so an `okayedBy` or a `CrossingText` the agent can
-state is an agent okaying its own crossing.
-
-Open, before either is built:
-- Where an okay is recorded: an okay is a person's message in the sending
-  conversation naming an exact text, so the airlock must tie it to that
-  text by content, not by the agent quoting it.
-- What a Projection is: who runs it, what it reads, and how the airlock
-  knows its output from the agent's. The word also names unrelated things
-  elsewhere (is_teams_module's `TeamsEvent.fromProjection` reads back an
-  event's JSON), so the thing may want a name of its own before it is
-  built.
+Whatever builds it must give the airlock its own record, read from what it
+saw happen, never from the crossing's proposal. The lookup trusts its
+arguments, so an `okayedBy` the agent can state is an agent okaying its own
+crossing. An okay is a person's message in the sending conversation naming
+an exact text, so the airlock must tie it to that text by content, not by
+the agent quoting it.
 
 ## The people list
 
@@ -420,11 +486,16 @@ that carries a value, so no value can be read as a keyword:
 
 ```json
 {
-  "format": "v5",
+  "format": "v6",
   "askWhetherToGoOn": "We've gone {rounds} rounds without a person. Should we keep going?",
   "startingModel": {"account": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
+  "postShapes": {"slack_no_previews": {"platform": "slack", "…": "…"}},
   "rules": [
+    {"name": "posts-on-slack", "where": "anywhere",
+     "allows": {"kind": "post", "goesAs": {"kind": "account", "account": "hart-bot"},
+                "shape": "slack_no_previews"},
+     "needsFirst": "nothing"},
     {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
      "allows": {"kind": "chooseCallSettings", "account": "claude-team",
                 "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
@@ -432,12 +503,13 @@ that carries a value, so no value can be read as a keyword:
      "where": {"inMission": "teams:19:legal@thread.v2"},
      "allows": {"kind": "sendToMission",
                 "to": {"mission": "teams:19:finance@thread.v2"}},
-     "needsFirst": {"okayFrom": {"person": "hart"}}},
+     "needsFirst": {"okayFrom": {"who": {"person": "hart"}, "answerWithinSeconds": 3600}}},
     {"name": "finance-reads-ledger",
      "where": {"inMission": "teams:19:finance@thread.v2"},
      "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
                                            "goesAs": {"kind": "nobody"},
-                                           "keeps": {"rule": "wholeBody"}}}}
+                                           "keeps": {"rule": "wholeBody"}}},
+     "needsFirst": "nothing"}
   ]
 }
 ```
@@ -497,9 +569,9 @@ second function to match it.
   `webRequestsGrantFor` return the row's `RuleName` and the rules version
   rather than a yes, with the redirects the request may follow, so the
   logbook answers "why was this allowed?" as it does for every other row.
-- **`ToTrajectoryConversation` stays relative to the trajectory.** It names wherever the
-  trajectory posts into its own conversation, so one row covers
-  every trajectory its `where` covers, each reaching its own endpoint.
+- **A post row stays relative to the trajectory.** It names a shape, never
+  a conversation, so one row covers every trajectory its `where` covers,
+  each posting to the endpoint its own start was vouched with.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and
   will keep calling it), and the person learns why a tool that worked

@@ -2,7 +2,7 @@ name: is_flight_rules
 description: >-
   A trajectory's flight rules: what may leave this machine, to where, and as
   which sign-in.
-version: 0.33.0
+version: 0.34.0
 repository: https://github.com/intersyntactic/flight_rules
 
 environment:
@@ -10,20 +10,59 @@ environment:
 
 dependencies:
   checked_json: ^0.7.6
-  is_action_vocabulary: ^0.4.0
-  is_conversation_vocabulary: ^0.14.0
-  is_file_request_vocabulary: ^0.9.0
-  is_model_vocabulary: ^0.10.0
+  is_action_vocabulary: ^0.6.0
+  is_conversation_vocabulary: ^0.17.0
+  is_file_request_vocabulary: ^0.10.0
+  is_model_vocabulary: ^0.11.1
   is_node_vocabulary: ^0.1.0
-  is_outcome_vocabulary: ^0.5.0
-  is_program_request_vocabulary: ^0.7.0
+  is_outcome_vocabulary: ^0.6.0
+  is_program_request_vocabulary: ^0.9.0
   is_relative_path_vocabulary: ^0.2.2
   is_account_vocabulary: ^0.2.0
-  is_tool_definition_vocabulary: ^0.14.0
-  is_web_address_vocabulary: ^0.4.2
-  is_web_request_vocabulary: ^0.13.0
+  is_tool_definition_vocabulary: ^0.14.1
+  is_web_address_vocabulary: ^0.4.5
+  is_web_request_vocabulary: ^0.15.0
 
 dev_dependencies:
   is_tool_expression_vocabulary: ^0.4.0
   lints: ^6.1.0
   test: ^1.25.0
+
+dependency_overrides:
+  is_action_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/action_vocabulary
+      ref: 3766eb6006c1bf4e04630a24f73881ed994e28cc
+  is_conversation_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/conversation_vocabulary
+      ref: 894e9a57fffb4b6ede845564c394b7361591dcd3
+  is_file_request_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/file_request_vocabulary
+      ref: 57b9ba01cb7189c3d5eca2767f34b15b4dc3f7bd
+  is_logbook_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/logbook
+      ref: 5408727041b4b9a5e6e89f51523b187ca5e2db48
+      path: packages/vocabulary
+  is_model_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/model_vocabulary
+      ref: 78e12dfc34639cfe21451763da221cf546166a31
+  is_outcome_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/outcome_vocabulary
+      ref: a82e572bfc2dc8f35704537974bb84537f9860c7
+  is_program_request_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/program_request_vocabulary
+      ref: a653fad0d32d97e63645ae5ef9a388680579984e
+  is_tool_definition_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/tool_definition_vocabulary
+      ref: 9181e6f1ab54dcd596fb54f10427b862f5fc9cdb
+  is_web_request_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/web_request_vocabulary
+      ref: 7bc5b3f0d671f054c30616e818ca04ebcf83d338

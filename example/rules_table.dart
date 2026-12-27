@@ -54,6 +54,7 @@ RulesVersion readmeExample() {
           const GoesAsNobody(),
           keeps: const KeepsWholeBody(),
         ),
+        needsFirst: const NeedsNothingFirst(),
       ),
     ],
   ); // null when two rows share a name, a row names someone not on the

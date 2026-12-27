@@ -10,7 +10,10 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody, RedirectsTo;
 import 'package:test/test.dart';
 
+import 'post_shapes.dart';
+
 void main() {
+  final slack = PostShapeName.parse('slack')!;
   final graph = Origin.parse('https://graph.microsoft.com')!;
   final teams = Origin.parse('https://smba.trafficmanager.net')!;
   final bot = Account.parse('graph-reader')!;
@@ -214,22 +217,13 @@ void main() {
     ToAddressesUnder under(Origin origin, String raw) =>
         ToAddressesUnder(AddressPrefix.of(origin, prefix(raw)));
 
-    test("when a prefix is on an origin a trajectory's own endpoint is on", () {
-      final own = ToTrajectoryConversation.of([teams])!;
-      expect(own.sharesAnAddressWith(under(teams, '/v3/')), isTrue);
-      expect(under(teams, '/v3/').sharesAnAddressWith(own), isTrue);
-      expect(own.sharesAnAddressWith(under(graph, '/')), isFalse);
-    });
-
-    test('when two own-endpoint targets name a common origin', () {
+    test('when two prefixes on one origin meet', () {
       expect(
-        ToTrajectoryConversation.of([teams, graph])!
-            .sharesAnAddressWith(ToTrajectoryConversation.of([graph])!),
+        under(teams, '/v3/').sharesAnAddressWith(under(teams, '/')),
         isTrue,
       );
       expect(
-        ToTrajectoryConversation.of([teams])!
-            .sharesAnAddressWith(ToTrajectoryConversation.of([graph])!),
+        under(teams, '/v3/').sharesAnAddressWith(under(graph, '/')),
         isFalse,
       );
     });
@@ -244,6 +238,7 @@ void main() {
       askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
       startingModel: startingModel,
       people: PersonAccounts.of(const {}),
+      postShapes: {slack: slackShape},
       rules: rules,
     );
     MayFetch fetchRow(
@@ -259,6 +254,7 @@ void main() {
         goesAs ?? GoesAsAccount(bot),
         keeps: const KeepsWholeBody(),
       ),
+      needsFirst: const NeedsNothingFirst(),
     );
 
     test('takes a listing row and a file row, which never share a path', () {
@@ -355,6 +351,7 @@ void main() {
               const GoesAsNobody(),
               keeps: const KeepsWholeBody(),
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -364,6 +361,7 @@ void main() {
             name: named(name),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -377,6 +375,7 @@ void main() {
               const GoesAsNobody(),
               keeps: const KeepsWholeBody(),
             ),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -386,6 +385,7 @@ void main() {
             name: named(name),
             where: const Anywhere(),
             keeps: const KeepsWholeBody(),
+            needsFirst: const NeedsNothingFirst(),
           ),
         ),
         (
@@ -398,13 +398,15 @@ void main() {
           ),
         ),
         (
-          'postThroughDriver',
-          null,
-          (name) => MayPostThroughDriver(
+          'post',
+          'post',
+          (name) => MayPost.of(
             name: named(name),
             where: const Anywhere(),
-            goesAs: bot,
-          ),
+            goesAs: GoesAsAccount(bot),
+            shape: slack,
+            needsFirst: const NeedsNothingFirst(),
+          )!,
         ),
         (
           'sendToMission',

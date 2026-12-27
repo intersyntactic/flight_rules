@@ -5,11 +5,14 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart'
         FetchAction,
         MakeWebRequestsAction,
         PostAction,
+        PostApprovalCardAction,
         ReadAction,
         ReadBytesAction,
         RunAction,
         WriteAction;
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show PostShapeId;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show ProgramName;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart'
@@ -91,16 +94,32 @@ final class AllowedByStartingModel extends AllowedBy {
   int get hashCode => rules.hashCode;
 }
 
-/// The person said yes.
+/// [person] okayed it, in the flight director's entry [approval], as the
+/// row [rule] of the rules version written as [rules] needed.
 final class AllowedByPerson extends AllowedByRowOrPerson
     implements AllowedRunBy {
-  const AllowedByPerson();
+  const AllowedByPerson(
+    this.person, {
+    required this.approval,
+    required this.rule,
+    required this.rules,
+  });
+
+  final PersonName person;
+  final EntryId approval;
+  final RuleName rule;
+  final EntryId rules;
 
   @override
-  bool operator ==(Object other) => other is AllowedByPerson;
+  bool operator ==(Object other) =>
+      other is AllowedByPerson &&
+      other.person == person &&
+      other.approval == approval &&
+      other.rule == rule &&
+      other.rules == rules;
 
   @override
-  int get hashCode => (AllowedByPerson).hashCode;
+  int get hashCode => Object.hash(person, approval, rule, rules);
 }
 
 /// Why an action was denied.
@@ -212,6 +231,26 @@ final class WaitsOn extends DenialReason {
       'once it has';
 }
 
+/// A row covers it, but needs an okay from one of [people], and none is on
+/// record for it. Ended by a person's answer: the loop can propose this
+/// again once it has one.
+final class WaitsOnPerson extends DenialReason {
+  const WaitsOnPerson._(this.people);
+
+  /// Waiting on [people], or null when there are none.
+  static WaitsOnPerson? of(Iterable<PersonName> people) {
+    final set = Set<PersonName>.unmodifiable(people);
+    return set.isEmpty ? null : WaitsOnPerson._(set);
+  }
+
+  /// Everyone whose okay would count. Never empty.
+  final Set<PersonName> people;
+
+  @override
+  String get why =>
+      'a person must okay it first; propose this again once they have';
+}
+
 /// A post refused because the trajectory's count of hops left is zero.
 /// [spentAt] is the entry where the count reached zero: the first entry
 /// recording 0 since the count was last above 0. A later entry that
@@ -229,8 +268,10 @@ final class HopsSpent extends DenialReason {
 }
 
 /// The rules allowed it, but what they granted can't be bound to it or
-/// sent, so nothing is. Each case's [why] is fixed text: it names nothing
-/// from the grant, since the model is told it.
+/// sent, so nothing is. Each case's [why] is fixed text that names nothing
+/// from the grant, since the model is told it, except
+/// [PostTooLongForShape]'s, which names the shape's limits so the agent
+/// can write a post that fits.
 sealed class GrantDoesNotFit extends DenialReason {
   const GrantDoesNotFit();
 }
@@ -263,21 +304,67 @@ final class KeepRuleDoesNotFit extends GrantDoesNotFit {
   String get why => 'a keep rule can not be granted to its request';
 }
 
-/// The post, as its endpoint's writer drew it, can't be sent to that
-/// endpoint, or the writer threw while drawing it.
-final class PostDoesNotFitEndpoint extends GrantDoesNotFit {
-  const PostDoesNotFitEndpoint();
+/// The connector drew the post, but what it drew doesn't fit the shape
+/// the post was granted in, so it isn't sent.
+final class DrawingDoesNotFitShape extends GrantDoesNotFit {
+  const DrawingDoesNotFitShape();
 
   @override
-  String get why => 'the post can not be sent to its endpoint as drawn';
+  String get why => 'the post as drawn does not fit its granted shape';
 }
 
-/// No driver sends a post to the trajectory's endpoint.
-final class NoDriverForPostEndpoint extends GrantDoesNotFit {
-  const NoDriverForPostEndpoint();
+/// The connector refused to draw the post because it is too long for its
+/// granted shape: at most [maxMessages] messages, each holding at most
+/// [maxUnitsPerMessage] units of text. Units are counted after the shape's
+/// escape table has run, so one character it escapes counts as the length
+/// of its replacement.
+final class PostTooLongForShape extends GrantDoesNotFit {
+  const PostTooLongForShape._(this.maxMessages, this.maxUnitsPerMessage);
+
+  /// The refusal; null unless both limits are at least 1.
+  static PostTooLongForShape? of({
+    required int maxMessages,
+    required int maxUnitsPerMessage,
+  }) => maxMessages < 1 || maxUnitsPerMessage < 1
+      ? null
+      : PostTooLongForShape._(maxMessages, maxUnitsPerMessage);
+
+  final int maxMessages;
+  final int maxUnitsPerMessage;
 
   @override
-  String get why => 'no driver sends a post to this endpoint';
+  String get why =>
+      'the post is too long: it may be at most $maxMessages messages of '
+      'at most $maxUnitsPerMessage units each, counted after the platform '
+      'escapes the text, so a character such as & can count as several';
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostTooLongForShape &&
+      other.maxMessages == maxMessages &&
+      other.maxUnitsPerMessage == maxUnitsPerMessage;
+
+  @override
+  int get hashCode => Object.hash(maxMessages, maxUnitsPerMessage);
+}
+
+/// The connector refused to draw the post because it can't draw [shape],
+/// the shape the post was granted in. [shape] is kept for the record,
+/// never told the model.
+final class ShapeNotDrawnByConnector extends GrantDoesNotFit {
+  const ShapeNotDrawnByConnector(this.shape);
+
+  final PostShapeId shape;
+
+  @override
+  String get why => 'the connector can not draw the shape this post is in';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShapeNotDrawnByConnector && other.shape == shape;
+
+  @override
+  int get hashCode => shape.hashCode;
 }
 
 /// What an action changes outside the station: what a trajectory may not
@@ -294,14 +381,15 @@ sealed class WhatAnActionChanges {
 
   /// What [action] changes, as far as the action alone says. A read and a
   /// model call change nothing. A run changes its program and, since a
-  /// program can change any file, [ChangesAnything]. A post changes
+  /// program can change any file, [ChangesAnything]. A post or a card changes
   /// nothing to block on: a post is never sealed, so one that posted
   /// partway never stops the next.
   static Set<WhatAnActionChanges> of(Action<Object> action) => switch (action) {
     ReadAction() ||
     ReadBytesAction() ||
     AskTheModelAction() ||
-    PostAction() => const {},
+    PostAction() ||
+    PostApprovalCardAction() => const {},
     WriteAction(:final file) => {ChangesFileAt(file.path)},
     RunAction(:final program) => {
       ChangesThroughProgram(program),
@@ -410,9 +498,16 @@ final class ChangesFileAt extends WhatAnActionChanges {
   String toString() => path.value;
 }
 
-/// The person refused it, or stopped the trajectory.
+/// [person] refused it, in the flight director's entry [approval].
 final class RefusedByPerson extends DenialReason {
-  const RefusedByPerson(this.why);
+  const RefusedByPerson(
+    this.person, {
+    required this.approval,
+    required this.why,
+  });
+
+  final PersonName person;
+  final EntryId approval;
 
   @override
   final String why;
@@ -532,7 +627,15 @@ Object? _allowedByToJson(AllowedBy by) => switch (by) {
   AllowedByMakeup(:final admission) => {
     'makeup': {'admission': admission.hex},
   },
-  AllowedByPerson() => 'person',
+  AllowedByPerson(:final person, :final approval, :final rule, :final rules) =>
+    {
+      'person': {
+        'person': person.value,
+        'approval': approval.hex,
+        'rule': rule.value,
+        'rules': rules.hex,
+      },
+    },
 };
 
 /// [reason] as the logbook holds it, as [_allowedByToJson] writes a case.
@@ -583,10 +686,29 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
-  PostDoesNotFitEndpoint() => 'postDoesNotFitEndpoint',
-  NoDriverForPostEndpoint() => 'noDriverForPostEndpoint',
+  DrawingDoesNotFitShape() => 'drawingDoesNotFitShape',
+  PostTooLongForShape(:final maxMessages, :final maxUnitsPerMessage) => {
+    'postTooLongForShape': {
+      'maxMessages': maxMessages,
+      'maxUnitsPerMessage': maxUnitsPerMessage,
+    },
+  },
+  ShapeNotDrawnByConnector(:final shape) => {
+    'shapeNotDrawnByConnector': {'shape': shape.hex},
+  },
   RefusedByRules(:final why) => {'refusedByRules': why},
-  RefusedByPerson(:final why) => {'refusedByPerson': why},
+  RefusedByPerson(:final person, :final approval, :final why) => {
+    'refusedByPerson': {
+      'person': person.value,
+      'approval': approval.hex,
+      'why': why,
+    },
+  },
+  WaitsOnPerson(:final people) => {
+    'waitsOnPerson': {
+      'people': [for (final person in people) person.value],
+    },
+  },
 };
 
 /// [target] as a bare word for a case that carries nothing, or a one-key
@@ -673,15 +795,13 @@ enum _ChoiceRefusalCase implements WireCase {
 
 /// The cases [_allowedByFromJson] reads.
 enum _AllowedByCase implements WireCase {
-  person(bare: true),
+  person(),
   row(),
   startingModel(),
   makeup();
 
-  const _AllowedByCase({this.bare = false});
-
   @override
-  final bool bare;
+  bool get bare => false;
 }
 
 /// [raw] read back as `_allowedByToJson` wrote it.
@@ -690,7 +810,17 @@ AllowedBy _allowedByFromJson(Object? raw, String field) => switch (soleCase(
   field,
   _AllowedByCase.values,
 )) {
-  (_AllowedByCase.person, _) => const AllowedByPerson(),
+  (_AllowedByCase.person, final body) => atField('$field.person', () {
+    final at = '$field.person';
+    final json = objectAt(at, body);
+    exactlyKeys(at, json, const {'person', 'approval', 'rule', 'rules'});
+    return AllowedByPerson(
+      _person(json.string('person'), '$at.person'),
+      approval: _entryId(json.string('approval'), '$at.approval'),
+      rule: _ruleName(json.string('rule'), '$at.rule'),
+      rules: _entryId(json.string('rules'), '$at.rules'),
+    );
+  }),
   (_AllowedByCase.row, final body) => atField('$field.row', () {
     final json = objectAt('$field.row', body);
     exactlyKeys('$field.row', json, const {'rule', 'rules'});
@@ -727,8 +857,32 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
-  (_DenialCase.postDoesNotFitEndpoint, _) => const PostDoesNotFitEndpoint(),
-  (_DenialCase.noDriverForPostEndpoint, _) => const NoDriverForPostEndpoint(),
+  (_DenialCase.drawingDoesNotFitShape, _) => const DrawingDoesNotFitShape(),
+  (_DenialCase.postTooLongForShape, final body) => atField(
+    '$field.postTooLongForShape',
+    () {
+      final at = '$field.postTooLongForShape';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'maxMessages', 'maxUnitsPerMessage'});
+      return PostTooLongForShape.of(
+            maxMessages: json.integer('maxMessages'),
+            maxUnitsPerMessage: json.integer('maxUnitsPerMessage'),
+          ) ??
+          (throw refused(at, 'a limit is below 1'));
+    },
+  ),
+  (_DenialCase.shapeNotDrawnByConnector, final body) => atField(
+    '$field.shapeNotDrawnByConnector',
+    () {
+      final at = '$field.shapeNotDrawnByConnector';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'shape'});
+      return ShapeNotDrawnByConnector(
+        PostShapeId.parse(json.string('shape')) ??
+            (throw refused('$at.shape', 'not a post shape id')),
+      );
+    },
+  ),
   (_DenialCase.noModelDriverForAccount, final body) => atField(
     '$field.noModelDriverForAccount',
     () {
@@ -828,9 +982,39 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
     },
   ),
   (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
-  (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
-  (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
-    throw refused(field, 'its words are not a string'),
+  (_DenialCase.refusedByRules, _) => throw refused(
+    field,
+    'its words are not a string',
+  ),
+  (_DenialCase.refusedByPerson, final body) => atField(
+    '$field.refusedByPerson',
+    () {
+      final at = '$field.refusedByPerson';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'person', 'approval', 'why'});
+      return RefusedByPerson(
+        _person(json.string('person'), '$at.person'),
+        approval: _entryId(json.string('approval'), '$at.approval'),
+        why: json.string('why'),
+      );
+    },
+  ),
+  (_DenialCase.waitsOnPerson, final body) => atField(
+    '$field.waitsOnPerson',
+    () {
+      final at = '$field.waitsOnPerson';
+      final json = objectAt(at, body);
+      exactlyKeys(at, json, const {'people'});
+      final names = json.strings('people');
+      final waits = WaitsOnPerson.of([
+        for (final name in names) _person(name, '$at.people'),
+      ]);
+      if (waits == null || waits.people.length != names.length) {
+        throw refused('$at.people', 'not one or more people, each once');
+      }
+      return waits;
+    },
+  ),
 };
 
 /// The `entry` of a model request refusal's [body], at [at].
@@ -845,8 +1029,9 @@ enum _DenialCase implements WireCase {
   noRulesEntry(bare: true),
   redirectRuleDoesNotFit(bare: true),
   keepRuleDoesNotFit(bare: true),
-  postDoesNotFitEndpoint(bare: true),
-  noDriverForPostEndpoint(bare: true),
+  drawingDoesNotFitShape(bare: true),
+  postTooLongForShape(),
+  shapeNotDrawnByConnector(),
   noModelDriverForAccount(),
   noRowCovers(),
   grantWithdrawn(),
@@ -859,7 +1044,8 @@ enum _DenialCase implements WireCase {
   modelRequestEntryUnreadable(),
   modelRequestTextDoesNotMatchHash(),
   refusedByRules(),
-  refusedByPerson();
+  refusedByPerson(),
+  waitsOnPerson();
 
   const _DenialCase({this.bare = false});
 
@@ -908,3 +1094,6 @@ EntryId _entryId(String raw, String at) =>
 
 RuleName _ruleName(String raw, String at) =>
     RuleName.parse(raw) ?? (throw refused(at, 'not a rule name'));
+
+PersonName _person(String raw, String at) =>
+    PersonName.parse(raw) ?? (throw refused(at, 'not a person'));

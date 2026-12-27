@@ -13,6 +13,8 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
     show KeepsWholeBody;
 import 'package:test/test.dart';
 
+import 'granted_now.dart';
+
 const askWhetherToGoOnWords =
     "We've gone {rounds} rounds without a person. Should we keep going?";
 final askWhetherToGoOn = AskWhetherToGoOnText.parse(askWhetherToGoOnWords)!;
@@ -46,7 +48,7 @@ void main() {
   TrajectoryAddress trajectoryAt(
     AddressInExternalSystem thread,
     AddressInExternalSystem? channel,
-  ) => (address: thread, containingAddress: channel);
+  ) => (address: thread, containingAddress: channel, postEndpoint: null);
 
   MayChooseCallSettings choose(
     String name, {
@@ -77,10 +79,11 @@ void main() {
   JsonObject tableJson(List<Object?> rules, {Object? people}) =>
       JsonObject.decode(
         jsonEncode({
-          'format': 'v5',
+          'format': 'v6',
           'askWhetherToGoOn': askWhetherToGoOnWords,
           'startingModel': starting.toJson(),
           'people': people ?? {},
+          'postShapes': <String, Object?>{},
           'rules': rules,
         }),
       );
@@ -103,9 +106,10 @@ void main() {
     test('are required', () {
       final without = JsonObject.decode(
         jsonEncode({
-          'format': 'v5',
+          'format': 'v6',
           'startingModel': starting.toJson(),
           'people': <String, Object?>{},
+          'postShapes': <String, Object?>{},
           'rules': <Object?>[],
         }),
       );
@@ -258,7 +262,10 @@ void main() {
         who: const Anyone(),
         where: InMission(legal),
         to: ToMission(finance),
-        needsFirst: NeedsOkayFrom(Person(person('hart'))),
+        needsFirst: NeedsOkayFrom(
+          Person(person('hart')),
+          answerWithin: AnswerWithin.ofSeconds(3600)!,
+        ),
       ),
       MayFetch(
         name: row('finance-reads-ledger'),
@@ -273,6 +280,7 @@ void main() {
           const GoesAsNobody(),
           keeps: const KeepsWholeBody(),
         ),
+        needsFirst: const NeedsNothingFirst(),
       ),
     ]);
 
@@ -326,7 +334,10 @@ void main() {
               who: const Anyone(),
               where: const Anywhere(),
               to: const ToAnyMission(),
-              needsFirst: NeedsOkayFrom(Person(person('ghost'))),
+              needsFirst: NeedsOkayFrom(
+                Person(person('ghost')),
+                answerWithin: AnswerWithin.ofSeconds(3600)!,
+              ),
             ),
           ],
         ),
@@ -692,7 +703,10 @@ void main() {
       person('lee'): {leeSlack},
       person('maya'): {mayaSlack},
     });
-    final needsHart = NeedsOkayFrom(Person(person('hart')));
+    final needsHart = NeedsOkayFrom(
+      Person(person('hart')),
+      answerWithin: AnswerWithin.ofSeconds(3600)!,
+    );
 
     MaySendToMission send(
       String name, {
@@ -717,13 +731,12 @@ void main() {
       TrajectoryAddress? at,
       AddressInExternalSystem? mission,
       Set<ActorId> okayedBy = const {},
-      CrossingText text = CrossingText.relayed,
+      Duration after = Duration.zero,
     }) => rules.crossingUnderRules(
       author: author ?? leeSlack,
       at: at ?? fromLegal,
       mission: mission ?? finance,
-      okayedBy: okayedBy,
-      text: text,
+      okayedBy: {for (final by in okayedBy) by: after},
     );
 
     TypeMatcher<CrossingAllowed> allowedUnder(
@@ -737,9 +750,8 @@ void main() {
         .having((c) => c.author, 'author', person(author))
         .having((c) => c.version, 'version', entry(9));
 
-    // Each ask as `projection`, or `okay from` its people in name order.
+    // Each ask as `okay from` its people in name order.
     String described(CrossingAsk ask) => switch (ask) {
-      AskForProjection() => 'projection',
       AskOkayFromOneOf(:final people) =>
         'okay from ${(people.map((p) => '$p').toList()..sort()).join(', ')}',
     };
@@ -798,7 +810,6 @@ void main() {
           at: null,
           mission: finance,
           okayedBy: const {},
-          text: CrossingText.relayed,
         ),
         noRowFor('hart'),
       );
@@ -822,7 +833,13 @@ void main() {
 
     test('an okay from anyone needs someone on the list', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       expect(
         judge(rules, okayedBy: {strangerSlack}),
@@ -836,7 +853,13 @@ void main() {
 
     test('the author never okays their own words, under any account', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
         send(
           'hart-needs-hart',
           who: Person(person('hart')),
@@ -859,7 +882,13 @@ void main() {
 
     test('never asks for an okay only the author could give', () {
       final rules = version([
-        send('needs-lee', needsFirst: NeedsOkayFrom(Person(person('lee')))),
+        send(
+          'needs-lee',
+          needsFirst: NeedsOkayFrom(
+            Person(person('lee')),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       expect(judge(rules), noRowFor('lee'));
       expect(judge(rules, okayedBy: {leeSlack}), noRowFor('lee'));
@@ -867,7 +896,15 @@ void main() {
       final leeAlone = RulesVersion(
         entry(9),
         table(
-          [send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone()))],
+          [
+            send(
+              'needs-anyone',
+              needsFirst: NeedsOkayFrom(
+                const Anyone(),
+                answerWithin: AnswerWithin.ofSeconds(3600)!,
+              ),
+            ),
+          ],
           on: PersonAccounts.of({
             person('lee'): {leeSlack},
           }),
@@ -878,7 +915,13 @@ void main() {
 
     test('every okay a row counts is named, whatever order they came in', () {
       final rules = version([
-        send('needs-anyone', needsFirst: const NeedsOkayFrom(Anyone())),
+        send(
+          'needs-anyone',
+          needsFirst: NeedsOkayFrom(
+            const Anyone(),
+            answerWithin: AnswerWithin.ofSeconds(3600)!,
+          ),
+        ),
       ]);
       final both = allowedUnder(
         'needs-anyone',
@@ -897,31 +940,58 @@ void main() {
       );
     });
 
-    test('a projection row lets through only text a Projection drew up', () {
+    test('an okay counts only for a row it came in time for', () {
+      NeedsOkayFrom within(int seconds) => NeedsOkayFrom(
+        const Anyone(),
+        answerWithin: AnswerWithin.ofSeconds(seconds)!,
+      );
       final rules = version([
-        send('projected', needsFirst: const NeedsProjection()),
+        send('short', needsFirst: within(1)),
+        send('long', needsFirst: within(600)),
       ]);
-      expect(judge(rules), asking({'projection'}));
       expect(
-        judge(rules, text: CrossingText.drawnByProjection),
-        allowedUnder('projected'),
+        judge(rules),
+        isA<CrossingNeedsFirst>().having(
+          (c) => {
+            for (final ask in c.asks.whereType<AskOkayFromOneOf>())
+              ask.answerWithin.seconds,
+          },
+          'limits',
+          {1, 600},
+        ),
+      );
+      CrossingUnderRules after(int seconds) => judge(
+        rules,
+        okayedBy: {hartSlack},
+        after: Duration(seconds: seconds),
+      );
+      final okays = {person('hart')};
+      expect(after(1), allowedUnder('short', okays: okays));
+      expect(after(2), allowedUnder('long', okays: okays));
+      expect(after(600), allowedUnder('long', okays: okays));
+      expect(after(601), isA<CrossingNeedsFirst>());
+    });
+
+    test('a rules file needing a projection is refused', () {
+      expect(
+        () => RulesTable.fromJson(
+          tableJson([
+            send('projected').toJson().withFields({'needsFirst': 'projection'}),
+          ]),
+        ),
+        refusedNaming('needsFirst'),
       );
     });
 
     test('rows only add: any covering row whose need is met lets it go', () {
       final rules = version([
         send('needs-hart', needsFirst: needsHart),
-        send('projected', needsFirst: const NeedsProjection()),
         send('ops-freely', to: ToMission(ops)),
       ]);
-      expect(judge(rules), asking({'okay from hart', 'projection'}));
+      expect(judge(rules), asking({'okay from hart'}));
       expect(
         judge(rules, okayedBy: {hartSlack}),
         allowedUnder('needs-hart', okays: {person('hart')}),
-      );
-      expect(
-        judge(rules, text: CrossingText.drawnByProjection),
-        allowedUnder('projected'),
       );
       expect(judge(rules, mission: ops), allowedUnder('ops-freely'));
     });
@@ -946,32 +1016,37 @@ void main() {
             const GoesAsNobody(),
             keeps: const KeepsWholeBody(),
           ),
+          needsFirst: const NeedsNothingFirst(),
         ),
       ]),
     );
     final path = WebPath.parse('/api/accounts')!;
 
     test('names the row and version that allowed it', () {
-      final grant = rules.fetchGrantFor(
-        ledger,
-        path,
-        const GoesAsNobody(),
-        pooled: const {},
-        at: trajectoryAt(financeThread, finance),
-      );
+      final grant = rules
+          .fetchGrantFor(
+            ledger,
+            path,
+            const GoesAsNobody(),
+            pooled: const {},
+            at: trajectoryAt(financeThread, finance),
+          )
+          .now;
       expect(grant?.row, row('finance-reads-ledger'));
       expect(grant?.version, entry(3));
     });
 
     test('is refused outside the row\'s where', () {
       expect(
-        rules.fetchGrantFor(
-          ledger,
-          path,
-          const GoesAsNobody(),
-          pooled: const {},
-          at: trajectoryAt(legal, null),
-        ),
+        rules
+            .fetchGrantFor(
+              ledger,
+              path,
+              const GoesAsNobody(),
+              pooled: const {},
+              at: trajectoryAt(legal, null),
+            )
+            .now,
         isNull,
       );
       expect(
