@@ -4,7 +4,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
-    show PersonAccounts, RuleName;
+    show ActorId, PersonAccounts, PersonName, RuleName;
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
@@ -69,7 +69,9 @@ void main() {
       model: ModelName.parse('claude-opus-5-5')!,
     ),
     askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
-    people: PersonAccounts.of(const {}),
+    people: PersonAccounts.of({
+      PersonName.parse('hart')!: {ActorId.parse('slack:T01/HART')!},
+    }),
     postShapes: shapes,
     rules: rows,
   );
@@ -96,12 +98,16 @@ void main() {
     grant: GrantToFetch(from, bot, keeps: const KeepsWholeBody()),
     needsFirst: const NeedsNothingFirst(),
   );
-  Rule posts(String shape, {Where where = const Anywhere()}) => MayPost.of(
+  Rule posts(
+    String shape, {
+    Where where = const Anywhere(),
+    NeedsFirst needsFirst = const NeedsNothingFirst(),
+  }) => MayPost.of(
     name: named('posts'),
     where: where,
     goesAs: bot,
     shape: shapeNamed(shape),
-    needsFirst: const NeedsNothingFirst(),
+    needsFirst: needsFirst,
   )!;
   final cards = MayPostApprovalCard.of(
     name: named('cards'),
@@ -167,9 +173,67 @@ void main() {
     );
   });
 
-  test('allowed as another account, or elsewhere', () {
+  final gated = posts(
+    'slack',
+    needsFirst: NeedsOkayFrom(
+      const Anyone(),
+      answerWithin: AnswerWithin.ofSeconds(60)!,
+    ),
+  );
+
+  test('refused as any account beside a gated post or a card', () {
+    for (final (why, row) in [('a gated post', gated), ('a card', cards)]) {
+      refusedEitherWay(requests(slackApi, goesAs: other), row, why);
+    }
+  });
+
+  test('refused under the same path in another case', () {
+    refusedEitherWay(
+      requests(under('https://slack.com', '/API/')),
+      posts('slack'),
+      'upper case',
+    );
+  });
+
+  Rule creates(String pattern, {String account = 'hart-bot'}) =>
+      MayCreateFromBuiltFile(
+        name: named('creates'),
+        where: const Anywhere(),
+        grant: GrantToCreateFromBuiltFile.of(
+          origin: Origin.parse('https://slack.com')!,
+          patterns: [PathPattern.parse(pattern)!],
+          account: Account.parse(account)!,
+          sendsBuiltFile: SendsBuiltFile.upTo(1000)!,
+          keeps: KeepsJsonFields(
+            JsonFieldsToKeep.of({
+              JsonFieldName.parse('id')!: const KeptScalar(),
+            })!,
+          ),
+          refusesOverwriteBy: RefusesOverwriteBy.of(
+            QueryOptionName.parse('conflict')!,
+            'fail',
+          )!,
+        )!,
+        needsFirst: const NeedsNothingFirst(),
+      );
+
+  test('a creation counts, since some sites send a message by PUT', () {
+    refusedEitherWay(creates('/api/rooms/{name}'), posts('slack'), 'one bot');
+    refusedEitherWay(
+      creates('/api/rooms/{name}', account: 'other-bot'),
+      gated,
+      'another bot, past an okay',
+    );
+    expect(tableOf([creates('/files/{name}'), gated]), isNotNull);
+  });
+
+  test('allowed as another account beside an ungated post, or elsewhere', () {
     for (final (why, rows) in [
       ('another account', [requests(slackApi, goesAs: other), posts('slack')]),
+      (
+        'going as nobody',
+        [requests(slackApi, goesAs: const GoesAsNobody()), gated],
+      ),
       (
         'another path',
         [requests(under('https://slack.com', '/files/')), posts('slack')],

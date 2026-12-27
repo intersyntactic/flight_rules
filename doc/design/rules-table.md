@@ -249,8 +249,10 @@ Each kind of row is its own class, named for what it grants:
   row and the version, and only when the shape admits the endpoint's
   values, such as a pinned `serviceUrl` lying under one of its `within`
   prefixes.
-  A table is refused when a web-request row, or a fetch row under a prefix,
-  could reach where a post, card or stream row sends, as the same account:
+  A table is refused when a web-request row, a fetch row under a prefix or a
+  row creating from a built file could reach where a post, card or stream
+  row sends, as the same account, or as any account when that row is a card
+  or a post needing an okay:
   a raw request would skip the shape, the pinned conversation and any okay,
   and could forge a card. `where` doesn't matter here: it says who sends a raw
   request, not which conversation it lands in. Nor do the segments after the
@@ -266,8 +268,10 @@ Each kind of row is its own class, named for what it grants:
   Each of its buttons carries a secret, and a platform may return a message
   with its buttons' data. So don't sign a fetch or web-request row, as any
   account, that returns raw messages from a conversation where cards are
-  posted: the agent would read the secret that approves. The reader can't
-  tell which addresses return messages, so it doesn't refuse such a row.
+  posted: the agent would read the secret in the approve button. It approves
+  nothing alone, since a press must also arrive as a listed person's. The
+  reader refuses the broad rows, as above, but not a fetch by pattern, since
+  it can't tell which addresses return messages.
 - `MayStream(goesAs, piece, retraction, end)`: a model call's text may
   stream into the trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). It names

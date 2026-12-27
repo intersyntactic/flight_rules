@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
@@ -45,7 +47,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show prefixesMeet;
+import 'path_pattern.dart' show decodedSegments;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 
@@ -1425,11 +1427,13 @@ bool _wouldStreamPastAnOkay(
   _ => false,
 };
 
-/// Whether one of [a] and [b] would let a tool send raw requests, as the
-/// other's account, to where the other's posts go: past its shape, its
-/// pinned conversation and any okay it needs. Which trajectories each covers
-/// doesn't matter: that says who sends a raw request, never which
-/// conversation it lands in.
+/// Whether one of [a] and [b] would let a tool send raw requests to where
+/// the other's posts go: past its shape, its pinned conversation and any
+/// okay it needs. As the post's own account that is always refused; as any
+/// other account, when the post needs an okay or is an approval card, since
+/// another bot's words need the okay as much, and could pass for a card.
+/// Which trajectories each covers doesn't matter: that says who sends a raw
+/// request, never which conversation it lands in.
 bool _wouldPostPastAShape(
   Rule a,
   Rule b,
@@ -1437,25 +1441,25 @@ bool _wouldPostPastAShape(
 ) {
   bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
     (
-      (goesAs: final rawAs, :final prefix)?,
-      (goesAs: final postAs, :final drawnIn)?,
+      (goesAs: final rawAs, :final reachesUnder)?,
+      (goesAs: final postAs, :final drawnIn, :final guardsAnOkay)?,
     ) =>
-      rawAs == postAs &&
-          [for (final name in drawnIn) ..._webAddressesOf(shapes[name]!)].any(
-            (posts) =>
-                posts.origin == prefix.origin &&
-                prefixesMeet(posts.pathPrefix, prefix.pathPrefix),
-          ),
+      (rawAs == postAs || (guardsAnOkay && rawAs is! GoesAsNobody)) &&
+          [for (final name in drawnIn) ..._webAddressesOf(shapes[name]!)]
+              .any(reachesUnder),
     _ => false,
   };
   return past(a, b) || past(b, a);
 }
 
-/// Every address [rule] lets a tool reach with a path and query it picks,
-/// and whom it goes as; null when it lets it reach none. A fetch counts,
-/// since some sites act on a GET. A pattern row doesn't: its patterns fix
-/// the path, and its options take only words the row lists.
-({GoesAs goesAs, AddressPrefix prefix})? _rawReach(Rule rule) => switch (rule) {
+/// Whom the requests [rule] lets a tool make go as, and whether one could
+/// reach some address under a prefix; null when it lets it make none. A
+/// fetch counts, since some sites act on a GET, and a creation, since some
+/// send a message by PUT. A pattern fetch doesn't: its options take only
+/// words the row lists, so it can carry no message.
+({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
+  Rule rule,
+) => switch (rule) {
   MayMakeWebRequests(
     grant: GrantToMakeWebRequests(
       to: ToAddressesUnder(:final prefix),
@@ -1464,13 +1468,17 @@ bool _wouldPostPastAShape(
   ) ||
   MayFetch(
     grant: GrantToFetch(from: FromAddressesUnder(:final prefix), :final goesAs),
-  ) => (goesAs: goesAs, prefix: prefix),
+  ) => (goesAs: goesAs, reachesUnder: (other) => _prefixesMeet(prefix, other)),
+  MayCreateFromBuiltFile(:final grant) => (
+    goesAs: GoesAsAccount(grant.account),
+    reachesUnder: (other) =>
+        other.origin == grant.origin &&
+        grant.patterns.any((path) => path.reachesUnder(other.pathPrefix)),
+  ),
   MayFetch(grant: GrantToFetch(from: FromPathsMatching())) ||
-  // Going as nobody, so never as an account a row posts as.
+  // Going as nobody, so never as an account that could post.
   MayFetchFromAnyAddress() ||
   MayMakeWebRequestsToAnyAddress() ||
-  // A new file at a path its patterns fix.
-  MayCreateFromBuiltFile() ||
   MayRunProgram() ||
   MayFollowRedirect() ||
   MayPost() ||
@@ -1480,29 +1488,46 @@ bool _wouldPostPastAShape(
   MaySendToMission() => null,
 };
 
-/// Whom what [rule] posts goes as, and every shape it is drawn in; null when
-/// it posts nothing.
-({GoesAs goesAs, List<PostShapeName> drawnIn})? _drawnIn(Rule rule) =>
-    switch (rule) {
-      MayPost(:final goesAs, :final shape) ||
-      MayPostApprovalCard(
-        :final goesAs,
-        :final shape,
-      ) => (goesAs: goesAs, drawnIn: [shape]),
-      MayStream(:final goesAs, :final piece, :final retraction, :final end) => (
-        goesAs: goesAs,
-        drawnIn: [piece, retraction, end],
-      ),
-      MayFetch() ||
-      MayFetchFromAnyAddress() ||
-      MayMakeWebRequests() ||
-      MayMakeWebRequestsToAnyAddress() ||
-      MayCreateFromBuiltFile() ||
-      MayRunProgram() ||
-      MayFollowRedirect() ||
-      MayChooseCallSettings() ||
-      MaySendToMission() => null,
-    };
+/// Whether some address lies under both [a] and [b], taking paths that
+/// differ only in case as one, since some sites do.
+bool _prefixesMeet(AddressPrefix a, AddressPrefix b) {
+  final first = decodedSegments(a.pathPrefix);
+  final second = decodedSegments(b.pathPrefix);
+  return a.origin == b.origin &&
+      Iterable<int>.generate(math.min(first.length, second.length))
+          .every((i) => first[i].toLowerCase() == second[i].toLowerCase());
+}
+
+/// Whom what [rule] posts goes as, every shape it is drawn in, and whether
+/// a post past it would get around an okay; null when it posts nothing.
+({GoesAs goesAs, List<PostShapeName> drawnIn, bool guardsAnOkay})? _drawnIn(
+  Rule rule,
+) => switch (rule) {
+  MayPost(:final goesAs, :final shape, :final needsFirst) => (
+    goesAs: goesAs,
+    drawnIn: [shape],
+    guardsAnOkay: needsFirst is NeedsOkayFrom,
+  ),
+  MayPostApprovalCard(:final goesAs, :final shape) => (
+    goesAs: goesAs,
+    drawnIn: [shape],
+    guardsAnOkay: true,
+  ),
+  MayStream(:final goesAs, :final piece, :final retraction, :final end) => (
+    goesAs: goesAs,
+    drawnIn: [piece, retraction, end],
+    guardsAnOkay: false,
+  ),
+  MayFetch() ||
+  MayFetchFromAnyAddress() ||
+  MayMakeWebRequests() ||
+  MayMakeWebRequestsToAnyAddress() ||
+  MayCreateFromBuiltFile() ||
+  MayRunProgram() ||
+  MayFollowRedirect() ||
+  MayChooseCallSettings() ||
+  MaySendToMission() => null,
+};
 
 /// The prefixes a post drawn in [shape] goes under; none when its driver
 /// makes no web request. The segments a shape puts after its base are left
