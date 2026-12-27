@@ -154,6 +154,17 @@ void main() {
       }
     });
 
+    test('never takes the pinned word spelled any other way', () {
+      const option = '%40microsoft.graph.conflictBehavior';
+      // An escaped letter is no path at all, so no site sees it.
+      for (final escaped in ['%66ail', 'f%61il']) {
+        expect(WebPath.parse('$report?$option=$escaped'), isNull);
+      }
+      for (final other in ['FAIL', 'fail%20', 'fail,replace']) {
+        expect(lookUp('$report?$option=$other'), isNull, reason: other);
+      }
+    });
+
     test('refuses a row whose account is pooled', () {
       expect(lookUp('$report?$refusesToReplace', pooled: {writer}), isNull);
     });
