@@ -37,7 +37,7 @@ work: `webRequestsGrantFor` returns the row that allowed it, not a yes.
 | who | whose action the row covers | `anyone` (any named person in the conversation), or a person from the people list |
 | where | which conversation | `anywhere`, or a mission (a channel) |
 | allows | what the row lets them do | choose call settings, send to another mission, fetch, or make web requests |
-| needs first | what must happen first | nothing, an okay from someone, or a Projection |
+| needs first | what must happen first | nothing, or an okay from someone |
 
 Not every kind of row has every column. A row is a sealed case per kind of
 `allows`, each carrying only the columns it uses: fetch and web-request rows
@@ -289,7 +289,6 @@ Each kind of row is its own class, named for what it grants:
   a declassification", so it is always someone other than the author: the
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
-- `NeedsProjection`: the text is drawn up by a Projection, not relayed.
 
 `crossingUnderRules` answers a crossing as `CrossingAllowed` (the row, the
 author's person, the need met, and every person whose okay counted), or
@@ -299,8 +298,7 @@ refuses it as one of:
   okay only the author could give;
 - `CrossingNeedsFirst`, naming what the airlock could ask for, any one of
   which would let it go: `AskOkayFromOneOf(people)`, the people on the list
-  the row's `okayFrom` covers except the author, or `AskForProjection`. It
-  names people rather than the row's `okayFrom`, so the airlock never has to
+  the row's `okayFrom` covers except the author. It names people rather than the row's `okayFrom`, so the airlock never has to
   work out that the author is excluded, and never asks them.
 
 Rows only add, so the first covering row whose need has happened allows
@@ -309,28 +307,18 @@ it, and the airlock never chooses between rows.
 Call-settings rows need nothing first: the person choosing is the one
 acting.
 
-#### What the needs rest on, and nothing records yet
+#### What the need rests on, and nothing records yet
 
 `crossingUnderRules` takes `okayedBy` (every account that okayed this exact
-text in the sending conversation) and `text` (whether a Projection drew it
-up) as arguments. Nothing in the stack produces either yet: the airlock has
-no record of an account okaying a text, and no Projection exists anywhere,
-neither in the airlock nor in is_airlock_api. Both are new.
+text in the sending conversation) as an argument. Nothing in the stack
+produces it yet: the airlock has no record of an account okaying a text.
 
-Whatever builds them must give the airlock its own record of each, read
-from what it saw happen, never from the crossing's proposal. The lookup
-trusts its arguments, so an `okayedBy` or a `CrossingText` the agent can
-state is an agent okaying its own crossing.
-
-Open, before either is built:
-- Where an okay is recorded: an okay is a person's message in the sending
-  conversation naming an exact text, so the airlock must tie it to that
-  text by content, not by the agent quoting it.
-- What a Projection is: who runs it, what it reads, and how the airlock
-  knows its output from the agent's. The word also names unrelated things
-  elsewhere (is_teams_module's `TeamsEvent.fromProjection` reads back an
-  event's JSON), so the thing may want a name of its own before it is
-  built.
+Whatever builds it must give the airlock its own record, read from what it
+saw happen, never from the crossing's proposal. The lookup trusts its
+arguments, so an `okayedBy` the agent can state is an agent okaying its own
+crossing. An okay is a person's message in the sending conversation naming
+an exact text, so the airlock must tie it to that text by content, not by
+the agent quoting it.
 
 ## The people list
 

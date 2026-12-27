@@ -426,17 +426,16 @@ enum _MissionWord { anyMission }
 
 enum _MissionCase { mission }
 
-/// What must happen before a crossing goes: [NeedsNothingFirst],
-/// [NeedsOkayFrom] someone, or [NeedsProjection].
+/// What must happen before a crossing goes: [NeedsNothingFirst], or
+/// [NeedsOkayFrom] someone.
 sealed class NeedsFirst {
   const NeedsFirst();
 
-  /// [raw] as a rules file writes it: the bare word `nothing` or
-  /// `projection`, or `{okayFrom: who}`.
+  /// [raw] as a rules file writes it: the bare word `nothing`, or
+  /// `{okayFrom: who}`.
   static NeedsFirst fromJson(Object? raw, String field) => switch (raw) {
     final String word => switch (oneOf(_NeedsWord.values, word, field)) {
       _NeedsWord.nothing => const NeedsNothingFirst(),
-      _NeedsWord.projection => const NeedsProjection(),
     },
     _ => switch (_soleCase(raw, field, _NeedsCase.values)) {
       (_NeedsCase.okayFrom, final value) => NeedsOkayFrom(
@@ -478,30 +477,7 @@ final class NeedsOkayFrom extends NeedsFirst {
   Object toJson() => {_NeedsCase.okayFrom.name: who.toJson()};
 }
 
-/// The text is drawn up by a Projection, not relayed.
-final class NeedsProjection extends NeedsFirst {
-  const NeedsProjection();
-
-  @override
-  bool operator ==(Object other) => other is NeedsProjection;
-
-  @override
-  int get hashCode => (NeedsProjection).hashCode;
-
-  @override
-  Object toJson() => _NeedsWord.projection.name;
-}
-
-/// How a crossing's text came to be, for a [NeedsProjection] row to judge.
-enum CrossingText {
-  /// The words are relayed as they were said.
-  relayed,
-
-  /// A Projection drew the text up.
-  drawnByProjection,
-}
-
-enum _NeedsWord { nothing, projection }
+enum _NeedsWord { nothing }
 
 enum _NeedsCase { okayFrom }
 
@@ -1950,8 +1926,7 @@ final class RulesVersion {
   /// it, never the address of one trajectory in it.
   ///
   /// [okayedBy] is every account that okayed this exact text in the sending
-  /// conversation, and [text] says whether a Projection drew it up. A row
-  /// needing an okay is met by one from an account whose person its
+  /// conversation. A row needing an okay is met by one from an account whose person its
   /// [NeedsOkayFrom.who] covers. An account on no one's list okays nothing,
   /// and nor does the author's own person under any of their accounts, so a
   /// row needing an okay always needs someone else's. An allowed crossing
@@ -1963,7 +1938,6 @@ final class RulesVersion {
     required TrajectoryAddress? at,
     required AddressInExternalSystem mission,
     required Set<ActorId> okayedBy,
-    required CrossingText text,
   }) {
     final person = rules.people.personOf(author);
     if (person == null) return AuthorOnNoList._(entry);
@@ -1977,12 +1951,6 @@ final class RulesVersion {
         final Set<PersonName> counted;
         switch (needsFirst) {
           case NeedsNothingFirst():
-            counted = const {};
-          case NeedsProjection():
-            if (text != CrossingText.drawnByProjection) {
-              asks.add(const AskForProjection._());
-              continue;
-            }
             counted = const {};
           case NeedsOkayFrom(:final who):
             counted = Set.unmodifiable(okayers.where(who.covers));
@@ -2113,7 +2081,7 @@ final class CrossingNeedsFirst extends CrossingUnderRules {
 }
 
 /// Something the airlock can ask for that would let a crossing go:
-/// [AskOkayFromOneOf] some people, or [AskForProjection].
+/// [AskOkayFromOneOf] some people.
 sealed class CrossingAsk {
   const CrossingAsk();
 }
@@ -2134,17 +2102,6 @@ final class AskOkayFromOneOf extends CrossingAsk {
 
   @override
   int get hashCode => Object.hashAllUnordered(people);
-}
-
-/// The text drawn up by a Projection, in place of relaying it.
-final class AskForProjection extends CrossingAsk {
-  const AskForProjection._();
-
-  @override
-  bool operator ==(Object other) => other is AskForProjection;
-
-  @override
-  int get hashCode => (AskForProjection).hashCode;
 }
 
 /// What a model call goes as, and why: [FromStartingModel] when no one

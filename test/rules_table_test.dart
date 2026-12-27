@@ -719,13 +719,11 @@ void main() {
       TrajectoryAddress? at,
       AddressInExternalSystem? mission,
       Set<ActorId> okayedBy = const {},
-      CrossingText text = CrossingText.relayed,
     }) => rules.crossingUnderRules(
       author: author ?? leeSlack,
       at: at ?? fromLegal,
       mission: mission ?? finance,
       okayedBy: okayedBy,
-      text: text,
     );
 
     TypeMatcher<CrossingAllowed> allowedUnder(
@@ -739,9 +737,8 @@ void main() {
         .having((c) => c.author, 'author', person(author))
         .having((c) => c.version, 'version', entry(9));
 
-    // Each ask as `projection`, or `okay from` its people in name order.
+    // Each ask as `okay from` its people in name order.
     String described(CrossingAsk ask) => switch (ask) {
-      AskForProjection() => 'projection',
       AskOkayFromOneOf(:final people) =>
         'okay from ${(people.map((p) => '$p').toList()..sort()).join(', ')}',
     };
@@ -800,7 +797,6 @@ void main() {
           at: null,
           mission: finance,
           okayedBy: const {},
-          text: CrossingText.relayed,
         ),
         noRowFor('hart'),
       );
@@ -899,31 +895,26 @@ void main() {
       );
     });
 
-    test('a projection row lets through only text a Projection drew up', () {
-      final rules = version([
-        send('projected', needsFirst: const NeedsProjection()),
-      ]);
-      expect(judge(rules), asking({'projection'}));
+    test('a rules file needing a projection is refused', () {
       expect(
-        judge(rules, text: CrossingText.drawnByProjection),
-        allowedUnder('projected'),
+        () => RulesTable.fromJson(
+          tableJson([
+            send('projected').toJson().withFields({'needsFirst': 'projection'}),
+          ]),
+        ),
+        refusedNaming('needsFirst'),
       );
     });
 
     test('rows only add: any covering row whose need is met lets it go', () {
       final rules = version([
         send('needs-hart', needsFirst: needsHart),
-        send('projected', needsFirst: const NeedsProjection()),
         send('ops-freely', to: ToMission(ops)),
       ]);
-      expect(judge(rules), asking({'okay from hart', 'projection'}));
+      expect(judge(rules), asking({'okay from hart'}));
       expect(
         judge(rules, okayedBy: {hartSlack}),
         allowedUnder('needs-hart', okays: {person('hart')}),
-      );
-      expect(
-        judge(rules, text: CrossingText.drawnByProjection),
-        allowedUnder('projected'),
       );
       expect(judge(rules, mission: ops), allowedUnder('ops-freely'));
     });
