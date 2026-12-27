@@ -138,8 +138,7 @@ share_point_connector probed Graph at 07:49Z on 25 Dec 2026, as
 `ens-cam-docx-writer`, in a scratch folder deleted afterwards. The full
 write-up is
 https://github.com/intersyntactic/share_point_connector/blob/main/doc/graph-wall-probe-2026-12-25.md.
-The `%23` row comes from a re-run at 06:18Z on 26 Dec, written up in
-https://github.com/intersyntactic/share_point_connector/pull/16.
+The `%23` row comes from a re-run at 06:18Z on 26 Dec, in the same write-up.
 
 | Request | Graph's answer |
 |---|---|
