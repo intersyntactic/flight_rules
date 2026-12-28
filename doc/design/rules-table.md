@@ -235,8 +235,8 @@ Each kind of row is its own class, named for what it grants:
   its whole-number flags, in the driver's root, its stdout routed and its
   time bounded as the row says. Only `runGrantFor` answers from it.
 - `MayPost(goesAs, shape)`: the trajectory may post into its own
-  conversation as `goesAs` (an account, or a pool's leased bot, never
-  nobody), drawn in the table's post shape named `shape`. Shapes are data
+  conversation as `goesAs` (an account,
+  never nobody), drawn in the table's post shape named `shape`. Shapes are data
   a connector declares and each agency signs once (Nick, 19 Dec 08:43); a
   connector may publish several for one platform, such as Slack with link
   previews on or off, and the agency's row names the one it signed (Nick,

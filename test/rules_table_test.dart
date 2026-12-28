@@ -1028,7 +1028,6 @@ void main() {
             ledger,
             path,
             const GoesAsNobody(),
-            pooled: const {},
             at: trajectoryAt(financeThread, finance),
           )
           .now;
@@ -1043,20 +1042,13 @@ void main() {
               ledger,
               path,
               const GoesAsNobody(),
-              pooled: const {},
               at: trajectoryAt(legal, null),
             )
             .now,
         isNull,
       );
       expect(
-        rules.couldEverFetch(
-          ledger,
-          path,
-          null,
-          pooled: const {},
-          at: trajectoryAt(legal, null),
-        ),
+        rules.couldEverFetch(ledger, path, null, at: trajectoryAt(legal, null)),
         isFalse,
       );
     });
@@ -1064,13 +1056,7 @@ void main() {
     test('is not let through by a call-settings row', () {
       final onlySettings = RulesVersion(entry(4), table([choose('any')]));
       expect(
-        onlySettings.couldEverFetch(
-          ledger,
-          path,
-          null,
-          pooled: const {},
-          at: null,
-        ),
+        onlySettings.couldEverFetch(ledger, path, null, at: null),
         isFalse,
       );
     });

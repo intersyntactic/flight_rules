@@ -28,7 +28,6 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show ActorId, EntryId, PersonAccounts, PersonName, RuleName;
-import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart'
     show Args, ProgramName, RunTimeLimit, StdoutRoute;
@@ -1069,8 +1068,7 @@ final class MayPost extends RuleThatMayNeedOkay {
 
   _RuleKind get _kind => _RuleKind.post;
 
-  /// Whom the post is sent as: a named account, or the bot this trajectory
-  /// leases from a pool. Never [GoesAsNobody].
+  /// Whom the post is sent as. Never [GoesAsNobody].
   final GoesAs goesAs;
 
   /// The name, in the table's post shapes, of the shape a post is drawn in.
@@ -2171,7 +2169,7 @@ final class RulesVersion {
   /// The row whose grant lets a fetch from [path] on [site] go as [goesAs],
   /// for a trajectory at [at], with this version and the redirects the
   /// grant lets the fetch follow, its own limit carried whole; null when
-  /// none does. [pooled] is as [webRequestsGrantForMethod] takes it.
+  /// none does.
   ///
   /// Where the grant follows no redirect, the sites of every
   /// [MayFollowRedirect] row covering [at] are added together into its one
@@ -2192,10 +2190,8 @@ final class RulesVersion {
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
-    if (!_mayGoAs(goesAs, pooled)) return null;
     if (_fetchRowFor(site, path, goesAs, at) case (
       :final row,
       :final redirects,
@@ -2238,10 +2234,8 @@ final class RulesVersion {
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
-    if (!_mayGoAs(goesAs, pooled)) return null;
     final found = _fetchRowFor(site, path, goesAs, at);
     if (found == null) return null;
     final (:row, :redirects) = found;
@@ -2321,17 +2315,12 @@ final class RulesVersion {
 
   /// Whether some fetch row covering a trajectory at [at] reaches [path] on
   /// [site] and could let it go as [account], or as nobody when it is null.
-  /// False means [fetchGrantFor] refuses that fetch under this version
-  /// whatever the leases, so a fixed fetch can be judged when a version is
-  /// written. A grant to a pool's leased bot counts for any account, since
-  /// which bot is leased is known only when the fetch runs. A grant of a
-  /// account in [pooled] never counts, since [fetchGrantFor] never grants a
-  /// pooled bot by name.
+  /// False means [fetchGrantFor] refuses that fetch under this version, so a
+  /// fixed fetch can be judged when a version is written.
   bool couldEverFetch(
     Origin site,
     WebPath path,
     Account? account, {
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) => rules.rules.any(
     (rule) => switch (rule) {
@@ -2341,9 +2330,7 @@ final class RulesVersion {
             grant.from.redirectsFor(site, path) != null &&
             switch (grant.goesAs) {
               GoesAsNobody() => account == null,
-              GoesAsAccount(account: final named) =>
-                named == account && !pooled.contains(named),
-              GoesAsBotLeasedFrom() => account != null,
+              GoesAsAccount(account: final named) => named == account,
             },
       MayFetchFromAnyAddress(:final where) =>
         where.covers(at) && account == null,
@@ -2366,17 +2353,9 @@ final class RulesVersion {
   /// whole; null when none does. Every request a tool builds is decided on
   /// its own, and all of them must have a grant.
   ///
-  /// [pooled] is every account ever added to any pool, whoever holds it,
-  /// since a bot taken out of a pool must not become grantable by name
-  /// while a lease on it may still run.
-  ///
   /// A request matches only a grant going as exactly [goesAs], so a grant
   /// to reach a site anonymously never lets the trajectory make requests
-  /// there as a bot. A pooled bot's account is never granted by name, so no
-  /// rules can let a trajectory post as a bot leased to another. A request
-  /// going as a pool's leased bot is matched here by the pool alone: the
-  /// caller sends it as the bot that pool has leased this trajectory, and
-  /// refuses it when there is none.
+  /// there as a bot.
   ///
   /// A [MayMakeWebRequestsToAnyAddress] row answers only a request going as
   /// nobody, and at most one row answers any request, as for
@@ -2391,16 +2370,8 @@ final class RulesVersion {
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
-  }) => _webRequestsGrant(
-    site,
-    path,
-    goesAs,
-    pooled: pooled,
-    at: at,
-    method: null,
-  );
+  }) => _webRequestsGrant(site, path, goesAs, at: at, method: null);
 
   /// As [webRequestsGrantFor], for a request sent with [method]: a grant
   /// answers only the methods its destination allows
@@ -2410,26 +2381,16 @@ final class RulesVersion {
     WebPath path,
     GoesAs goesAs, {
     required ChangingMethod method,
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
-  }) => _webRequestsGrant(
-    site,
-    path,
-    goesAs,
-    pooled: pooled,
-    at: at,
-    method: method,
-  );
+  }) => _webRequestsGrant(site, path, goesAs, at: at, method: method);
 
   GrantUnderRules<WebRequestGrant>? _webRequestsGrant(
     Origin site,
     WebPath path,
     GoesAs goesAs, {
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
     required ChangingMethod? method,
   }) {
-    if (!_mayGoAs(goesAs, pooled)) return null;
     for (final rule in rules.rules) {
       if (rule case MayMakeWebRequests(:final grant)
           when rule.where.covers(at)) {
@@ -2465,9 +2426,8 @@ final class RulesVersion {
   /// one [MayCreateFromBuiltFile] row covering both, with this version, the
   /// [account] the request must go as, the cap [sendsBuiltFile] puts on the
   /// file's bytes, and what of the answer it [keeps]. Null when [method]
-  /// isn't PUT, since no site yet creates from uploaded bytes by another;
-  /// when no row covers it; or when the row's account is in [pooled], which
-  /// is as [webRequestsGrantForMethod] takes it.
+  /// isn't PUT, since no site yet creates from uploaded bytes by another,
+  /// or when no row covers it.
   ///
   /// It answers only this kind of write: neither [webRequestsGrantForMethod]
   /// nor [fetchGrantFor] answers from such a row, and this answers from no
@@ -2485,14 +2445,12 @@ final class RulesVersion {
     Origin site,
     WebPath path, {
     required ChangingMethod method,
-    required Set<Account> pooled,
     required TrajectoryAddress? at,
   }) {
     if (method != ChangingMethod.put) return null;
     for (final rule in rules.rules) {
       if (rule case MayCreateFromBuiltFile(:final grant)
           when rule.where.covers(at) && grant.covers(site, path)) {
-        if (pooled.contains(grant.account)) return null;
         return _asNeeded(rule, (
           row: rule.name,
           version: entry,
@@ -2546,26 +2504,17 @@ final class RulesVersion {
   /// The one [MayPost] row covering [at] whose shape fits the endpoint answers:
   /// a shape of its platform pinning exactly the names it holds, and only when
   /// the shape admits the values too. The table holds at most one such row, so
-  /// no order among rows decides the shape. A row going as a named account
-  /// answers only when that account is in no pool; one going as a pool's leased
-  /// bot answers with the bot in [leasedNow], and not at all when there is
-  /// none. `to` is [at]'s endpoint, which the caller reads with its address
+  /// no order among rows decides the shape. `to` is [at]'s endpoint, which the caller reads with its address
   /// from the relay's vouched admission of the event that started the
   /// trajectory, never from what the agent proposes.
   ///
   /// With every grant come the row that allowed it and this version, as
-  /// every lookup here answers. [leasedNow] is each bot this trajectory
-  /// holds a lease on right now, by the pool it came from; [pooled] is as
-  /// [webRequestsGrantForMethod] takes it.
-  GrantUnderRules<PostGrant>? postGrantFor({
-    required Map<BotPool, Account> leasedNow,
-    required Set<Account> pooled,
-    required TrajectoryAddress? at,
-  }) {
+  /// every lookup here answers.
+  GrantUnderRules<PostGrant>? postGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
       if (rule case MayPost(:final shape, :final goesAs)
           when _postRowFits(rule, shape, at)) {
-        final grant = _postGrant(rule, shape, goesAs, leasedNow, pooled, at);
+        final grant = _postGrant(rule, shape, goesAs, at);
         return grant == null ? null : _asNeeded(rule, grant);
       }
     }
@@ -2580,15 +2529,11 @@ final class RulesVersion {
   /// It never says a card needs an okay, whatever the row of the action the
   /// card is about needs. A null means no one can be asked here, so an
   /// action needing an okay has no way to get one.
-  PostGrant? approvalCardGrantFor({
-    required Map<BotPool, Account> leasedNow,
-    required Set<Account> pooled,
-    required TrajectoryAddress? at,
-  }) {
+  PostGrant? approvalCardGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
       if (rule case MayPostApprovalCard(:final shape, :final goesAs)
           when _postRowFits(rule, shape, at)) {
-        return _postGrant(rule, shape, goesAs, leasedNow, pooled, at);
+        return _postGrant(rule, shape, goesAs, at);
       }
     }
     return null;
@@ -2599,11 +2544,7 @@ final class RulesVersion {
   /// covering [at] whose shapes fit the endpoint answers for all three, by
   /// the rules [postGrantFor] picks a post row by. Null too when any of the
   /// three doesn't admit the endpoint's values.
-  StreamGrant? streamGrantFor({
-    required Map<BotPool, Account> leasedNow,
-    required Set<Account> pooled,
-    required TrajectoryAddress? at,
-  }) {
+  StreamGrant? streamGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
       if (rule
           case MayStream(
@@ -2614,7 +2555,7 @@ final class RulesVersion {
           )
           when _postRowFits(rule, piece, at)) {
         PostGrant? grantIn(PostShapeName shape) =>
-            _postGrant(rule, shape, goesAs, leasedNow, pooled, at);
+            _postGrant(rule, shape, goesAs, at);
         return switch ((grantIn(piece), grantIn(retraction), grantIn(end))) {
           (final piece?, final retraction?, final end?) => (
             piece: piece.shape,
@@ -2653,17 +2594,14 @@ final class RulesVersion {
     Rule rule,
     PostShapeName shape,
     GoesAs goesAs,
-    Map<BotPool, Account> leasedNow,
-    Set<Account> pooled,
     TrajectoryAddress? at,
   ) {
     final drawnIn = rules.postShapes[shape]!; // the table holds it
     final to = at?.postEndpoint;
     if (to == null || !drawnIn.admitsPins(to.pinMap)) return null;
     final account = switch (goesAs) {
-      GoesAsAccount(:final account) when !pooled.contains(account) => account,
-      GoesAsBotLeasedFrom(:final pool) => leasedNow[pool],
-      GoesAsAccount() || GoesAsNobody() => null,
+      GoesAsAccount(:final account) => account,
+      GoesAsNobody() => null,
     };
     if (account == null) return null;
     return (
@@ -2757,15 +2695,6 @@ final class RulesVersion {
         ? NoRowCouldLetItGo._(person, entry)
         : CrossingNeedsFirst._(person, Set.unmodifiable(asks), entry);
   }
-
-  /// Each [GoesAs] a request under [account] may be granted by, the one
-  /// relying on no lease first.
-  /// Whether a request may go as [goesAs] at all: a pooled bot's account is
-  /// never granted by name, since a lease on it may still run.
-  static bool _mayGoAs(GoesAs goesAs, Set<Account> pooled) => switch (goesAs) {
-    GoesAsAccount(:final account) => !pooled.contains(account),
-    GoesAsNobody() || GoesAsBotLeasedFrom() => true,
-  };
 }
 
 /// What a rules [version] says about a call-settings choice: [ChoiceAllowed],

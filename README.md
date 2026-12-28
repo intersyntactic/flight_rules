@@ -139,19 +139,14 @@ under `people.`.
 ```dart
 newest.fetchGrantFor(graph,
     WebPath.parse('/v1.0/drives/b!abc/items/01F:/Report.docx:/content')!,
-    GoesAsBotLeasedFrom(teamsAgents), pooled: pooled,
-    at: trajectoryAddress);
+    GoesAsAccount(graphReader), at: trajectoryAddress);
     // the folder grant's row, its version, and the redirect it may follow
-newest.postGrantFor(
-    leasedNow: leasedNow, pooled: pooled, at: trajectoryAddress);
+newest.postGrantFor(at: trajectoryAddress);
     // the shape to draw the post in, the account it goes as, its row
 ```
 
-A request names the one grant it goes as: nobody, an account by name, or
-whichever bot a pool has leased the trajectory. Only a row going as exactly
-that answers it, and a pooled bot is never granted by name. For a request
-going as a pool's leased bot, the flight director sends it as the bot that pool
-has leased the trajectory, and refuses it when there is none.
+A request names the one grant it goes as: nobody, or an account by name.
+Only a row going as exactly that answers it.
 
 Each grant method returns the row that allowed the request and its version,
 not just yes or no, so the flight director can record why it was allowed. It
@@ -164,14 +159,12 @@ own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
 unless `MayFollowRedirect` rows cover the trajectory, when it is one
 redirect to any of their sites. `fetchGrantFor` also answers
 `redirectRows`, the rows that gave the redirect, so the flight director can record
-them. An account in `pooled` is
-never granted by name, so no rules, old or new, can let a trajectory post
-as a bot leased to another.
+them.
 
 - Fetch rows and web-request rows are kept apart, so a grant to make
   requests to a site never lets the trajectory read from it, and the
-  reverse. Each grant is where *and* who the request goes as: an account,
-  the bot this trajectory leases from a pool, or nobody. An address is
+  reverse. Each grant is where *and* who the request goes as: an account
+  or nobody. An address is
   never granted alone, and a path reaches under a prefix only when it goes
   deeper than it, so `/v1.0/drives/abc/` reaches neither `/v1.0/drives/abc`
   nor `/v1.0/drives/abcdef/`. `/` is the whole site.
@@ -248,7 +241,7 @@ as a bot leased to another.
   spelled as `PathTemplate.fill` writes it (`PathSegment.encoded`), and is
   then decoded and checked.
 
-  `createFromBuiltFileGrantFor(site, path, method:, pooled:, at:)` is the
+  `createFromBuiltFileGrantFor(site, path, method:, at:)` is the
   only lookup that answers from such a row, and only for a PUT, with
   `({row, version, account, sendsBuiltFile, keeps})`; the caller refuses a
   proposal going as anyone but `account` and grants it only by
@@ -329,8 +322,8 @@ as a bot leased to another.
   control character but newline). Its refusal names the field, never the words.
 - Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
   `PostShape` that an agency signed, by a name its rows use. A `MayPost`
-  row names one shape and whom the post goes as: an account, or the bot
-  a pool leases the trajectory, never nobody. A shape fits the endpoints
+  row names one shape and whom the post goes as: an account,
+  never nobody. A shape fits the endpoints
   of its `platform` that pin exactly its pin names, so one agency can post
   to Slack and WhatsApp side by side, and to Slack's direct messages
   (`channel`) beside its threads (`channel`, `thread_ts`). The reader
@@ -348,10 +341,8 @@ as a bot leased to another.
   shows a card as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
-- `couldEverFetch(origin, path, account, pooled:, at:)`: whether some fetch
-  row covering the trajectory could ever let that fetch out, whatever the
-  leases. A grant of a pooled bot by name never counts, since none is ever
-  made. It decides nothing: the docking station's operator command warns
+- `couldEverFetch(origin, path, account, at:)`: whether some fetch
+  row covering the trajectory could ever let that fetch out. It decides nothing: the docking station's operator command warns
   with it about a given `Fetch` tool no row could let out, since such a
   tool stays given and every request it makes is refused.
 
