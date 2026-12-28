@@ -202,17 +202,16 @@ final class PathPattern {
 /// literals and a name's suffix spelled as [PathPattern.path] spells them,
 /// never escaped otherwise. Null when the pattern [spellsAnEscape], when the
 /// pattern names [option] in any case, since a site may read option names
-/// without regard to case, or [word] isn't letters only. Not exported: a
+/// without regard to case. Not exported: a
 /// rules file can't hold a pin's exactness, so only the grant that pins a
 /// pattern ever holds one.
 PathPattern? pinnedExactly(
   PathPattern pattern,
   QueryOptionName option,
-  String word,
+  QueryOptionWord word,
 ) {
   final folded = option.value.toLowerCase();
   if (pattern.queryOptions.keys.any((n) => n.value.toLowerCase() == folded) ||
-      !_word.hasMatch(word) ||
       spellsAnEscape(pattern)) {
     return null;
   }
@@ -263,6 +262,30 @@ final class QueryOptionName {
   String toString() => value;
 }
 
+/// One word a query option's value may list, such as a field name: letters
+/// only.
+final class QueryOptionWord {
+  const QueryOptionWord._(this.value);
+
+  static final _letters = RegExp(r'^[A-Za-z]+$');
+
+  /// [raw] as a word, or null unless it is letters only.
+  static QueryOptionWord? parse(String raw) =>
+      _letters.hasMatch(raw) ? QueryOptionWord._(raw) : null;
+
+  final String value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QueryOptionWord && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => value;
+}
+
 /// Whether a read must carry a query option, or only may.
 enum QueryOptionPresence { mayCarry, mustCarry }
 
@@ -277,28 +300,27 @@ enum QueryOptionPresence { mayCarry, mustCarry }
 final class QueryOptionRule {
   const QueryOptionRule._(this.presence, this.wordsFrom, [this._exact = false]);
 
-  /// The rule, or null when [wordsFrom] is empty or a word in it isn't
-  /// letters only.
+  /// The rule, or null when [wordsFrom] is empty.
   static QueryOptionRule? of(
     QueryOptionPresence presence,
-    Iterable<String> wordsFrom,
+    Iterable<QueryOptionWord> wordsFrom,
   ) {
-    final words = Set<String>.unmodifiable(wordsFrom);
-    return words.isEmpty || !words.every(_word.hasMatch)
-        ? null
-        : QueryOptionRule._(presence, words);
+    final words = Set<QueryOptionWord>.unmodifiable(wordsFrom);
+    return words.isEmpty ? null : QueryOptionRule._(presence, words);
   }
 
   final QueryOptionPresence presence;
-  final Set<String> wordsFrom;
+  final Set<QueryOptionWord> wordsFrom;
 
   /// Whether the value must be exactly the one word in [wordsFrom], never a
   /// list: set only by [pinnedExactly].
   final bool _exact;
 
   bool _allowsValue(String value) => _exact
-      ? value == wordsFrom.single
-      : value.split(',').every(wordsFrom.contains);
+      ? value == wordsFrom.single.value
+      : value
+            .split(',')
+            .every((word) => wordsFrom.contains(QueryOptionWord.parse(word)));
 
   @override
   bool operator ==(Object other) =>
@@ -316,9 +338,6 @@ final class QueryOptionRule {
 /// An option name: `$` then letters, or dot-separated letters after an
 /// optional `@`.
 final _optionName = RegExp(r'^(?:\$[A-Za-z]+|@?[A-Za-z]+(?:\.[A-Za-z]+)*)$');
-
-/// One word an option's value may list, such as a field name.
-final _word = RegExp(r'^[A-Za-z]+$');
 
 /// One segment of a [PathPattern].
 sealed class _Segment {
@@ -394,14 +413,16 @@ final class _Name extends _Segment {
 }
 
 /// [raw], one literal segment of a pattern, decoded, or null unless a
-/// path could carry it as one segment exactly: not empty, with no `{` or
-/// `}`, and as [WebPath] would send it, which refuses `.` and `..`. No `*`
-/// either, so no pattern reads as a wildcard it isn't.
+/// path could carry it as one segment exactly: not empty, and as [WebPath]
+/// would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
+/// `}`, `?` or `*`, so no pattern reads as a wildcard it isn't, however
+/// spelled.
 String? _literal(String raw) {
-  if (raw.isEmpty || raw.contains(RegExp(r'[{}?*]'))) return null;
-  if (WebPath.parse('/$raw') == null) return null;
+  if (raw.isEmpty || WebPath.parse('/$raw') == null) return null;
   final decoded = _decoded(raw);
-  return decoded == null || decoded.contains('/') ? null : decoded;
+  return decoded == null || decoded.contains(RegExp('[/{}?*]'))
+      ? null
+      : decoded;
 }
 
 /// [raw], one segment of a [WebPath], decoded, or null when it isn't

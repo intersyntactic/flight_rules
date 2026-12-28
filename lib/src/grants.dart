@@ -230,7 +230,7 @@ JsonObject _pathPatternToJson(PathPattern pattern) => JsonObject.of({
       {
         'name': name.value,
         'presence': rule.presence.name,
-        'wordsFrom': [...rule.wordsFrom],
+        'wordsFrom': [for (final word in rule.wordsFrom) word.value],
       },
   ],
 });
@@ -254,9 +254,8 @@ PathPattern _pathPatternFromJson(JsonObject json, String field) {
           ),
           [
             for (final (j, word) in option.list('wordsFrom').indexed)
-              word is String
-                  ? word
-                  : throw refused('$at.wordsFrom[$j]', 'not a word'),
+              (word is String ? QueryOptionWord.parse(word) : null) ??
+                  (throw refused('$at.wordsFrom[$j]', 'not a word')),
           ],
         ) ??
         (throw refused('$at.wordsFrom', 'not a list of words'));
@@ -452,25 +451,22 @@ final class GrantToCreateFromBuiltFile {
 /// a path that already holds something, rather than replace it: for Graph,
 /// `@microsoft.graph.conflictBehavior` and `fail`.
 final class RefusesOverwriteBy {
-  const RefusesOverwriteBy._(this.option, this.word);
-
-  /// The pair, or null unless [word] is letters only.
-  static RefusesOverwriteBy? of(QueryOptionName option, String word) =>
-      QueryOptionRule.of(QueryOptionPresence.mustCarry, [word]) == null
-      ? null
-      : RefusesOverwriteBy._(option, word);
+  const RefusesOverwriteBy(this.option, this.word);
 
   static RefusesOverwriteBy _fromJson(JsonObject json, String field) {
     exactly(field, json, const {'option', 'word'});
     final option =
         QueryOptionName.parse(json.string('option')) ??
         (throw refused('$field.option', 'not a query option name'));
-    return of(option, json.string('word')) ??
-        (throw refused('$field.word', 'not a word'));
+    return RefusesOverwriteBy(
+      option,
+      QueryOptionWord.parse(json.string('word')) ??
+          (throw refused('$field.word', 'not a word')),
+    );
   }
 
   final QueryOptionName option;
-  final String word;
+  final QueryOptionWord word;
 
   @override
   bool operator ==(Object other) =>
@@ -481,7 +477,8 @@ final class RefusesOverwriteBy {
   @override
   int get hashCode => Object.hash(option, word);
 
-  JsonObject _toJson() => JsonObject.of({'option': option.value, 'word': word});
+  JsonObject _toJson() =>
+      JsonObject.of({'option': option.value, 'word': word.value});
 }
 
 /// The tag a [WhereFetchesReadFrom] carries on the wire.

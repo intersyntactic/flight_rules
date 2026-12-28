@@ -167,7 +167,12 @@ void main() {
         queryOptions: {
           QueryOptionName.parse(r'$select')!: QueryOptionRule.of(
             QueryOptionPresence.mustCarry,
-            ['name', 'size', 'lastModifiedDateTime', 'folder'],
+            [
+              QueryOptionWord.parse('name')!,
+              QueryOptionWord.parse('size')!,
+              QueryOptionWord.parse('lastModifiedDateTime')!,
+              QueryOptionWord.parse('folder')!,
+            ],
           )!,
         },
       )!,
@@ -572,6 +577,12 @@ void main() {
         '/a/{nam}',
         '/a/{name}{name}',
         '/a/*',
+        // A wildcard or a brace, however it is spelled.
+        '/a/%2A',
+        '/a/b%2a',
+        '/a/%3F',
+        '/a/%7Bname%7D',
+        '/a/{name}%2A',
         '/a/b%2Fc',
         '/a/b%2fc',
       ]) {
@@ -586,7 +597,11 @@ void main() {
       PathPattern selecting(QueryOptionPresence presence, List<String> words) =>
           PathPattern.parse(
             '/a/b',
-            queryOptions: {select: QueryOptionRule.of(presence, words)!},
+            queryOptions: {
+              select: QueryOptionRule.of(presence, [
+                for (final word in words) QueryOptionWord.parse(word)!,
+              ])!,
+            },
           )!;
       final may = QueryOptionPresence.mayCarry;
       expect(selecting(may, ['a']), isNot(PathPattern.parse('/a/b')));
@@ -605,11 +620,11 @@ void main() {
         queryOptions: {
           QueryOptionName.parse(r'$select')!: QueryOptionRule.of(
             QueryOptionPresence.mayCarry,
-            ['name', 'size'],
+            [QueryOptionWord.parse('name')!, QueryOptionWord.parse('size')!],
           )!,
           QueryOptionName.parse('fields')!: QueryOptionRule.of(
             QueryOptionPresence.mayCarry,
-            ['x', 'y'],
+            [QueryOptionWord.parse('x')!, QueryOptionWord.parse('y')!],
           )!,
         },
       )!;
@@ -656,8 +671,11 @@ void main() {
       final pattern = PathPattern.parse(
         '/drives/b!D/items/01F:/{name}.docx:/content',
         queryOptions: {
-          QueryOptionName.parse('@microsoft.graph.conflictBehavior')!:
-              QueryOptionRule.of(QueryOptionPresence.mustCarry, ['fail'])!,
+          QueryOptionName.parse(
+            '@microsoft.graph.conflictBehavior',
+          )!: QueryOptionRule.of(QueryOptionPresence.mustCarry, [
+            QueryOptionWord.parse('fail')!,
+          ])!,
         },
       )!;
       // WebPath takes `@` in a query only escaped, and a pattern compares
@@ -801,11 +819,11 @@ void main() {
         queryOptions: {
           QueryOptionName.parse(r'$select')!: QueryOptionRule.of(
             QueryOptionPresence.mustCarry,
-            ['name'],
+            [QueryOptionWord.parse('name')!],
           )!,
           QueryOptionName.parse('fields')!: QueryOptionRule.of(
             QueryOptionPresence.mayCarry,
-            ['x'],
+            [QueryOptionWord.parse('x')!],
           )!,
         },
       )!;
@@ -817,10 +835,13 @@ void main() {
     });
 
     test('an option names at least one word, each letters only', () {
-      final may = QueryOptionPresence.mayCarry;
-      expect(QueryOptionRule.of(may, const []), isNull);
-      for (final word in ['', 'a,b', 'a.b', '*', '@a', 'a b']) {
-        expect(QueryOptionRule.of(may, [word]), isNull, reason: word);
+      expect(
+        QueryOptionRule.of(QueryOptionPresence.mayCarry, const []),
+        isNull,
+      );
+      expect(QueryOptionWord.parse('name')?.value, 'name');
+      for (final word in ['', 'a,b', 'a.b', '*', '@a', 'a b', 'fail1']) {
+        expect(QueryOptionWord.parse(word), isNull, reason: word);
       }
     });
 
