@@ -1,3 +1,7 @@
+## 0.33.2
+
+- **Security:** a create row's no-overwrite option is now compared exactly as it is sent. Before, some requests that a site could read differently were taken as carrying it. Move to this version if a rules table has a `createFromBuiltFile` row. Queries and path literals are compared more strictly in fetch rows too. The details will be in the 0.34.0 changelog.
+
 ## 0.33.1
 
 For the r4.1 deploy, on is_program_request_vocabulary ^0.8.1. The rules-file format stays `v5`.

@@ -121,13 +121,14 @@ final class PathPattern {
       final equalsAt = pair.indexOf('=');
       if (equalsAt < 0) return false;
       final name = _decodedQuery(pair.substring(0, equalsAt));
-      final value = _decodedQuery(pair.substring(equalsAt + 1));
+      final written = pair.substring(equalsAt + 1);
+      final value = _decodedQuery(written);
       final option = name == null ? null : QueryOptionName.parse(name);
       final rule = queryOptions[option];
       if (rule == null ||
           value == null ||
           !seen.add(option!) ||
-          !rule._allowsValue(value)) {
+          !rule._allowsValue(value, written)) {
         return false;
       }
     }
@@ -296,8 +297,11 @@ final class QueryOptionRule {
   /// list: set only by [pinnedExactly].
   final bool _exact;
 
-  bool _allowsValue(String value) => _exact
-      ? value == wordsFrom.single
+  /// Whether [value], decoded from [written], is allowed. A pinned word is
+  /// letters only, so it is compared as [written]: no other spelling of it
+  /// is one a site is sure to read the same way.
+  bool _allowsValue(String value, String written) => _exact
+      ? written == wordsFrom.single
       : value.split(',').every(wordsFrom.contains);
 
   @override
@@ -408,7 +412,7 @@ String? _literal(String raw) {
 /// UTF-8. Every escape in a [WebPath] is well formed.
 String? _decoded(String raw) {
   try {
-    return Uri.decodeComponent(raw);
+    return _decodedWhole(raw, Uri.decodeComponent);
   } on FormatException {
     return null;
   }
@@ -421,7 +425,7 @@ List<String> decodedSegments(PathPrefix prefix) {
   final pieces = prefix.value.split('/');
   return [
     for (final raw in pieces.sublist(1, pieces.length - 1))
-      Uri.decodeComponent(raw),
+      _decodedWhole(raw, Uri.decodeComponent),
   ];
 }
 
@@ -440,8 +444,12 @@ bool prefixesMeet(PathPrefix a, PathPrefix b) {
 /// it isn't UTF-8.
 String? _decodedQuery(String raw) {
   try {
-    return Uri.decodeQueryComponent(raw);
+    return _decodedWhole(raw, Uri.decodeQueryComponent);
   } on FormatException {
     return null;
   }
 }
+
+/// [raw] decoded by [decode], with nothing left out.
+String _decodedWhole(String raw, String Function(String) decode) =>
+    decode('x$raw').substring(1);
