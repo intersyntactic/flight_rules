@@ -92,8 +92,7 @@ void main() {
             ),
             needsFirst: needs,
           ),
-          (v) =>
-              v.fetchGrantFor(graph, inApi, nobody, pooled: const {}, at: at),
+          (v) => v.fetchGrantFor(graph, inApi, nobody, at: at),
         ),
         'fetch saved to a file': (
           (needs) => MayFetch(
@@ -107,13 +106,7 @@ void main() {
             ),
             needsFirst: needs,
           ),
-          (v) => v.savingToFileGrantFor(
-            graph,
-            inApi,
-            nobody,
-            pooled: const {},
-            at: at,
-          ),
+          (v) => v.savingToFileGrantFor(graph, inApi, nobody, at: at),
         ),
         'fetch from any address': (
           (needs) => MayFetchFromAnyAddress(
@@ -122,13 +115,7 @@ void main() {
             keeps: whole,
             needsFirst: needs,
           ),
-          (v) => v.fetchGrantFor(
-            elsewhere,
-            inApi,
-            nobody,
-            pooled: const {},
-            at: at,
-          ),
+          (v) => v.fetchGrantFor(elsewhere, inApi, nobody, at: at),
         ),
         'web request': (
           (needs) => MayMakeWebRequests(
@@ -146,7 +133,6 @@ void main() {
             inApi,
             nobody,
             method: ChangingMethod.post,
-            pooled: const {},
             at: at,
           ),
         ),
@@ -162,14 +148,10 @@ void main() {
             inApi,
             nobody,
             method: ChangingMethod.post,
-            pooled: const {},
             at: at,
           ),
         ),
-        'post': (
-          posts,
-          (v) => v.postGrantFor(leasedNow: const {}, pooled: const {}, at: at),
-        ),
+        'post': (posts, (v) => v.postGrantFor(at: at)),
         'creation from a built file': (
           (needs) => MayCreateFromBuiltFile(
             name: named('creates'),
@@ -195,7 +177,6 @@ void main() {
             graph,
             WebPath.parse('/items/a.docx:/content?conflict=fail')!,
             method: ChangingMethod.put,
-            pooled: const {},
             at: at,
           ),
         ),
@@ -431,14 +412,11 @@ void main() {
   });
 
   group('an approval card', () {
-    PostGrant? cardFor(
-      Iterable<Rule> rows, {
-      TrajectoryAddress? from,
-      Set<Account> pooled = const {},
-    }) => RulesVersion(
-      entry,
-      tableOf(rows)!,
-    ).approvalCardGrantFor(leasedNow: const {}, pooled: pooled, at: from ?? at);
+    PostGrant? cardFor(Iterable<Rule> rows, {TrajectoryAddress? from}) =>
+        RulesVersion(
+          entry,
+          tableOf(rows)!,
+        ).approvalCardGrantFor(at: from ?? at);
 
     test('may be posted beside a post row that needs an okay', () {
       final grant = cardFor([posts(hartOrMaya), cards()])!;
@@ -452,17 +430,13 @@ void main() {
     test('is not granted by a post row, nor a post by a card row', () {
       expect(cardFor([posts(const NeedsNothingFirst())]), isNull);
       expect(
-        RulesVersion(
-          entry,
-          tableOf([cards()])!,
-        ).postGrantFor(leasedNow: const {}, pooled: const {}, at: at),
+        RulesVersion(entry, tableOf([cards()])!).postGrantFor(at: at),
         isNull,
       );
     });
 
     test('is confined as a post is', () {
       final rows = [cards()];
-      expect(cardFor(rows, pooled: {bot}), isNull);
       expect(
         cardFor(
           rows,
@@ -492,10 +466,7 @@ void main() {
         isNull,
       );
       expect(
-        RulesVersion(
-          entry,
-          tableOf(rows)!,
-        ).approvalCardGrantFor(leasedNow: const {}, pooled: const {}, at: null),
+        RulesVersion(entry, tableOf(rows)!).approvalCardGrantFor(at: null),
         isNull,
       );
     });

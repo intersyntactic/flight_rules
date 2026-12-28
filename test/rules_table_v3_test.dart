@@ -120,13 +120,7 @@ void main() {
       GoesAs goesAs = const GoesAsNobody(),
       TrajectoryAddress? where,
     }) => rules
-        .fetchGrantFor(
-          site ?? graph,
-          at ?? drivePath,
-          goesAs,
-          pooled: const {},
-          at: where,
-        )
+        .fetchGrantFor(site ?? graph, at ?? drivePath, goesAs, at: where)
         .now;
 
     test("sends a pattern grant's fetch on to the site it names", () {
@@ -384,7 +378,6 @@ void main() {
               anySite,
               anyPath,
               const GoesAsNobody(),
-              pooled: const {},
               at: inFinance,
             )
             .now;
@@ -392,13 +385,7 @@ void main() {
         expect(granted?.redirects, const FollowsNoRedirect());
         expect(granted?.keeps, namesOnly);
         expect(
-          rules.couldEverFetch(
-            anySite,
-            anyPath,
-            null,
-            pooled: const {},
-            at: inFinance,
-          ),
+          rules.couldEverFetch(anySite, anyPath, null, at: inFinance),
           isTrue,
         );
       },
@@ -410,7 +397,6 @@ void main() {
             anySite,
             anyPath,
             const GoesAsNobody(),
-            pooled: const {},
             at: inFinance,
           )
           .now;
@@ -422,24 +408,12 @@ void main() {
     test('never lets a request go as an account', () {
       expect(
         rules
-            .fetchGrantFor(
-              anySite,
-              anyPath,
-              GoesAsAccount(bot),
-              pooled: const {},
-              at: inFinance,
-            )
+            .fetchGrantFor(anySite, anyPath, GoesAsAccount(bot), at: inFinance)
             .now,
         isNull,
       );
       expect(
-        rules.couldEverFetch(
-          anySite,
-          anyPath,
-          bot,
-          pooled: const {},
-          at: inFinance,
-        ),
+        rules.couldEverFetch(anySite, anyPath, bot, at: inFinance),
         isFalse,
       );
       expect(
@@ -448,7 +422,6 @@ void main() {
               anySite,
               anyPath,
               GoesAsAccount(bot),
-              pooled: const {},
               at: inFinance,
             )
             .now,
@@ -459,13 +432,7 @@ void main() {
     test("covers only where its own where says", () {
       expect(
         rules
-            .fetchGrantFor(
-              anySite,
-              anyPath,
-              const GoesAsNobody(),
-              pooled: const {},
-              at: inLegal,
-            )
+            .fetchGrantFor(anySite, anyPath, const GoesAsNobody(), at: inLegal)
             .now,
         isNull,
       );
@@ -475,7 +442,6 @@ void main() {
               anySite,
               anyPath,
               const GoesAsNobody(),
-              pooled: const {},
               at: inLegal,
             )
             .now,

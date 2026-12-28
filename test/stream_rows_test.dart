@@ -84,14 +84,8 @@ void main() {
     postShapes: {...shapes, ...also},
     rules: rows,
   );
-  StreamGrant? grantFor(
-    Iterable<Rule> rows, {
-    TrajectoryAddress? from,
-    Set<Account> pooled = const {},
-  }) => RulesVersion(
-    entry,
-    tableOf(rows)!,
-  ).streamGrantFor(leasedNow: const {}, pooled: pooled, at: from ?? at);
+  StreamGrant? grantFor(Iterable<Rule> rows, {TrajectoryAddress? from}) =>
+      RulesVersion(entry, tableOf(rows)!).streamGrantFor(at: from ?? at);
 
   /// xflow's [kind] shape with [changes] made to its JSON.
   PostShape changed(String kind, Map<String, Object?> changes) =>
@@ -111,17 +105,13 @@ void main() {
   test('is not granted by a post row, nor a post by a stream row', () {
     expect(grantFor([posts(posted)]), isNull);
     expect(
-      RulesVersion(
-        entry,
-        tableOf([streams()])!,
-      ).postGrantFor(leasedNow: const {}, pooled: const {}, at: at),
+      RulesVersion(entry, tableOf([streams()])!).postGrantFor(at: at),
       isNull,
     );
   });
 
   test('is confined to the trajectory, its platform and its account', () {
     final rows = [streams()];
-    expect(grantFor(rows, pooled: {bot}), isNull);
     expect(grantFor([streams(where: InMission(otherMargin))]), isNull);
     expect(
       grantFor(

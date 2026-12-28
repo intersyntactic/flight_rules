@@ -18,7 +18,7 @@ dependencies:
   is_outcome_vocabulary: ^0.6.0
   is_program_request_vocabulary: ^0.9.0
   is_relative_path_vocabulary: ^0.2.2
-  is_account_vocabulary: ^0.2.0
+  is_account_vocabulary: ^0.3.0
   is_tool_definition_vocabulary: ^0.14.1
   is_web_address_vocabulary: ^0.4.5
   is_web_request_vocabulary: ^0.15.0
@@ -29,6 +29,10 @@ dev_dependencies:
   test: ^1.25.0
 
 dependency_overrides:
+  is_account_vocabulary:
+    git:
+      url: https://github.com/intersyntactic/account_vocabulary
+      ref: 514a5a9876c3a947a39356f54ba69315215de676
   is_action_vocabulary:
     git:
       url: https://github.com/intersyntactic/action_vocabulary

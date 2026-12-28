@@ -4,7 +4,6 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, PersonAccounts, RuleName;
-import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
@@ -195,9 +194,7 @@ void main() {
 
   GrantToFetch? fetch(Origin site, String raw, GoesAs goesAs) => fetchGrantOf(
     rules,
-    rules
-        .fetchGrantFor(site, path(raw), goesAs, pooled: const {}, at: null)
-        .now,
+    rules.fetchGrantFor(site, path(raw), goesAs, at: null).now,
   );
 
   test('a grant naming the wrong kind of row fails the test, not refuses', () {
@@ -243,13 +240,7 @@ void main() {
 
   test('a fetch says the row that granted it, and the version', () {
     final granted = rules
-        .fetchGrantFor(
-          docs,
-          path('/guide'),
-          const GoesAsNobody(),
-          pooled: const {},
-          at: null,
-        )
+        .fetchGrantFor(docs, path('/guide'), const GoesAsNobody(), at: null)
         .now;
     expect(granted?.row, RuleName.parse('fetch-1'));
     expect(granted?.version, entry);
@@ -337,7 +328,6 @@ void main() {
             teams,
             path('/v3/conversations/x/activities'),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now,
@@ -358,7 +348,6 @@ void main() {
             teams,
             path('/v3/conversations/x/activities'),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now,
@@ -373,7 +362,6 @@ void main() {
             graph,
             path('/v1.0/drives/abc/items'),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now
@@ -396,7 +384,6 @@ void main() {
             teams,
             path('/v3/conversations/x/activities'),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now
@@ -410,103 +397,12 @@ void main() {
             teams,
             path('/v3/conversations/x/activities/7/replies'),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now
           ?.redirects,
       RedirectsStayUnder(fixed),
     );
-  });
-
-  group('a grant to the bot leased from a pool', () {
-    final agents = BotPool.parse('teams-agents')!;
-    final github = BotPool.parse('github-agents')!;
-    final researcher1 = Account.parse('researcher1')!;
-    final reviewer2 = Account.parse('reviewer2')!;
-    final pool = {researcher1, reviewer2};
-    final everywhere = under(teams, '/');
-    final leasedGrant = GrantToMakeWebRequests(
-      ToAddressesUnder(everywhere),
-      GoesAsBotLeasedFrom(agents),
-      keeps: const KeepsWholeBody(),
-    );
-    RulesVersion allowing(List<GrantToMakeWebRequests> grants) =>
-        version(webRequests: grants);
-    final leasing = allowing([leasedGrant]);
-    GrantToMakeWebRequests? post(
-      RulesVersion rules,
-      Origin site,
-      GoesAs goesAs, {
-      Set<Account> pooled = const {},
-    }) => webRequestGrantOf(
-      rules,
-      rules
-          .webRequestsGrantFor(
-            site,
-            path('/v3/conversations/x/activities'),
-            goesAs,
-            pooled: pooled,
-            at: null,
-          )
-          .now,
-    );
-
-    test("matches a request going as that pool's leased bot, and only it", () {
-      expect(
-        post(leasing, teams, GoesAsBotLeasedFrom(agents), pooled: pool),
-        leasedGrant,
-      );
-      expect(
-        post(leasing, teams, GoesAsBotLeasedFrom(github), pooled: pool),
-        isNull,
-      );
-      expect(
-        post(leasing, docs, GoesAsBotLeasedFrom(agents), pooled: pool),
-        isNull,
-      );
-    });
-
-    test('never matches a request going as a bot by name', () {
-      expect(post(leasing, teams, GoesAsAccount(researcher1)), isNull);
-    });
-
-    test('never matches a request going as nobody', () {
-      expect(post(leasing, teams, const GoesAsNobody()), isNull);
-    });
-
-    test('a pooled bot is never granted by name', () {
-      final byNameGrant = GrantToMakeWebRequests(
-        ToAddressesUnder(everywhere),
-        GoesAsAccount(researcher1),
-        keeps: const KeepsWholeBody(),
-      );
-      final byName = allowing([byNameGrant]);
-      // researcher1 may be leased to another trajectory: the grant by name
-      // must not let this one post as it.
-      expect(
-        post(byName, teams, GoesAsAccount(researcher1), pooled: pool),
-        isNull,
-      );
-      // Out of every pool, the same grant holds.
-      expect(post(byName, teams, GoesAsAccount(researcher1)), byNameGrant);
-    });
-
-    test('a grant by name and a grant by lease each answer only their own '
-        'requests', () {
-      final byNameGrant = GrantToMakeWebRequests(
-        ToAddressesUnder(everywhere),
-        GoesAsAccount(researcher1),
-        keeps: const KeepsWholeBody(),
-      );
-      final both = allowing([leasedGrant, byNameGrant]);
-      expect(post(both, teams, GoesAsBotLeasedFrom(agents)), leasedGrant);
-      expect(post(both, teams, GoesAsAccount(researcher1)), byNameGrant);
-    });
-
-    test('reads back as it was written', () {
-      expect(requestGrantsIn(readBack(leasing)), [leasedGrant]);
-    });
   });
 
   group("a Graph folder's patterns", () {
@@ -517,7 +413,6 @@ void main() {
             site,
             path(raw),
             goesAs ?? GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now;
@@ -528,13 +423,7 @@ void main() {
 
     test('keeps only the listing fields of a listing, and all of a file', () {
       ResponseBodyRule? keeps(String raw) => rules
-          .fetchGrantFor(
-            graph,
-            path(raw),
-            GoesAsAccount(bot),
-            pooled: const {},
-            at: null,
-          )
+          .fetchGrantFor(graph, path(raw), GoesAsAccount(bot), at: null)
           .now
           ?.keeps;
       expect(keeps('$folderAt/children?\$select=name,size'), listingFields);
@@ -642,7 +531,6 @@ void main() {
               graph,
               path('$folderAt/children'),
               const GoesAsNobody(),
-              pooled: const {},
               at: null,
             )
             .now,
@@ -941,90 +829,36 @@ void main() {
     });
   });
 
-  test('a fetch no grant could let go is refused whatever the leases', () {
-    final agents = BotPool.parse('teams-agents')!;
+  test('couldEverFetch says what fetchGrantFor would', () {
     final other = Account.parse('other-bot')!;
-    final withPool = version(
-      fetches: [
-        ...fetchGrantsIn(rules.rules),
-        GrantToFetch(
-          FromAddressesUnder(under(docs, '/leased/')),
-          GoesAsBotLeasedFrom(agents),
-          keeps: const KeepsWholeBody(),
-        ),
-      ],
-    );
-    final cases = [
+    for (final (site, raw) in [
       (graph, '/v1.0/drives/abc/items/x'),
       (graph, '/v1.0/drives/b!d_1/items/01F/children'),
       (graph, '/v1.0/drives/b!d_1/items/01F:/a%20b.docx:/content'),
       (docs, '/guides/a'),
-      (docs, '/leased/a'),
       (graph, '/v1.0/drives/other/items/x'),
       (graph, '/v1.0/drives/b!d_1/items/01X'),
       (teams, '/v3/conversations/x'),
       (docs, '/v1.0/drives/abc/items/x'),
-    ];
-    // With bot in a pool too, since a pooled bot is never granted by name.
-    for (final pooled in [
-      const <Account>{},
-      {bot},
     ]) {
-      for (final (site, raw) in cases) {
-        for (final account in [null, bot, other]) {
-          // Granted as account by name, or as nobody, or as the bot
-          // leased from the pool, which account may be.
-          final grantedSomehow =
-              [
-                switch (account) {
-                  null => const GoesAsNobody(),
-                  final named => GoesAsAccount(named),
-                },
-                if (account != null) GoesAsBotLeasedFrom(agents),
-              ].any(
-                (goesAs) =>
-                    withPool
-                        .fetchGrantFor(
-                          site,
-                          path(raw),
-                          goesAs,
-                          pooled: pooled,
-                          at: null,
-                        )
-                        .now !=
-                    null,
-              );
-          expect(
-            withPool.couldEverFetch(
-              site,
-              path(raw),
-              account,
-              pooled: pooled,
-              at: null,
-            ),
-            grantedSomehow,
-            reason: '$site$raw as $account, pooled $pooled',
-          );
-        }
+      for (final account in [null, bot, other]) {
+        final granted = rules.fetchGrantFor(
+          site,
+          path(raw),
+          account == null ? const GoesAsNobody() : GoesAsAccount(account),
+          at: null,
+        );
+        expect(
+          rules.couldEverFetch(site, path(raw), account, at: null),
+          granted != null,
+          reason: '$site$raw as $account',
+        );
       }
     }
     final driveItem = path('/v1.0/drives/abc/items/x');
-    bool could(RulesVersion v, WebPath p, Account? s, {Set<Account>? pooled}) =>
-        v.couldEverFetch(graph, p, s, pooled: pooled ?? const {}, at: null);
-    expect(could(rules, driveItem, null), isFalse);
-    expect(could(rules, driveItem, bot), isTrue);
-    expect(could(rules, driveItem, bot, pooled: {bot}), isFalse);
-    expect(could(rules, driveItem, other), isFalse);
-    expect(
-      withPool.couldEverFetch(
-        docs,
-        path('/leased/a'),
-        other,
-        pooled: const {},
-        at: null,
-      ),
-      isTrue,
-    );
+    expect(rules.couldEverFetch(graph, driveItem, null, at: null), isFalse);
+    expect(rules.couldEverFetch(graph, driveItem, bot, at: null), isTrue);
+    expect(rules.couldEverFetch(graph, driveItem, other, at: null), isFalse);
   });
 
   test('a grant under no account is not a grant under an account', () {
@@ -1087,7 +921,6 @@ void main() {
               r'?$select=name,size,lastModifiedDateTime,folder',
             ),
             GoesAsAccount(bot),
-            pooled: const {},
             at: null,
           )
           .now
@@ -1096,13 +929,7 @@ void main() {
     );
     expect(
       rules
-          .fetchGrantFor(
-            docs,
-            path('/a'),
-            const GoesAsNobody(),
-            pooled: const {},
-            at: null,
-          )
+          .fetchGrantFor(docs, path('/a'), const GoesAsNobody(), at: null)
           .now
           ?.keeps,
       isA<KeepsWholeBody>(),
@@ -1214,21 +1041,10 @@ void main() {
           ...fetchGrant,
           'goesAs': {'kind': 'account', 'account': 'teams-bot', 'as': 'x'},
         },
+        // A bot leased from a pool, which 0.33.1 read.
         {
           ...fetchGrant,
-          'goesAs': {'kind': 'botLeasedFrom'},
-        },
-        {
-          ...fetchGrant,
-          'goesAs': {'kind': 'botLeasedFrom', 'pool': 'Teams Agents'},
-        },
-        {
-          ...fetchGrant,
-          'goesAs': {
-            'kind': 'botLeasedFrom',
-            'pool': 'teams-agents',
-            'account': 'researcher1',
-          },
+          'goesAs': {'kind': 'botLeasedFrom', 'pool': 'teams-agents'},
         },
         {...fetchGrant, 'from': 'https://docs.example.com'},
         {...fetchGrant, 'from': null},

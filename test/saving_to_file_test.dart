@@ -81,22 +81,15 @@ void main() {
     Set<RuleName> redirectRows,
     SavesBodyToFile saves,
   })?
-  read(Origin site, String raw, GoesAs goesAs) => rules
-      .savingToFileGrantFor(site, path(raw), goesAs, pooled: const {}, at: null)
-      .now;
+  read(Origin site, String raw, GoesAs goesAs) =>
+      rules.savingToFileGrantFor(site, path(raw), goesAs, at: null).now;
 
   group('a fetch that saves to a file', () {
     test('of the bare address is refused, never thrown', () {
       expect(read(graph, '', GoesAsAccount(reader)), isNull);
       expect(
         rules
-            .fetchGrantFor(
-              graph,
-              WebPath.root,
-              GoesAsAccount(reader),
-              pooled: const {},
-              at: null,
-            )
+            .fetchGrantFor(graph, WebPath.root, GoesAsAccount(reader), at: null)
             .now,
         isNull,
       );
@@ -127,7 +120,6 @@ void main() {
               graph,
               path('/v1.0/drives/b!d_1/items/01R:/a.docx:/content'),
               GoesAsAccount(reader),
-              pooled: const {},
               at: null,
             )
             .now,
@@ -141,7 +133,6 @@ void main() {
           graph,
           path('/v1.0/drives/b!d_1/items/01R:/a.docx:/content'),
           reader,
-          pooled: const {},
           at: null,
         ),
         isFalse,
@@ -151,7 +142,6 @@ void main() {
           graph,
           path('/v1.0/drives/b!d_1/items/01P:/a.docx:/content'),
           reader,
-          pooled: const {},
           at: null,
         ),
         isTrue,
@@ -164,13 +154,7 @@ void main() {
       // The same fetch, not reading, is still granted.
       expect(
         rules
-            .fetchGrantFor(
-              graph,
-              path(plain),
-              GoesAsAccount(reader),
-              pooled: const {},
-              at: null,
-            )
+            .fetchGrantFor(graph, path(plain), GoesAsAccount(reader), at: null)
             .now
             ?.row,
         named('plain-file'),
@@ -188,7 +172,6 @@ void main() {
               Origin.parse('https://evil.example')!,
               path('/a'),
               const GoesAsNobody(),
-              pooled: const {},
               at: null,
             )
             .now

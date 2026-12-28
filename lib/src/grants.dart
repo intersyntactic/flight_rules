@@ -1,5 +1,4 @@
 import 'package:checked_json/checked_json.dart';
-import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
@@ -378,7 +377,7 @@ final class GrantToCreateFromBuiltFile {
     return of(
           origin: decodeOrigin(json.value('origin')),
           patterns: patterns,
-          account: decodeAccount(json.raw('account'), '$field.account'),
+          account: decodeAccount(json.value('account')),
           sendsBuiltFile: sends,
           keeps: jsonFields,
           refusesOverwriteBy: refuses,
@@ -398,7 +397,7 @@ final class GrantToCreateFromBuiltFile {
   final Set<PathPattern> _pinned;
 
   /// Who every write under this grant goes as. A write is always someone's,
-  /// so it is never nobody, and never a pool's leased bot.
+  /// so it is never nobody.
   final Account account;
 
   /// How many bytes the built file sent may hold.
@@ -604,9 +603,9 @@ AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
   );
 }
 
-/// Who a request to a granted address goes as: a [GoesAsAccount], a
-/// [GoesAsBotLeasedFrom], or [GoesAsNobody]. Never null, so "no account" cannot
-/// be read as "any account", here or on the wire.
+/// Who a request to a granted address goes as: a [GoesAsAccount], or
+/// [GoesAsNobody]. Never null, so "no account" cannot be read as "any
+/// account", here or on the wire.
 sealed class GoesAs {
   const GoesAs();
 
@@ -618,14 +617,7 @@ sealed class GoesAs {
     switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
       case _GoesAsKind.account:
         exactly(field, json, const {'kind', 'account'});
-        return GoesAsAccount(
-          decodeAccount(json.raw('account'), '$field.account'),
-        );
-      case _GoesAsKind.botLeasedFrom:
-        exactly(field, json, const {'kind', 'pool'});
-        return GoesAsBotLeasedFrom(
-          decodeBotPool(json.raw('pool'), '$field.pool'),
-        );
+        return GoesAsAccount(decodeAccount(json.value('account')));
       case _GoesAsKind.nobody:
         exactly(field, json, const {'kind'});
         return const GoesAsNobody();
@@ -658,31 +650,6 @@ final class GoesAsAccount extends GoesAs {
   });
 }
 
-/// Requests go as the account of the bot this trajectory leases from [pool],
-/// whichever bot that is when the request is decided. A row is written before
-/// any bot is leased, and covers every trajectory its `where` covers, so a
-/// grant can't name the bot; granting every bot in the pool would let one
-/// trajectory post as another's. With no lease from [pool], the grant matches
-/// nothing.
-final class GoesAsBotLeasedFrom extends GoesAs {
-  const GoesAsBotLeasedFrom(this.pool);
-
-  final BotPool pool;
-
-  @override
-  bool operator ==(Object other) =>
-      other is GoesAsBotLeasedFrom && other.pool == pool;
-
-  @override
-  int get hashCode => pool.hashCode;
-
-  @override
-  JsonObject _toJson() => JsonObject.of({
-    'kind': _GoesAsKind.botLeasedFrom.name,
-    'pool': encodeBotPool(pool),
-  });
-}
-
 /// Requests go under no account.
 final class GoesAsNobody extends GoesAs {
   const GoesAsNobody();
@@ -698,7 +665,7 @@ final class GoesAsNobody extends GoesAs {
 }
 
 /// The tag a [GoesAs] carries on the wire.
-enum _GoesAsKind { account, botLeasedFrom, nobody }
+enum _GoesAsKind { account, nobody }
 
 /// Keys a fetch grant no longer takes, refused by name so an operator
 /// reading the refusal sees what replaced them.

@@ -99,14 +99,12 @@ void main() {
     lookUp(
       String raw, {
       Origin? site,
-      Set<Account> pooled = const {},
       ChangingMethod method = ChangingMethod.put,
     }) => rules
         .createFromBuiltFileGrantFor(
           site ?? graph,
           path(raw),
           method: method,
-          pooled: pooled,
           at: null,
         )
         .now;
@@ -171,10 +169,6 @@ void main() {
       }
     });
 
-    test('refuses a row whose account is pooled', () {
-      expect(lookUp('$report?$refusesToReplace', pooled: {writer}), isNull);
-    });
-
     test('is the only lookup that answers from the row', () {
       expect(
         rules
@@ -182,7 +176,6 @@ void main() {
               graph,
               path('$report?$refusesToReplace'),
               GoesAsAccount(writer),
-              pooled: const {},
               at: null,
             )
             .now,
@@ -196,7 +189,6 @@ void main() {
             path('$report?$refusesToReplace'),
             GoesAsAccount(writer),
             method: ChangingMethod.put,
-            pooled: const {},
             at: null,
           )
           .now!;

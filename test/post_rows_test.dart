@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
-import 'package:is_account_vocabulary/bot_pool.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem, PostEndpoint, PostShape;
@@ -19,8 +18,6 @@ void main() {
   final entry = EntryId.parse('2'.padLeft(64, '0'))!;
   final hart = Account.parse('hart-bot')!;
   final cartCoach = Account.parse('cart-coach')!;
-  final agents = BotPool.parse('slack-agents')!;
-  final leased = Account.parse('agent-7')!;
   final finance = AddressInExternalSystem.parse('slack:C123')!;
   final legal = AddressInExternalSystem.parse('slack:C456')!;
   final cartChat = AddressInExternalSystem.parse(
@@ -68,12 +65,8 @@ void main() {
     RulesTable table,
     PostEndpoint endpoint, {
     AddressInExternalSystem? address,
-    Map<BotPool, Account> leasedNow = const {},
-    Set<Account> pooled = const {},
   }) => RulesVersion(entry, table)
       .postGrantFor(
-        leasedNow: leasedNow,
-        pooled: pooled,
         at: (
           address: address ?? finance,
           containingAddress: null,
@@ -113,15 +106,10 @@ void main() {
     test('is not granted for no trajectory, or one naming no endpoint, '
         'whatever row fits', () {
       final rules = RulesVersion(entry, both);
-      expect(
-        rules.postGrantFor(leasedNow: const {}, pooled: const {}, at: null).now,
-        isNull,
-      );
+      expect(rules.postGrantFor(at: null).now, isNull);
       expect(
         rules
             .postGrantFor(
-              leasedNow: const {},
-              pooled: const {},
               at: (
                 address: finance,
                 containingAddress: null,
@@ -154,22 +142,6 @@ void main() {
       ])!;
       expect(grantFor(inFinance, slackEndpoint), isNotNull);
       expect(grantFor(inFinance, slackEndpoint, address: legal), isNull);
-    });
-
-    test('goes as a pooled bot only by lease, never by name', () {
-      final byName = tableOf([
-        row('posts-on-slack', slack, goesAs: GoesAsAccount(leased)),
-      ])!;
-      expect(grantFor(byName, slackEndpoint, pooled: {leased}), isNull);
-
-      final byLease = tableOf([
-        row('posts-on-slack', slack, goesAs: GoesAsBotLeasedFrom(agents)),
-      ])!;
-      expect(
-        grantFor(byLease, slackEndpoint, leasedNow: {agents: leased})?.account,
-        leased,
-      );
-      expect(grantFor(byLease, slackEndpoint), isNull);
     });
 
     test('row is never one that goes as no one', () {
@@ -281,7 +253,7 @@ void main() {
 
     group('as a rules file', () {
       final table = tableOf([
-        row('on-slack', slackUnfurling, goesAs: GoesAsBotLeasedFrom(agents)),
+        row('on-slack', slackUnfurling, goesAs: GoesAsAccount(hart)),
         row('on-whatsapp', whatsApp, goesAs: GoesAsAccount(cartCoach)),
       ])!;
       Map<String, Object?> written() =>
@@ -306,8 +278,6 @@ void main() {
         expect(jsonEncode(back.toJson()), jsonEncode(table.toJson()));
         final post = RulesVersion(entry, back)
             .postGrantFor(
-              leasedNow: const {},
-              pooled: const {},
               at: (
                 address: cartChat,
                 containingAddress: null,
@@ -326,7 +296,7 @@ void main() {
           'where': 'anywhere',
           'allows': {
             'kind': 'post',
-            'goesAs': {'kind': 'botLeasedFrom', 'pool': 'slack-agents'},
+            'goesAs': {'kind': 'account', 'account': 'hart-bot'},
             'shape': 'slack_unfurling',
           },
           'needsFirst': 'nothing',
