@@ -277,18 +277,21 @@ Each kind of row is its own class, named for what it grants:
   nothing alone, since a press must also arrive as a listed person's. The
   reader refuses the broad rows, as above, but not a fetch by pattern, since
   it can't tell which addresses return messages.
-- `MayStream(goesAs, piece, retraction, end)`: a model call's text may
-  stream into the trajectory's own conversation while the call runs
-  (https://github.com/intersyntactic/flight_director/issues/125). It names
-  three shapes: one for a piece of text, one that withdraws all text so far,
-  and one that closes the stream. They share a platform, a driver and pins,
-  every body of each holds the stream position, and only `piece` takes text, so
-  `streamGrantFor` answers for all three from one row. A `MayPost` row can't
-  name such a shape. A piece goes out before anyone sees the whole answer and
-  can't wait for a person, so a table is refused when a stream row and a
-  `MayPost` row needing an okay could cover one trajectory on one platform:
-  the words would be out before the okay. "Stream a preview, approve the
-  final post" can't be written.
+- `MayStream(goesAs, shape)`: a model call's text may stream into the
+  trajectory's own conversation while the call runs
+  (https://github.com/intersyntactic/flight_director/issues/125). Each
+  message is the whole text so far, drawn in `shape`, and replaces the one
+  before. An empty one withdraws the text. So `shape` holds the text once,
+  empty or not, in one body that needs no connector to draw it. It is handed to the pinned conversation, never sent as web requests: each
+  request would create a message, and none could be withdrawn. A post row
+  can't post in that shape, or the agent's post would read as text about to
+  be replaced. The reader catches that only when a stream row names the very
+  same shape, since nothing in a shape says it is for streaming. No row can name a shape with a stream position: a message that holds
+  all the text needs no place in an order. Text goes out before anyone sees
+  the whole answer and can't wait for a person, so a table is refused when a
+  stream row and a `MayPost` row needing an okay could cover one trajectory
+  on one platform: the words would be out before the okay. "Stream a
+  preview, approve the final post" can't be written.
 - `MayFollowRedirect(sites)`: a per-mission setting, and with no row the
   default is nowhere. A fetch whose grant follows no redirect of its own
   (a pattern grant, or an any-address row) may follow one redirect to any

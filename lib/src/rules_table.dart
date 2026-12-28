@@ -75,22 +75,6 @@ typedef PostGrant = ({
   EntryId version,
 });
 
-/// What lets a model call's text stream into the trajectory's own
-/// conversation while the call runs: the shapes of a [piece] of it, of a
-/// [retraction] of all text so far, and of the stream's [end]; [to],
-/// [account] and [goesAs] as in a [PostGrant]; and the one row and version
-/// that allowed it.
-typedef StreamGrant = ({
-  PostShape piece,
-  PostShape retraction,
-  PostShape end,
-  PostEndpoint to,
-  Account account,
-  GoesAs goesAs,
-  RuleName row,
-  EntryId version,
-});
-
 /// The row and version that let a fetch go, the redirects it may follow and
 /// the rows that add them, and what of the response it keeps.
 typedef FetchGrant = ({
@@ -812,23 +796,14 @@ sealed class Rule {
             ) ??
             (throw refused('$at.goesAs', 'goes as no one'));
       case _RuleKind.stream:
-        exactly(at, allows, const {
-          'kind',
-          'goesAs',
-          'piece',
-          'retraction',
-          'end',
-        });
-        PostShapeName shape(String raw, String key) =>
-            PostShapeName.parse(raw) ??
-            (throw refused('$at.$key', 'not a post shape name'));
+        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
         return MayStream.of(
               name: name,
               where: where,
               goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
-              piece: shape(allows.string('piece'), 'piece'),
-              retraction: shape(allows.string('retraction'), 'retraction'),
-              end: shape(allows.string('end'), 'end'),
+              shape:
+                  PostShapeName.parse(allows.string('shape')) ??
+                  (throw refused('$at.shape', 'not a post shape name')),
             ) ??
             (throw refused('$at.goesAs', 'goes as no one'));
       case _RuleKind.followRedirect:
@@ -1142,10 +1117,10 @@ final class MayPostApprovalCard extends Rule {
 
 /// A model call's text may stream into the trajectory's own conversation as
 /// [goesAs] while the call runs, before anyone has seen the whole answer.
-/// Each piece is drawn in the table's shape named [piece], a withdrawal of
-/// all text so far in [retraction], and the stream's close in [end].
+/// Each message is the whole text so far, drawn in the table's shape named
+/// [shape], and replaces the one before; an empty one withdraws the text.
 ///
-/// The row has no `needsFirst`, since a piece can't wait for a person. So a
+/// The row has no `needsFirst`, since a stream can't wait for a person. So a
 /// table can't hold it beside a post row that needs an okay for the same
 /// conversation: the words would be out before anyone okayed them.
 final class MayStream extends Rule {
@@ -1153,39 +1128,26 @@ final class MayStream extends Rule {
     required RuleName name,
     required Where where,
     required this.goesAs,
-    required this.piece,
-    required this.retraction,
-    required this.end,
+    required this.shape,
   }) : super(name, where);
 
-  /// The row; null when [goesAs] is [GoesAsNobody], since a piece is always
-  /// sent as someone.
+  /// The row; null when [goesAs] is [GoesAsNobody], since a streamed message
+  /// is always sent as someone.
   static MayStream? of({
     required RuleName name,
     required Where where,
     required GoesAs goesAs,
-    required PostShapeName piece,
-    required PostShapeName retraction,
-    required PostShapeName end,
+    required PostShapeName shape,
   }) => goesAs is GoesAsNobody
       ? null
-      : MayStream._(
-          name: name,
-          where: where,
-          goesAs: goesAs,
-          piece: piece,
-          retraction: retraction,
-          end: end,
-        );
+      : MayStream._(name: name, where: where, goesAs: goesAs, shape: shape);
 
   _RuleKind get _kind => _RuleKind.stream;
 
-  /// Whom each piece is sent as, as [MayPost.goesAs].
+  /// Whom each message is sent as, as [MayPost.goesAs].
   final GoesAs goesAs;
 
-  final PostShapeName piece;
-  final PostShapeName retraction;
-  final PostShapeName end;
+  final PostShapeName shape;
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -1197,9 +1159,7 @@ final class MayStream extends Rule {
     'allows': {
       'kind': _kind.name,
       'goesAs': goesAs.toJson(),
-      'piece': piece.value,
-      'retraction': retraction.value,
-      'end': end.value,
+      'shape': shape.value,
     },
   });
 }
@@ -1395,7 +1355,7 @@ bool _couldGrantOnePost(Rule a, Rule b, Map<PostShapeName, PostShape> shapes) {
             MayPostApprovalCard(shape: final x),
             MayPostApprovalCard(shape: final y),
           ) ||
-          (MayStream(piece: final x), MayStream(piece: final y))) {
+          (MayStream(shape: final x), MayStream(shape: final y))) {
     if ((shapes[x], shapes[y]) case (final mine?, final theirs?)) {
       return _couldCoverOneTrajectory(a.where, b.where) &&
           mine.platform == theirs.platform &&
@@ -1413,12 +1373,12 @@ bool _wouldStreamPastAnOkay(
   Map<PostShapeName, PostShape> shapes,
 ) => switch ((a, b)) {
   (
-    MayStream(piece: final x),
+    MayStream(shape: final x),
     MayPost(shape: final y, needsFirst: NeedsOkayFrom()),
   ) ||
   (
     MayPost(shape: final y, needsFirst: NeedsOkayFrom()),
-    MayStream(piece: final x),
+    MayStream(shape: final x),
   ) =>
     _couldCoverOneTrajectory(a.where, b.where) &&
         shapes[x]?.platform == shapes[y]?.platform,
@@ -1443,8 +1403,7 @@ bool _wouldPostPastAShape(
       (goesAs: final postAs, :final drawnIn, :final guardsAnOkay)?,
     ) =>
       (rawAs == postAs || (guardsAnOkay && rawAs is! GoesAsNobody)) &&
-          [for (final name in drawnIn) ..._webAddressesOf(shapes[name]!)]
-              .any(reachesUnder),
+          _webAddressesOf(shapes[drawnIn]!).any(reachesUnder),
     _ => false,
   };
   return past(a, b) || past(b, a);
@@ -1496,24 +1455,24 @@ bool _prefixesMeet(AddressPrefix a, AddressPrefix b) {
           .every((i) => first[i].toLowerCase() == second[i].toLowerCase());
 }
 
-/// Whom what [rule] posts goes as, every shape it is drawn in, and whether
-/// a post past it would get around an okay; null when it posts nothing.
-({GoesAs goesAs, List<PostShapeName> drawnIn, bool guardsAnOkay})? _drawnIn(
+/// Whom what [rule] posts goes as, the shape it is drawn in, and whether a
+/// post past it would get around an okay; null when it posts nothing.
+({GoesAs goesAs, PostShapeName drawnIn, bool guardsAnOkay})? _drawnIn(
   Rule rule,
 ) => switch (rule) {
   MayPost(:final goesAs, :final shape, :final needsFirst) => (
     goesAs: goesAs,
-    drawnIn: [shape],
+    drawnIn: shape,
     guardsAnOkay: needsFirst is NeedsOkayFrom,
   ),
   MayPostApprovalCard(:final goesAs, :final shape) => (
     goesAs: goesAs,
-    drawnIn: [shape],
+    drawnIn: shape,
     guardsAnOkay: true,
   ),
-  MayStream(:final goesAs, :final piece, :final retraction, :final end) => (
+  MayStream(:final goesAs, :final shape) => (
     goesAs: goesAs,
-    drawnIn: [piece, retraction, end],
+    drawnIn: shape,
     guardsAnOkay: false,
   ),
   MayFetch() ||
@@ -1540,7 +1499,8 @@ Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
       BodiesToPinnedConversation() => const [],
     };
 
-/// Whether a body drawn in [shape] can hold a streamed piece's position.
+/// Whether a body drawn in [shape] can hold a stream position, which nothing
+/// sent under a row here has.
 bool _holdsStreamPosition(PostShape shape) {
   final seen = <TemplateName>{};
   bool inTemplate(TemplateName name) =>
@@ -1566,97 +1526,98 @@ bool _nodeHoldsPosition(
   CardSecretNode() => false,
 };
 
-/// The three shapes a stream row names, each under a key of its name.
-enum _StreamShape {
-  piece,
-  retraction,
-  end;
-
-  PostShapeName namedBy(MayStream row) => switch (this) {
-    piece => row.piece,
-    retraction => row.retraction,
-    end => row.end,
-  };
+/// What keeps [shape] from being one a stream row names; null when nothing
+/// does. Each streamed message is one body holding the whole text so far, and
+/// replaces the one before. A shape sent as web requests is refused, since its
+/// answer names a message each request created: every update would be another
+/// message, and none could be withdrawn. An empty text must fit, since that
+/// is how streamed words are withdrawn.
+String? _wrongWithStreamShape(PostShape shape) {
+  if (_holdsStreamPosition(shape)) {
+    return 'names a shape with a stream position';
+  }
+  if (shape.textSlots.isEmpty ||
+      shape.textSlots.any((slot) => slot.source != TextSource.post)) {
+    return "names a shape that doesn't take the model's text";
+  }
+  if (shape.textSlots.any((slot) => slot.nonEmpty)) {
+    return "names a shape that doesn't take an empty text";
+  }
+  if (shape.delivery is PostAsWebRequests) {
+    return 'names a shape sent as web requests, which replace no message';
+  }
+  final texts = _textsInItsBody(shape);
+  if (texts == null) {
+    return 'names a shape whose body its data alone does not settle';
+  }
+  return texts == 1 && shape.maxRequestsPerPost == 1
+      ? null
+      : "names a shape that doesn't hold the text once, in one body";
 }
 
-/// Whether every body drawn in [shape] holds a streamed piece's position. A
-/// template that reaches itself counts as holding none.
-bool _alwaysHoldsStreamPosition(PostShape shape) {
-  final holds = <TemplateName, bool>{};
-  bool inTemplate(TemplateName name) {
-    if (holds[name] case final known?) return known;
-    holds[name] = false; // until worked out, for one that reaches itself
-    return holds[name] = _nodeAlwaysHoldsPosition(
-      shape.templates[name]!,
-      inTemplate,
-    );
+/// How many times the body of [shape] holds the text, 2 standing for more;
+/// null when it isn't one object its data alone settles: a list's items are a
+/// connector's to choose, and a template that holds itself has no end. Each
+/// template is counted once however often it is used, so a shape whose
+/// templates double at every step costs no more to read than to write. How
+/// large a body gets is left to whoever draws it.
+int? _textsInItsBody(PostShape shape) {
+  final counted = <TemplateName, int?>{};
+  int? countIn(BodyNode node) {
+    int? sum(Iterable<BodyNode> parts) {
+      var texts = 0;
+      for (final part in parts) {
+        final more = countIn(part);
+        if (more == null) return null;
+        texts = math.min(2, texts + more);
+      }
+      return texts;
+    }
+
+    switch (node) {
+      case TextNode():
+        return 1;
+      case ObjectNode(:final fields):
+        return sum(fields.values);
+      case ListInOrderNode(:final items):
+        return sum(items.map(TemplateNode.new));
+      case TemplateNode(:final name):
+        if (counted.containsKey(name)) return counted[name];
+        counted[name] = null; // until counted, for one that holds itself
+        return counted[name] = countIn(shape.templates[name]!);
+      case ListNode() || CardSecretNode():
+        return null;
+      case LiteralNode() ||
+          PinnedNode() ||
+          TrajectoryNode() ||
+          StreamPositionNode():
+        return 0;
+    }
   }
 
-  return inTemplate(shape.body);
+  var body = shape.templates[shape.body]!;
+  while (body is TemplateNode) {
+    body = shape.templates[body.name]!; // a shape holds no loop of bare names
+  }
+  return body is ObjectNode ? countIn(TemplateNode(shape.body)) : null;
 }
 
-bool _nodeAlwaysHoldsPosition(
-  BodyNode node,
-  bool Function(TemplateName) inTemplate,
-) => switch (node) {
-  StreamPositionNode() => true,
-  ObjectNode(:final fields) => fields.values.any(
-    (field) => _nodeAlwaysHoldsPosition(field, inTemplate),
-  ),
-  ListNode(:final items, :final min) => min > 0 && items.every(inTemplate),
-  // Every item of one is always there.
-  ListInOrderNode(:final items) => items.any(inTemplate),
-  TemplateNode(:final name) => inTemplate(name),
-  LiteralNode() ||
-  PinnedNode() ||
-  TextNode() ||
-  TrajectoryNode() ||
-  CardSecretNode() => false,
-};
-
-/// What is wrong with the shapes [row] names, and which one; null when
-/// nothing is.
-({_StreamShape at, String what})? _wrongWithStream(
-  MayStream row,
+/// Whether one of [a] and [b] posts in the very shape the other streams in,
+/// whatever names the table gives it. A post drawn so would read as streamed
+/// text, which the next message replaces, and could be empty. A shape that
+/// differs at all, though it draws the same, is not caught.
+bool _postsInAStreamShape(
+  Rule a,
+  Rule b,
   Map<PostShapeName, PostShape> shapes,
-) {
-  final piece = shapes[row.piece];
-  for (final at in _StreamShape.values) {
-    final shape = shapes[at.namedBy(row)];
-    if (shape == null || piece == null) {
-      return (at: at, what: 'names no post shape in the table');
-    }
-    if (!_alwaysHoldsStreamPosition(shape)) {
-      return (
-        at: at,
-        what: 'names a shape whose bodies may hold no stream position',
-      );
-    }
-    switch (at) {
-      case _StreamShape.piece:
-        if (shape.textSlots.isEmpty ||
-            shape.textSlots.any((slot) => slot.source != TextSource.post)) {
-          return (
-            at: at,
-            what: "names a shape that doesn't take the model's text",
-          );
-        }
-      case _StreamShape.retraction || _StreamShape.end:
-        if (shape.textSlots.isNotEmpty) {
-          return (at: at, what: 'names a shape that takes text');
-        }
-    }
-    if (shape.platform != piece.platform ||
-        shape.driver != piece.driver ||
-        !_samePins(shape.pinNames, piece.pinNames)) {
-      return (
-        at: at,
-        what: "names a shape of another platform, driver or pins than piece's",
-      );
-    }
-  }
-  return null;
-}
+) => switch ((a, b)) {
+  (MayStream(shape: final x), MayPost(shape: final y)) ||
+  (
+    MayPost(shape: final y),
+    MayStream(shape: final x),
+  ) => shapes[x] == shapes[y],
+  _ => false,
+};
 
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
@@ -1795,8 +1756,10 @@ enum RulesTableFormat {
 /// program for one trajectory. Someone on [people] could give every okay a
 /// row needs before its action goes. Every post row names a shape in
 /// [postShapes] that draws posts, every approval-card row one that draws cards,
-/// and every stream row three that draw one stream; no stream row could cover
-/// a trajectory whose posts need an okay, and no fetch or web-request row
+/// and every stream row one that holds a model's text once, empty or not, in
+/// one body that makes no web request, and that no post row posts in. No shape
+/// a row names holds a stream position. No stream row could cover a
+/// trajectory whose posts need an okay, and no fetch or web-request row
 /// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
 /// same endpoints: of one platform, pinning the same names. None can be
@@ -1817,7 +1780,8 @@ final class RulesTable {
   /// not on [people], two could grant one fetch, web request or creation from a
   /// built file, a post row names a shape not in [postShapes] or one that draws
   /// cards, a card row names any other, a row needs an okay no one on [people]
-  /// could give, a stream row's shapes don't draw one stream, a stream row
+  /// could give, a stream row's shape can't be streamed in or is one a post
+  /// row posts in, a row's shape holds a stream position, a stream row
   /// could cover a trajectory whose posts need an okay, or a fetch or
   /// web-request row could post past a shape; or when two post rows, two card
   /// rows or two stream rows could cover one trajectory with shapes that fit
@@ -1897,17 +1861,24 @@ final class RulesTable {
           );
         }
       }
+      if (rule case MayStream(:final shape)) {
+        final drawnIn = postShapes[shape];
+        final wrong = drawnIn == null
+            ? 'names no post shape in the table'
+            : _wrongWithStreamShape(drawnIn);
+        if (wrong != null) {
+          return (const {}, (part: '[$i].allows.shape', what: wrong));
+        }
+      }
       if (rule case MayPost(:final shape) || MayPostApprovalCard(:final shape)
           when _holdsStreamPosition(postShapes[shape]!)) {
         return (
           const {},
-          (part: '[$i].allows.shape', what: "names a streamed piece's shape"),
+          (
+            part: '[$i].allows.shape',
+            what: 'names a shape with a stream position',
+          ),
         );
-      }
-      if (rule is MayStream) {
-        if (_wrongWithStream(rule, postShapes) case (:final at, :final what)?) {
-          return (const {}, (part: '[$i].allows.${at.name}', what: what));
-        }
       }
       for (final earlier in byName.values) {
         if (_wouldPostPastAShape(earlier, rule, postShapes)) {
@@ -1929,6 +1900,17 @@ final class RulesTable {
               what:
                   'with row ${earlier.name.value}, would stream words out '
                   'before the okay a post needs',
+            ),
+          );
+        }
+        if (_postsInAStreamShape(earlier, rule, postShapes)) {
+          return (
+            const {},
+            (
+              part: '[$i]',
+              what:
+                  'with row ${earlier.name.value}, would post in the shape '
+                  'words stream in',
             ),
           );
         }
@@ -2539,36 +2521,15 @@ final class RulesVersion {
     return null;
   }
 
-  /// What lets a model call's text stream into the conversation of the
-  /// trajectory at [at]; null when it may not. The one [MayStream] row
-  /// covering [at] whose shapes fit the endpoint answers for all three, by
-  /// the rules [postGrantFor] picks a post row by. Null too when any of the
-  /// three doesn't admit the endpoint's values.
-  StreamGrant? streamGrantFor({required TrajectoryAddress? at}) {
+  /// The shape and account a model call's text may stream in and as, into the
+  /// conversation of the trajectory at [at], while the call runs; null when
+  /// it may not. The one [MayStream] row covering [at] whose shape fits the
+  /// endpoint answers, by the rules [postGrantFor] picks a post row by.
+  PostGrant? streamGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
-      if (rule
-          case MayStream(
-            :final piece,
-            :final retraction,
-            :final end,
-            :final goesAs,
-          )
-          when _postRowFits(rule, piece, at)) {
-        PostGrant? grantIn(PostShapeName shape) =>
-            _postGrant(rule, shape, goesAs, at);
-        return switch ((grantIn(piece), grantIn(retraction), grantIn(end))) {
-          (final piece?, final retraction?, final end?) => (
-            piece: piece.shape,
-            retraction: retraction.shape,
-            end: end.shape,
-            to: piece.to,
-            account: piece.account,
-            goesAs: goesAs,
-            row: rule.name,
-            version: entry,
-          ),
-          _ => null,
-        };
+      if (rule case MayStream(:final shape, :final goesAs)
+          when _postRowFits(rule, shape, at)) {
+        return _postGrant(rule, shape, goesAs, at);
       }
     }
     return null;

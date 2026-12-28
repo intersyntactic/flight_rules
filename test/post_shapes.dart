@@ -140,8 +140,8 @@ Map<String, Object?> slackCardShapeJson() {
   };
 }
 
-/// xflow's shape for [kind], as xflow_connector's `XflowPostShape` declares
-/// it: `piece`, `retraction`, `end` or `posted`.
+/// A shape like the ones xflow_connector declares: `live`, which takes the
+/// whole text of a model call so far and may be empty, or `posted`.
 Map<String, Object?> xflowShapeJson(String kind) => {
   'platform': 'xflow',
   'driver': 'xflow-driver',
@@ -151,18 +151,15 @@ Map<String, Object?> xflowShapeJson(String kind) => {
     'event': {
       'object': {
         'kind': {'literal': kind},
-        if (kind != 'posted')
-          'position': {'streamPosition': <String, Object?>{}},
         if (kind == 'posted') 'trajectory': {'trajectory': <String, Object?>{}},
-        if (kind == 'piece' || kind == 'posted')
+        'text': {
           'text': {
-            'text': {
-              'source': 'post',
-              'escape': 'plain',
-              'maxLength': kind == 'piece' ? 4000 : 100000,
-              'nonEmpty': true,
-            },
+            'source': 'post',
+            'escape': 'plain',
+            'maxLength': 100000,
+            'nonEmpty': kind == 'posted',
           },
+        },
       },
     },
   },

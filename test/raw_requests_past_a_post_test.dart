@@ -41,26 +41,8 @@ void main() {
     shapeNamed('pinned'): pinnedBase,
     shapeNamed('card'): slackCardShape,
     shapeNamed('whatsapp'): whatsAppShape,
-    for (final kind in ['piece', 'retraction', 'end', 'posted'])
+    for (final kind in ['live', 'posted'])
       shapeNamed(kind): shapeOf(xflowShapeJson(kind)),
-    // The same stream, sent as web requests to xflow's server.
-    for (final kind in ['piece', 'retraction', 'end'])
-      shapeNamed('web_$kind'): shapeOf(
-        {
-          ...xflowShapeJson(kind),
-          'webRequests': {
-            'address': {
-              'base': {'literal': 'https://xflow.example/$kind/'},
-              'segments': [
-                {'pinned': 'conversation'},
-              ],
-            },
-            'response':
-                (slackShapeJson()['webRequests']!
-                    as Map<String, Object?>)['response'], // cast-ok: as above
-          },
-        }..remove('toConversation'),
-      ),
   };
 
   RulesTable? tableOf(Iterable<Rule> rows) => RulesTable.of(
@@ -115,13 +97,11 @@ void main() {
     goesAs: bot,
     shape: shapeNamed('card'),
   )!;
-  Rule streams(String prefix) => MayStream.of(
+  final streams = MayStream.of(
     name: named('streams'),
     where: const Anywhere(),
     goesAs: bot,
-    piece: shapeNamed('${prefix}piece'),
-    retraction: shapeNamed('${prefix}retraction'),
-    end: shapeNamed('${prefix}end'),
+    shape: shapeNamed('live'),
   )!;
   final slackApi = under('https://slack.com', '/api/');
 
@@ -132,7 +112,7 @@ void main() {
     expect(tableOf([b, a]), isNull, reason: why);
   }
 
-  test('refused beside a post, card or stream row as the same account', () {
+  test('refused beside a post or card row as the same account', () {
     for (final (why, row) in [
       ('a post', posts('slack')),
       ('a post at a pinned base', posts('pinned')),
@@ -145,13 +125,6 @@ void main() {
         '$why, from above',
       );
       refusedEitherWay(fetches(FromAddressesUnder(slackApi)), row, '$why, GET');
-    }
-    for (final kind in ['piece', 'retraction', 'end']) {
-      refusedEitherWay(
-        requests(under('https://xflow.example', '/$kind/margin-1/')),
-        streams('web_'),
-        "a stream's $kind, from below",
-      );
     }
   });
 
@@ -244,7 +217,7 @@ void main() {
       ),
       (
         'posts that make no web request',
-        [requests(slackApi), posts('posted'), streams('')],
+        [requests(slackApi), posts('posted'), streams],
       ),
       (
         'a fetch by pattern, which fixes its path and words',

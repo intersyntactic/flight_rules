@@ -88,7 +88,7 @@ be written:
 - **needs first**, on a crossing and on every row that lets the agent act:
   `NeedsNothingFirst`, or `NeedsOkayFrom(who, answerWithin:)`. A
   call-settings row, a redirect row, an approval-card row and a stream row
-  have no such column, so a model call, a card or a streamed piece can never
+  have no such column, so a model call, a card or streamed text can never
   wait for a person.
 
 Every lookup is on a `RulesVersion` and answers with the row that allowed
@@ -121,8 +121,8 @@ it and the version, so the logbook can say why something was allowed:
   they asked for themselves, so an okay isn't a second pair of eyes.
 - `approvalCardGrantFor`: the card shape and account to ask in, or null
   when no card can be posted to this trajectory's conversation.
-- `streamGrantFor`: the shapes and account a model call's text may stream
-  in and as, all from one row, or null.
+- `streamGrantFor`: the shape and account a model call's text may stream
+  in and as, or null.
 - `couldEverFetch`, as below. It says yes for a row that needs an okay.
 
 Whether a refusal is a withdrawal is the same lookup against an older
