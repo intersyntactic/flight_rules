@@ -4,14 +4,16 @@ Status: flight_rules' part is built (`lib/src/rules_table.dart`): the row
 types, the people list, `callSettingsGrantFor`, and the fetch and
 web-request lookups naming their row and version, and the crossing lookup
 `crossingUnderRules`. The `commander` field is not
-built yet: it changes the file format. Rules are live, and a withdrawn choice falls back and tells the person (Nick, 28
+built yet: it changes the file format. Rules are live, and a withdrawn choice
+falls back and tells the person (Nick, 28
 Nov). Fetch and web-request grants are live rows too, since trajectories stay
 open for days to weeks (Nick, 28 Nov).
 
 ## What Nick asked for (27 Nov 2026)
 
 - Call settings **bind**. The model, account and effort a person chooses are
-  what the airlock sends every call with. The loop can only ask for a change.
+  what the flight director sends every call with. The loop can only ask for a
+  change.
 - Rules for messages between missions **differ per mission**.
 - The most general shape. A simple default, with permissions that can be
   decided down to a fine grain: different people can have different settings
@@ -25,7 +27,7 @@ open for days to weeks (Nick, 28 Nov).
 The rules become a table. Each row grants one thing, to someone, somewhere,
 perhaps after something else has happened first. Rows only ever add: no row
 takes away what another gave. So an action is allowed exactly when some row
-covers it, and nothing has to decide which row wins. When the airlock allows
+covers it, and nothing has to decide which row wins. When the flight director allows
 something, it records the row that allowed it, so the logbook can always
 answer "why was this allowed, and for whom?". This is how web requests already
 work: `webRequestsGrantFor` returns the row that allowed it, not a yes.
@@ -46,7 +48,7 @@ rows](#fetch-and-web-request-rows)).
 
 Each column is a closed set of cases (a sealed class), so a row the code
 can't enforce can't be written. A new kind of permission is a code change,
-because the airlock can only enforce what it has code to check.
+because the flight director can only enforce what it has code to check.
 
 ### who
 
@@ -79,7 +81,7 @@ crossing row's `who` names the people whose words may be sent, and its
 commander is whoever edits the rules file, and since rules are live, the
 change reaches open trajectories at their next crossing.
 
-The airlock's decision on a crossing records the commander that sent it,
+The flight director's decision on a crossing records the commander that sent it,
 as its `ActorId` (an `agent:` id), beside the row's name and the
 `PersonName`s it resolved for `who` and `OkayFrom`. The `commander` field can
 change between rules versions, so the record names the agent itself, not
@@ -97,7 +99,7 @@ trajectory, as the docking station's README puts it.
   `{"atTrajectoryAddress": address}`: the one trajectory at that address.
   Some addresses exist only once someone has posted, so this row may be
   written after its trajectory is admitted. Live rules are what make it
-  reach the trajectory: the airlock reads the newest rules at every action.
+  reach the trajectory: the flight director reads the newest rules at every action.
 
 The docking station's rules file is already a table with only this column:
 `default` is an `Anywhere` row, and `byMissionAddress` holds `InMission`
@@ -110,7 +112,7 @@ doesn't know which channels are let in.
 ### Each row has a name
 
 Every row carries a `RuleName`, unique in the file, such as
-`hart-opus-anywhere`. The airlock records that name as what allowed an
+`hart-opus-anywhere`. The flight director records that name as what allowed an
 action, so "why was this allowed?" leads back to a line someone wrote, wherever
 the row was copied to.
 
@@ -123,7 +125,7 @@ the alternative, called frozen. It was turned down because a permission
 taken away has to reach the trajectories already open.
 
 Instead, the rules file is written to the logbook as a versioned entry, and
-the airlock decides each action against the newest version. It matches
+the flight director decides each action against the newest version. It matches
 `where` itself, with `missionAddress` from is_conversation_vocabulary
 0.2.1, which the docking station calls too: a trajectory's mission is its
 `containingAddress`, or its own address for a chat with no threads, the
@@ -133,10 +135,10 @@ reaches every open trajectory at its next action. The record names the version
 and the row.
 
 "Newest" means the newest rules entry **before the action's proposal in
-logbook order**, never the newest when the airlock happens to decide, so
+logbook order**, never the newest when the flight director happens to decide, so
 replaying the logbook decides the same way every time. A version is that
 entry's `EntryId`, with no counter of its own, and a decision lists it in
-`reliedOn`. The airlock keeps the newest rules in memory, updating them
+`reliedOn`. The flight director keeps the newest rules in memory, updating them
 when a rules entry passes as it follows the chain, so deciding costs a
 match over the rows, not a logbook read.
 
@@ -149,11 +151,11 @@ match over the rows, not a logbook read.
   override, which could give a mission its own programs and tools, is
   given up, since only the live grants needed to vary by mission.
 - **The rules entry is its own logbook kind**, which the sender table lets
-  only the docking station's user write. The airlock decides each action
+  only the docking station's user write. The flight director decides each action
   against the newest rules entry written before that action's proposal. The
   logbook keeps one order, so "newest" always has one answer.
 - **A row is the same row across versions when it has the same name.** At
-  each call the airlock looks up the row the decision named, by name, in
+  each call the flight director looks up the row the decision named, by name, in
   the newest version, and checks it still covers that person and those
   settings. Fixing a typo keeps every choice made under the row. Narrowing
   the row withdraws only the choices it no longer covers. Removing or
@@ -162,26 +164,25 @@ match over the rows, not a logbook read.
   `startingModel` can change between versions too.
 - **A call whose choice is withdrawn falls back and tells the person**
   (Nick, 28 Nov). It goes as the newest `startingModel`, recorded as
-  `FromStartingModel`. The airlock can't post, so its decision records
+  `FromStartingModel`. The flight director can't post, so its decision records
   that the choice was withdrawn. The program that writes the trajectory's
   posts reads that and tells the person; whether that's the loop or the
   docking station is still to settle with them. The alternative, refusing
   the call until someone chooses again, was turned down: a trajectory that
   stalls until someone happens to look is worse than one that keeps going
   on the default and says why.
-- **Readers accept the previous rules format too** (airlock-api's task 126,
-  in this batch on Nick's ruling of 28 Nov), since under live rules the
-  file changes while trajectories run.
+- **A reader reads only its own format** and refuses any other, so a table
+  written for another reader is never half read.
 - **A new version is written by an operator command**, not by watching the
   file: a one-shot command (beside `close_trajectory`) reads the file,
   reads it back strictly, and writes it as the next version. It refuses to
   write a version it can't read back. The docking station also reads the
   newest rules from the logbook rather than from the file, so it and the
-  airlock never decide on different versions.
+  flight director never decide on different versions.
 - **No rules entry yet means refuse.** The docking station writes version 1
   before it admits anything. An action with no rules entry before its
   proposal is refused, whatever it is.
-- **A newest entry the airlock can't read means refuse, not fall back.**
+- **A newest entry the flight director can't read means refuse, not fall back.**
   Skipping it to decide on the version before would bring back any grant it
   took away. Refusing everything until a readable version is written fails
   safe. The command refusing unreadable versions, and the sender table
@@ -225,7 +226,10 @@ Each kind of row is its own class, named for what it grants:
   a built file of at most the grant's bytes. Every pattern must
   carry the grant's `refusesOverwriteBy` option exactly once, with exactly
   its word, so the site refuses a write where something already is. Only
-  `createFromBuiltFileGrantFor` answers from it.
+  `createFromBuiltFileGrantFor` answers from it. The row doesn't limit the
+  file's content type: the flight director sends only a file this
+  trajectory's own run built, as the type that run's row signed. So a table
+  whose run rows build two types lets either go out under one create row.
 - `MayRunProgram(grant)`: the trajectory may run the grant's program, its
   makeup allowing it too, with stdin as the grant allows, arguments only
   its whole-number flags, in the driver's root, its stdout routed and its
@@ -256,7 +260,8 @@ Each kind of row is its own class, named for what it grants:
   a raw request would skip the shape, the pinned conversation and any okay,
   and could forge a card. `where` doesn't matter here: it says who sends a raw
   request, not which conversation it lands in. Nor do the segments after the
-  shape's base, since an API has other ways to post than the one it names. A pattern row is allowed, since it fixes the path
+  shape's base, since an API has other ways to post than the one it names. A
+  pattern row is allowed, since it fixes the path
   and its options take only listed words.
 - `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
@@ -289,7 +294,7 @@ Each kind of row is its own class, named for what it grants:
   (a pattern grant, or an any-address row) may follow one redirect to any
   of the sites of every such row covering the trajectory, under no
   account, never to the fetch's own site: an unsigned hop there would
-  reopen paths the grant had confined, and the airlock refuses that
+  reopen paths the grant had confined, and the flight director refuses that
   request. A Graph `/content` read answers with a signed download on the
   drive's SharePoint site, and a team site and a OneDrive are different
   sites, so a row lists several. The row is keyed by `where` alone and
@@ -304,7 +309,7 @@ Each kind of row is its own class, named for what it grants:
   one redirect rule per request, and joining a signed same-prefix rule to
   an unsigned one would let an outside site pick a hop that goes out
   signed. flight_rules folds the sites into `fetchGrantFor`'s answer, with
-  the rows that gave them, so the airlock copies the redirect rule whole
+  the rows that gave them, so the flight director copies the redirect rule whole
   and records why.
 - `MayFetchFromAnyAddress` and `MayMakeWebRequestsToAnyAddress` (Nick,
   3 Dec): any address, under no account, following no redirect of their
@@ -351,13 +356,14 @@ refuses it as one of:
 - `AuthorOnNoList`;
 - `NoRowCouldLetItGo`: no row covers it, or every row that does needs an
   okay only the author could give;
-- `CrossingNeedsFirst`, naming what the airlock could ask for, any one of
+- `CrossingNeedsFirst`, naming what the flight director could ask for, any one of
   which would let it go: `AskOkayFromOneOf(people)`, the people on the list
-  the row's `okayFrom` covers except the author. It names people rather than the row's `okayFrom`, so the airlock never has to
+  the row's `okayFrom` covers except the author. It names people rather than the
+  row's `okayFrom`, so the flight director never has to
   work out that the author is excluded, and never asks them.
 
 Rows only add, so the first covering row whose need has happened allows
-it, and the airlock never chooses between rows.
+it, and the flight director never chooses between rows.
 
 Call-settings rows need nothing first: the person choosing is the one
 acting.
@@ -365,14 +371,15 @@ acting.
 #### What the need rests on, and nothing records yet
 
 `crossingUnderRules` takes `okayedBy` (every account that okayed this exact
-text in the sending conversation, and how long after being asked) as an argument. Nothing in the stack
-produces it yet: the airlock has no record of an account okaying a text.
+text in the sending conversation, and how long after being asked) as an
+argument. Nothing in the stack
+produces it yet: the flight director has no record of an account okaying a text.
 
-Whatever builds it must give the airlock its own record, read from what it
+Whatever builds it must give the flight director its own record, read from what it
 saw happen, never from the crossing's proposal. The lookup trusts its
 arguments, so an `okayedBy` the agent can state is an agent okaying its own
 crossing. An okay is a person's message in the sending conversation naming
-an exact text, so the airlock must tie it to that text by content, not by
+an exact text, so the flight director must tie it to that text by content, not by
 the agent quoting it.
 
 ## The people list
@@ -407,7 +414,7 @@ relative to it, so the rules reader prefixes `people.`.
    write that kind, so the loop can't write one. An acceptance carries the
    exact settings it accepts, so a "yes" can't bind something the loop
    swapped in.
-2. The airlock reads choosers only from that kind, and asks the newest
+2. The flight director reads choosers only from that kind, and asks the newest
    rules version what it says about the choice (`choiceUnderRules`). It
    writes its decision either way:
    - `ChoiceAllowed(row, person, version)`: the account and model, the
@@ -415,17 +422,17 @@ relative to it, so the rules reader prefixes `people.`.
      changed nothing), the chooser's `ActorId`, the `PersonName` it
      resolved to, the row's name, the rules version, and the choice it
      answers. Calls then go at exactly the effort chosen, never one the
-     airlock filled in.
-   - A refusal, as a logbook entry of its own (Nick, 1 Dec): is_airlock_api's
-     `AirlockRefusedCallSettingsChoice` (kind
-     `airlock-refused-call-settings-choice`), naming the trajectory, the
+     flight director filled in.
+   - A refusal, as a logbook entry of its own (Nick, 1 Dec):
+     is_flight_director_entries'
+     `FlightDirectorRefusedCallSettingsChoice`, naming the trajectory, the
      choice entry it answers, the chooser, and a sealed `ChoiceRefusal`
      reason. Two reasons come from this package's answer:
      `ChooserOnNoList(version)` (the account is under no one on the people
      list) becomes `ChooserIsOnNoList(rules:)`, and
      `NoRowCoversChoice(person, version)` (the person is on the list, and no
      row covers the choice there) becomes `NoRowLetsPersonChoose(person,
-     rules:)`. The airlock adds its own two, `NoRulesEntry` and
+     rules:)`. The flight director adds its own two, `NoRulesEntry` and
      `UnreadableRules(entry:)`, from before there is a version to ask. A
      refused choice changes no call: calls keep going as the newest allowed
      choice, or `startingModel`.
@@ -440,7 +447,7 @@ relative to it, so the rules reader prefixes `people.`.
    `callSettingsGrantFor(…) → CallSettingsGrant?`, a sealed result:
    - `FromStartingModel`: no choice was made, and the call goes as the
      rules file's `startingModel`, granted by whoever wrote the file.
-   - `ChosenUnderRow(decision)`: the call points at the airlock's decision
+   - `ChosenUnderRow(decision)`: the call points at the flight director's decision
      on the newest choice, which already names its row. It doesn't search
      the rows again. Rows overlap (in the examples below, both
      `everyone-sonnet` and `hart-claude-anything` cover Hart choosing
@@ -449,8 +456,8 @@ relative to it, so the rules reader prefixes `people.`.
    - `WithdrawnToStartingModel(decision, version)`: the decision's row no
      longer covers the choice in the newest rules version, so the call goes
      as that version's `startingModel`, and the record says which choice
-     was withdrawn so the person can be told. The airlock records it as
-     is_airlock_api's `AirlockWithdrewCallSettingsChoice` (0.29.1).
+     was withdrawn so the person can be told. The flight director records it as
+     is_flight_director_entries' `FlightDirectorWithdrewCallSettingsChoice`.
 
    It never returns null for a model call: a withdrawn choice falls back.
    So every call's record says which applied, and "why" has one answer.
@@ -554,7 +561,7 @@ admission would then outlive its being taken away by that long, and web
 requests are the channel words most easily leave by. So these grants are
 live, and they are rows.
 
-**Live** needs only the versioned rules entry: the airlock checks each fetch
+**Live** needs only the versioned rules entry: the flight director checks each fetch
 and web request against the newest version, as it does a model call.
 
 **Rows**, rather than a live copy of today's lists, so that `where` has one
@@ -575,14 +582,14 @@ second function to match it.
 - **A refusal says the grant was withdrawn**, so the loop can tell "stop
   trying" from an ordinary refusal (the model still sees the tool, and
   will keep calling it), and the person learns why a tool that worked
-  yesterday doesn't today. When no row covers a request, the airlock takes
+  yesterday doesn't today. When no row covers a request, the flight director takes
   this trajectory's **last** Allow of the same kind (fetch, or web request)
   and matches the request against the rules version that Allow relied on.
   If a row there covers it, the refusal is `GrantWithdrawn`, naming that
   row and that Allow's entry, so the logbook itself proves it used to work.
   No row to key on survives the withdrawal, which is why the check goes by
   kind, and why the last Allow is enough: it's the rules the trajectory last
-  worked under. Every trajectory shares the rules versions, so the airlock
+  worked under. Every trajectory shares the rules versions, so the flight director
   holds each parsed version once, by its `EntryId`. Per trajectory and kind
   it remembers only two ids: the last Allow's entry, and the rules entry
   that Allow relied on. A version is dropped once no trajectory's last Allow

@@ -1,8 +1,8 @@
-/// The fixed words the airlock posts to a trajectory's own conversation when
-/// its hop count has run out, asking whether to go on: plain text holding
-/// [placeholder] exactly once, filled with the rounds the count started
-/// from. Held as the text either side of the placeholder, so a value can't
-/// lack it or carry it twice.
+/// The fixed words the flight director posts to a trajectory's own conversation
+/// when its hop count has run out, asking whether to go on: plain text holding
+/// [placeholder] exactly once, filled with the rounds the count started from.
+/// Held as the text either side of the placeholder, so a value can't lack it or
+/// carry it twice.
 final class AskWhetherToGoOnText {
   const AskWhetherToGoOnText._(this._before, this._after);
 

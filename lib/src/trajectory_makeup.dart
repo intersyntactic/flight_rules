@@ -191,7 +191,7 @@ final class TrajectoryMakeup {
   final Set<ProgramName> programsItNeeds;
 
   /// The tools the trajectory is given, by name, in the order listed. A
-  /// tool grants nothing: the airlock decides each action it proposes
+  /// tool grants nothing: the flight director decides each action it proposes
   /// against the newest rules table, so a tool whose grant is taken away is
   /// still given, and every request it makes is refused.
   final Map<ToolName, OneActionTool> givenTools;
