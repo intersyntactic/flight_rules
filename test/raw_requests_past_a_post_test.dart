@@ -209,10 +209,10 @@ void main() {
               JsonFieldName.parse('id')!: const KeptScalar(),
             })!,
           ),
-          refusesOverwriteBy: RefusesOverwriteBy.of(
+          refusesOverwriteBy: RefusesOverwriteBy(
             QueryOptionName.parse('conflict')!,
-            'fail',
-          )!,
+            QueryOptionWord.parse('fail')!,
+          ),
         )!,
         needsFirst: const NeedsNothingFirst(),
       );

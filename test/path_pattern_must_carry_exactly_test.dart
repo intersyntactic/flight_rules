@@ -8,7 +8,7 @@ void main() {
   final pattern = pinnedExactly(
     PathPattern.parse('/drives/b!D/items/01F:/{name}:/content')!,
     option,
-    'fail',
+    QueryOptionWord.parse('fail')!,
   )!;
 
   bool matches(String path) => pattern.matches(WebPath.parse(path)!);
@@ -77,7 +77,7 @@ void main() {
     final pinned = pinnedExactly(
       PathPattern.parse('/v1.0/drives/D/items/P:/{name}:/content')!,
       option,
-      'fail',
+      QueryOptionWord.parse('fail')!,
     )!;
     bool pinnedMatches(String raw) => pinned.matches(WebPath.parse(raw)!);
 
@@ -124,7 +124,7 @@ void main() {
           '/v1.0/drives/D/items/P:/{name}Budget.xlsx:/content',
         )!,
         option,
-        'fail',
+        QueryOptionWord.parse('fail')!,
       )!;
       final cut = WebPath.parse(
         '/v1.0/drives/D/items/P:/x%2Budget.xlsx:/content?$fail',
@@ -144,7 +144,7 @@ void main() {
       final colon = pinnedExactly(
         PathPattern.parse('/v1.0/drives/D/items/P:/{name}3A.txt:/content')!,
         option,
-        'fail',
+        QueryOptionWord.parse('fail')!,
       )!;
       bool pinnedTxt(String name) => colon.matches(
         WebPath.parse('/v1.0/drives/D/items/P:/${name}3A.txt:/content?$fail')!,
@@ -202,7 +202,11 @@ void main() {
         '/v1.0/drives/D/items/P:/{name}%3A/content',
       ]) {
         expect(
-          pinnedExactly(PathPattern.parse(path)!, option, 'fail'),
+          pinnedExactly(
+            PathPattern.parse(path)!,
+            option,
+            QueryOptionWord.parse('fail')!,
+          ),
           isNull,
           reason: path,
         );
@@ -213,7 +217,7 @@ void main() {
       final docxOnly = pinnedExactly(
         PathPattern.parse('/v1.0/drives/D/items/P:/{name}.docx:/content')!,
         option,
-        'fail',
+        QueryOptionWord.parse('fail')!,
       )!;
       bool docx(String name) => switch (WebPath.parse(
         '/v1.0/drives/D/items/P:/$name:/content?$fail',
@@ -246,10 +250,15 @@ void main() {
     final named = PathPattern.parse(
       '/drives/b!D/items/01F:/{name}:/content',
       queryOptions: {
-        option: QueryOptionRule.of(QueryOptionPresence.mayCarry, ['replace'])!,
+        option: QueryOptionRule.of(QueryOptionPresence.mayCarry, [
+          QueryOptionWord.parse('replace')!,
+        ])!,
       },
     )!;
-    expect(pinnedExactly(named, option, 'fail'), isNull);
+    expect(
+      pinnedExactly(named, option, QueryOptionWord.parse('fail')!),
+      isNull,
+    );
   });
 
   test('refuses to pin an option the pattern names in another case', () {
@@ -263,17 +272,15 @@ void main() {
         queryOptions: {
           QueryOptionName.parse(spelling)!: QueryOptionRule.of(
             QueryOptionPresence.mayCarry,
-            ['replace'],
+            [QueryOptionWord.parse('replace')!],
           )!,
         },
       )!;
-      expect(pinnedExactly(named, option, 'fail'), isNull, reason: spelling);
+      expect(
+        pinnedExactly(named, option, QueryOptionWord.parse('fail')!),
+        isNull,
+        reason: spelling,
+      );
     }
-  });
-
-  test('refuses a word that is not letters only', () {
-    final plain = PathPattern.parse('/drives/b!D/items/01F:/{name}:/content')!;
-    expect(pinnedExactly(plain, option, 'fail,replace'), isNull);
-    expect(pinnedExactly(plain, option, ''), isNull);
   });
 }

@@ -28,7 +28,9 @@ void main() {
     path,
     queryOptions: {
       for (final MapEntry(key: name, value: (presence, words)) in query.entries)
-        QueryOptionName.parse(name)!: QueryOptionRule.of(presence, words)!,
+        QueryOptionName.parse(name)!: QueryOptionRule.of(presence, [
+          for (final word in words) QueryOptionWord.parse(word)!,
+        ])!,
     },
   )!;
   PathPrefix prefix(String raw) => PathPrefix.parse(raw)!;

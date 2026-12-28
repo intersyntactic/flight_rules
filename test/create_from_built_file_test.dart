@@ -26,7 +26,7 @@ void main() {
     })!,
   );
   final conflict = QueryOptionName.parse('@microsoft.graph.conflictBehavior')!;
-  final refuses = RefusesOverwriteBy.of(conflict, 'fail')!;
+  final refuses = RefusesOverwriteBy(conflict, QueryOptionWord.parse('fail')!);
   PathPattern pattern(String folder) =>
       PathPattern.parse('/v1.0/drives/b!d_1/items/$folder:/{name}:/content')!;
   RuleName named(String name) => RuleName.parse(name)!;
@@ -233,10 +233,10 @@ void main() {
     });
 
     test('pinning different options share no path', () {
-      final elsewhere = RefusesOverwriteBy.of(
+      final elsewhere = RefusesOverwriteBy(
         QueryOptionName.parse('@example.ifNoneMatch')!,
-        'star',
-      )!;
+        QueryOptionWord.parse('star')!,
+      );
       expect(
         table([
           createRow('a', grantIn('01W')),
@@ -281,7 +281,7 @@ void main() {
               '/v1.0/drives/b!d_1/items/01W:/{name}:/content',
               queryOptions: {
                 conflict: QueryOptionRule.of(QueryOptionPresence.mayCarry, [
-                  'replace',
+                  QueryOptionWord.parse('replace')!,
                 ])!,
               },
             )!,
@@ -289,14 +289,6 @@ void main() {
         ),
         isNull,
       );
-    });
-  });
-
-  group('RefusesOverwriteBy.of', () {
-    test('refuses a word that is not letters only', () {
-      expect(RefusesOverwriteBy.of(conflict, ''), isNull);
-      expect(RefusesOverwriteBy.of(conflict, 'fail,replace'), isNull);
-      expect(RefusesOverwriteBy.of(conflict, 'fa il'), isNull);
     });
   });
 
