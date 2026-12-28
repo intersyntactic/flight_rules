@@ -1,6 +1,6 @@
 ## 0.34.0
 
-For r5: posts go under post shapes, on is_conversation_vocabulary ^0.17.0 and is_action_vocabulary ^0.6.0, is_model_vocabulary ^0.11.1, is_outcome_vocabulary ^0.6.0, is_web_request_vocabulary ^0.15.0, is_program_request_vocabulary ^0.9.0, is_file_request_vocabulary ^0.10.0, and is_tool_definition_vocabulary ^0.14.1, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). A connector declares each shape it draws posts in as data, and each agency signs the ones it uses into its rules. A shape's platform is an opaque `PlatformName`, which flight_rules only compares for equality. It includes everything in 0.32.1, 0.32.2, 0.33.0 and 0.33.1. The rules-file format is `v6`.
+For r5: posts go under post shapes, on is_conversation_vocabulary ^0.17.0 and is_action_vocabulary ^0.6.0, is_model_vocabulary ^0.11.1, is_outcome_vocabulary ^0.6.0, is_web_request_vocabulary ^0.15.0, is_program_request_vocabulary ^0.9.0, is_file_request_vocabulary ^0.10.0, and is_tool_definition_vocabulary ^0.14.1, on is_tool_expression_vocabulary ^0.4.0 (also the dev dependency). A connector declares each shape it draws posts in as data, and each agency signs the ones it uses into its rules. A shape's platform is an opaque `PlatformName`, which flight_rules only compares for equality. It includes everything in 0.32.1, 0.32.2, 0.33.0, 0.33.1 and 0.33.2. The rules-file format is `v6`.
 
 - **Breaking:** a rules table holds `postShapes`, a map from a `PostShapeName` to a `PostShape`, and `RulesTable.of` takes them. Rules tables are format `v6`, and a reader refuses `v5`.
 - **Breaking:** `MayPost(goesAs, shape)` replaces `MayPostThroughDriver`. It goes as an account, never nobody, and names one of the table's shapes. Wire: `{"kind": "post", "goesAs": …, "shape": "<name>"}`.
@@ -23,6 +23,10 @@ For r5: posts go under post shapes, on is_conversation_vocabulary ^0.17.0 and is
 - **Breaking:** `ToTrajectoryConversation` is gone, so no web-request grant lets a post out, and `webRequestsGrantFor` takes no `postEndpoint`.
 - **Breaking:** denials: `PostDoesNotFitEndpoint` is `DrawingDoesNotFitShape` (`drawingDoesNotFitShape`), and `NoDriverForPostEndpoint` is gone. New: `PostTooLongForShape(maxMessages, maxUnitsPerMessage)`, whose words give the agent the shape's limits, and `ShapeNotDrawnByConnector(shape)`, for a connector that refused to draw.
 - **Breaking:** a `ParameterName` or `RecordKey` built in Dart refuses a lone surrogate or a noncharacter, which JSON never carried, and their `.limits` is `.rules`. A refusal of tool text reads `text ${Text.rules}, at: …`. This package names neither.
+
+## 0.33.2
+
+- **Security:** a create row's no-overwrite option could be passed. A byte-order mark (`%EF%BB%BF`) before the option's name or its word still matched, because Dart's decoder drops a leading one, while the site was sent it. A site that ignores an option it doesn't know could then replace a file the row only lets be created. The mark is now kept, in queries and in path literals, so such a request matches no pattern, and a pinned word must be spelled exactly as written. Fetch rows had the same gap for `$select`; what they keep of an answer was never affected.
 
 ## 0.33.1
 
