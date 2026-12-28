@@ -693,11 +693,11 @@ enum _NeedsWord { nothing }
 
 enum _NeedsCase { okayFrom }
 
-/// One row of a [RulesTable]: it grants one thing, [where], under its
-/// [name]. Each kind carries only the columns it uses, so a row the airlock
+/// One row of a [RulesTable]: it grants one thing, [where], under its [name].
+/// Each kind carries only the columns it uses, so a row the flight director
 /// couldn't enforce can't be built: a fetch row names no person, and a
-/// call-settings row needs nothing first, since the person choosing is the
-/// one acting.
+/// call-settings row needs nothing first, since the person choosing is the one
+/// acting.
 sealed class Rule {
   const Rule(this.name, this.where);
 
@@ -981,8 +981,8 @@ final class MaySendToMission extends Rule {
 
 /// A row that lets a trajectory act, and says what must happen before each
 /// action it covers goes. A row a person acts under ([MayChooseCallSettings])
-/// or that is no action of its own ([MayFollowRedirect],
-/// [MayPostApprovalCard], [MayStream]) isn't one, so none of those can need an okay.
+/// or that is no action of its own ([MayFollowRedirect], [MayPostApprovalCard],
+/// [MayStream]) isn't one, so none of those can need an okay.
 sealed class RuleThatMayNeedOkay extends Rule {
   const RuleThatMayNeedOkay(super.name, super.where, this.needsFirst);
 
@@ -1365,11 +1365,11 @@ final class MayRunProgram extends RuleThatMayNeedOkay {
   });
 }
 
-/// How [a] and [b] could both grant one fetch, one web request, one
-/// creation from a built file, or one run, for a trajectory both cover:
-/// `could grant the same request` to an address both reach, or `names the
-/// same program`. Null when they can't. Fetch and web-request rows going as different [GoesAs] never
-/// compete, since a request names the one it goes as; two creation rows
+/// How [a] and [b] could both grant one fetch, one web request, one creation
+/// from a built file, or one run, for a trajectory both cover: `could grant the
+/// same request` to an address both reach, or `names the same program`. Null
+/// when they can't. Fetch and web-request rows going as different [GoesAs]
+/// never compete, since a request names the one it goes as; two creation rows
 /// compete whoever they go as, since their lookup answers with the account.
 String? _clashBetween(Rule a, Rule b) {
   if (!_couldCoverOneTrajectory(a.where, b.where)) return null;
@@ -1387,9 +1387,9 @@ String? _clashBetween(Rule a, Rule b) {
 }
 
 /// Whether [a] and [b] are both post rows, both approval-card rows, or both
-/// stream rows, that could cover one trajectory with shapes that fit the same endpoints, so either could grant one
-/// post. They compete whatever each goes as, since a post names no account
-/// before it is granted.
+/// stream rows, that could cover one trajectory with shapes that fit the same
+/// endpoints, so either could grant one post. They compete whatever each goes
+/// as, since a post names no account before it is granted.
 bool _couldGrantOnePost(Rule a, Rule b, Map<PostShapeName, PostShape> shapes) {
   if ((a, b)
       case (MayPost(shape: final x), MayPost(shape: final y)) ||
@@ -1815,15 +1815,15 @@ final class RulesTable {
     this._rowsByName,
   ) : postShapes = Map.unmodifiable(postShapes);
 
-  /// The table, or null when two of [rules] share a name, one names a
-  /// person not on [people], two could grant one fetch, web request or
-  /// creation from a built file, a post row names a shape not in
-  /// [postShapes] or one that draws cards, a card row names any other, a row
-  /// needs an okay no one on [people] could give, a stream row's shapes don't
-  /// draw one stream, a stream row could cover a trajectory whose posts need
-  /// an okay, or a fetch or web-request row could post past a shape; or when two post rows, two card rows or two stream rows
-  /// could cover one trajectory with shapes that fit the same
-  /// endpoints.
+  /// The table, or null when two of [rules] share a name, one names a person
+  /// not on [people], two could grant one fetch, web request or creation from a
+  /// built file, a post row names a shape not in [postShapes] or one that draws
+  /// cards, a card row names any other, a row needs an okay no one on [people]
+  /// could give, a stream row's shapes don't draw one stream, a stream row
+  /// could cover a trajectory whose posts need an okay, or a fetch or
+  /// web-request row could post past a shape; or when two post rows, two card
+  /// rows or two stream rows could cover one trajectory with shapes that fit
+  /// the same endpoints.
   static RulesTable? of({
     required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,
@@ -2104,8 +2104,8 @@ final class RulesVersion {
     return NoRowCoversChoice(person, entry);
   }
 
-  /// What the next model call of a trajectory at [at] goes as, given the
-  /// airlock's [newestAllowedChoice]: its decision, the row that decision
+  /// What the next model call of a trajectory at [at] goes as, given the flight
+  /// director's [newestAllowedChoice]: its decision, the row that decision
   /// named, who chose, and what.
   ///
   /// The row is looked up by name in this version, never searched for
@@ -2184,8 +2184,8 @@ final class RulesVersion {
   /// [savingToFileGrantFor] answers from it, so a plain fetch there is
   /// refused.
   ///
-  /// [keeps] is the row's rule for what of the response comes back, which
-  /// the airlock copies whole into the granted request. Whether it pairs
+  /// [keeps] is the row's rule for what of the response comes back, which the
+  /// flight director copies whole into the granted request. Whether it pairs
   /// with what the fetch proposed to keep is checked there, by
   /// `GrantedRequest.under`, the one place that rule lives.
   GrantUnderRules<FetchGrant>? fetchGrantFor(
@@ -2471,12 +2471,16 @@ final class RulesVersion {
   ///
   /// It answers only this kind of write: neither [webRequestsGrantForMethod]
   /// nor [fetchGrantFor] answers from such a row, and this answers from no
-  /// other. The caller refuses a proposal going as anyone but [account],
-  /// and grants it only by is_web_request_vocabulary's grant for a built
-  /// file, which follows no redirect. At most one row answers, since a [RulesTable]
+  /// other. The caller refuses a proposal going as anyone but [account], and
+  /// grants it only by is_web_request_vocabulary's grant for a built file,
+  /// which follows no redirect. At most one row answers, since a [RulesTable]
   /// holds no two that could. Every path a row reaches carries its
   /// [GrantToCreateFromBuiltFile.refusesOverwriteBy], so the site refuses a
   /// write where a document already is rather than replacing it.
+  ///
+  /// It says nothing of the file's content type. The caller checks that this
+  /// trajectory's own run built that file as the type its [MayRunProgram] row
+  /// signed.
   GrantUnderRules<CreateFromBuiltFileGrant>? createFromBuiltFileGrantFor(
     Origin site,
     WebPath path, {
@@ -2539,15 +2543,15 @@ final class RulesVersion {
   /// trajectory's own conversation takes a post, and when that endpoint is
   /// on another platform than [at]'s address.
   ///
-  /// The one [MayPost] row covering [at] whose shape fits the endpoint
-  /// answers: a shape of its platform pinning exactly the names it holds,
-  /// and only when the shape admits the values too. The table holds at
-  /// most one such row, so no order among rows decides the shape. A row going as a
-  /// named account answers only when that account is in no pool; one going
-  /// as a pool's leased bot answers with the bot in [leasedNow], and not at
-  /// all when there is none. `to` is [at]'s endpoint, which the caller
-  /// reads with its address from the relay's vouched admission of the event
-  /// that started the trajectory, never from what the agent proposes.
+  /// The one [MayPost] row covering [at] whose shape fits the endpoint answers:
+  /// a shape of its platform pinning exactly the names it holds, and only when
+  /// the shape admits the values too. The table holds at most one such row, so
+  /// no order among rows decides the shape. A row going as a named account
+  /// answers only when that account is in no pool; one going as a pool's leased
+  /// bot answers with the bot in [leasedNow], and not at all when there is
+  /// none. `to` is [at]'s endpoint, which the caller reads with its address
+  /// from the relay's vouched admission of the event that started the
+  /// trajectory, never from what the agent proposes.
   ///
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers. [leasedNow] is each bot this trajectory
@@ -2683,24 +2687,24 @@ final class RulesVersion {
         ),
       };
 
-  /// What this version says about words of [author]'s person, from a
-  /// trajectory at [at], crossing to the mission at [mission]:
-  /// [CrossingAllowed] under the first covering row whose need has
-  /// happened; or refused as [AuthorOnNoList], [NoRowCouldLetItGo], or
-  /// [CrossingNeedsFirst], which names what the airlock could ask for. Rows
-  /// only add, so a crossing goes when any covering row's need is met.
-  /// [mission] is the target's mission address, as [missionAddress] gives
-  /// it, never the address of one trajectory in it.
+  /// What this version says about words of [author]'s person, from a trajectory
+  /// at [at], crossing to the mission at [mission]: [CrossingAllowed] under the
+  /// first covering row whose need has happened; or refused as
+  /// [AuthorOnNoList], [NoRowCouldLetItGo], or [CrossingNeedsFirst], which
+  /// names what the flight director could ask for. Rows only add, so a crossing
+  /// goes when any covering row's need is met. [mission] is the target's
+  /// mission address, as [missionAddress] gives it, never the address of one
+  /// trajectory in it.
   ///
   /// [okayedBy] is every account that okayed this exact text in the sending
-  /// conversation, and how long after being asked each did. An okay counts
-  /// for a row only within its [NeedsOkayFrom.answerWithin]. A row needing an okay is met by one from an account whose person its
-  /// [NeedsOkayFrom.who] covers. An account on no one's list okays nothing,
-  /// and nor does the author's own person under any of their accounts, so a
-  /// row needing an okay always needs someone else's. An allowed crossing
-  /// names, for an okay, every person whose okay that row counts, so the
-  /// logbook says on whose say-so the words went, whatever order the okays
-  /// came in.
+  /// conversation, and how long after being asked each did. An okay counts for
+  /// a row only within its [NeedsOkayFrom.answerWithin]. A row needing an okay
+  /// is met by one from an account whose person its [NeedsOkayFrom.who] covers.
+  /// An account on no one's list okays nothing, and nor does the author's own
+  /// person under any of their accounts, so a row needing an okay always needs
+  /// someone else's. An allowed crossing names, for an okay, every person whose
+  /// okay that row counts, so the logbook says on whose say-so the words went,
+  /// whatever order the okays came in.
   CrossingUnderRules crossingUnderRules({
     required ActorId author,
     required TrajectoryAddress? at,
@@ -2764,10 +2768,10 @@ final class RulesVersion {
   };
 }
 
-/// What a rules [version] says about a call-settings choice:
-/// [ChoiceAllowed], or refused as [ChooserOnNoList] or [NoRowCoversChoice].
-/// The airlock records a refusal as well as an allowed choice, so the person
-/// can be told why.
+/// What a rules [version] says about a call-settings choice: [ChoiceAllowed],
+/// or refused as [ChooserOnNoList] or [NoRowCoversChoice]. The flight director
+/// records a refusal as well as an allowed choice, so the person can be told
+/// why.
 sealed class ChoiceUnderRules {
   const ChoiceUnderRules(this.version);
 
@@ -2802,8 +2806,8 @@ final class NoRowCoversChoice extends ChoiceUnderRules {
 
 /// What a rules [version] says about a person's words crossing to another
 /// mission: [CrossingAllowed], or refused as [AuthorOnNoList],
-/// [NoRowCouldLetItGo] or [CrossingNeedsFirst]. The airlock can tell the
-/// person which, and ask for what a [CrossingNeedsFirst] names.
+/// [NoRowCouldLetItGo] or [CrossingNeedsFirst]. The flight director can tell
+/// the person which, and ask for what a [CrossingNeedsFirst] names.
 sealed class CrossingUnderRules {
   const CrossingUnderRules(this.version);
 
@@ -2844,8 +2848,9 @@ final class NoRowCouldLetItGo extends CrossingUnderRules {
   final PersonName author;
 }
 
-/// Not yet: rows cover the crossing, and none's need has happened. Any one
-/// of [asks] would let it go, so the airlock may ask for one and ask again.
+/// Not yet: rows cover the crossing, and none's need has happened. Any one of
+/// [asks] would let it go, so the flight director may ask for one and ask
+/// again.
 final class CrossingNeedsFirst extends CrossingUnderRules {
   const CrossingNeedsFirst._(this.author, this.asks, super.version);
 
@@ -2855,7 +2860,7 @@ final class CrossingNeedsFirst extends CrossingUnderRules {
   final Set<CrossingAsk> asks;
 }
 
-/// Something the airlock can ask for that would let a crossing go:
+/// Something the flight director can ask for that would let a crossing go:
 /// [AskOkayFromOneOf] some people.
 sealed class CrossingAsk {
   const CrossingAsk();
@@ -2887,7 +2892,7 @@ final class AskOkayFromOneOf extends CrossingAsk {
 /// What a model call goes as, and why: [FromStartingModel] when no one
 /// chose, [ChosenUnderRow] when the newest choice still stands, or
 /// [WithdrawnToStartingModel] when the rules no longer cover it. [D] is the
-/// airlock's decision on a choice, which already names its row.
+/// flight director's decision on a choice, which already names its row.
 sealed class CallSettingsGrant<D> {
   const CallSettingsGrant();
 }

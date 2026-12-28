@@ -80,7 +80,7 @@ final class AllowedByRow extends AllowedByRowOrPerson implements AllowedRunBy {
 
 /// The starting model of the rules version written as [rules]: granted by
 /// whoever wrote the rules, not by a row. Only a model call is allowed by
-/// it, through its [CallSettingsGranted].
+/// it.
 final class AllowedByStartingModel extends AllowedBy {
   const AllowedByStartingModel({required this.rules});
 
@@ -516,7 +516,7 @@ final class RefusedByPerson extends DenialReason {
   DecidedBy get by => DecidedBy.person;
 }
 
-/// Why the airlock refused a settings choice: [ChooserIsOnNoList],
+/// Why the flight director refused a settings choice: [ChooserIsOnNoList],
 /// [NoRowLetsPersonChoose], or, as for any action, [NoRulesEntry] or
 /// [UnreadableRules].
 sealed class ChoiceRefusal {
@@ -556,7 +556,7 @@ final class NoRowLetsPersonChoose extends ChoiceRefusal {
   String get why => 'no rule lets ${person.value} choose these settings';
 }
 
-/// One of the two texts a [ModelRequestFromPieces] names.
+/// One of the two texts a model request written in pieces names.
 enum TextOfModelRequest { systemPrompt, request }
 
 /// A model call refused because an entry it names, [entry], is not as

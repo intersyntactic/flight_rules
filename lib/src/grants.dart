@@ -64,8 +64,8 @@ final class GrantToFetch {
   final WhereFetchesReadFrom from;
   final GoesAs goesAs;
 
-  /// What of a response's body reaches the trajectory, which the airlock
-  /// copies whole into the granted request.
+  /// What of a response's body reaches the trajectory, which the flight
+  /// director copies whole into the granted request.
   final ResponseBodyRule keeps;
 
   /// How many bytes a fetch may save to a file; null when no fetch under
@@ -605,8 +605,8 @@ AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
 }
 
 /// Who a request to a granted address goes as: a [GoesAsAccount], a
-/// [GoesAsBotLeasedFrom], or [GoesAsNobody]. Never null, so "no account" cannot be read as "any
-/// account", here or on the wire.
+/// [GoesAsBotLeasedFrom], or [GoesAsNobody]. Never null, so "no account" cannot
+/// be read as "any account", here or on the wire.
 sealed class GoesAs {
   const GoesAs();
 
@@ -659,10 +659,11 @@ final class GoesAsAccount extends GoesAs {
 }
 
 /// Requests go as the account of the bot this trajectory leases from [pool],
-/// whichever bot that is when the request is decided. A row is written
-/// before any bot is leased, and covers every trajectory its `where` covers,
-/// so a grant can't name the bot; granting every bot in the pool would let one trajectory
-/// post as another's. With no lease from [pool], the grant matches nothing.
+/// whichever bot that is when the request is decided. A row is written before
+/// any bot is leased, and covers every trajectory its `where` covers, so a
+/// grant can't name the bot; granting every bot in the pool would let one
+/// trajectory post as another's. With no lease from [pool], the grant matches
+/// nothing.
 final class GoesAsBotLeasedFrom extends GoesAs {
   const GoesAsBotLeasedFrom(this.pool);
 

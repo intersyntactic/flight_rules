@@ -4,15 +4,15 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// segments, each a literal or a `{name}`, and the query options it may
 /// or must carry.
 ///
-/// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`.
-/// A literal segment is compared decoded, as [PathPrefix] compares them,
-/// so `01F%3A` is `01F:`; except in a create row, whose patterns are
-/// spelled with no escape and match literals, the suffix after `{name}` and
-/// the name's own escaping as written (see `pinnedExactly`). `{name}` is one segment naming one thing in the
-/// place the literals before it lead to, never a way past it: once decoded,
-/// a name [PathSegment.parse] accepts. It may end in a
-/// fixed literal suffix, as `{name}:` does. There is no wildcard and no
-/// "any depth", so a pattern reaches exactly the paths it spells.
+/// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`. A
+/// literal segment is compared decoded, as [PathPrefix] compares them, so
+/// `01F%3A` is `01F:`; except in a create row, whose patterns are spelled with
+/// no escape and match literals, the suffix after `{name}` and the name's own
+/// escaping as written (see `pinnedExactly`). `{name}` is one segment naming
+/// one thing in the place the literals before it lead to, never a way past it:
+/// once decoded, a name [PathSegment.parse] accepts. It may end in a fixed
+/// literal suffix, as `{name}:` does. There is no wildcard and no "any depth",
+/// so a pattern reaches exactly the paths it spells.
 final class PathPattern {
   const PathPattern._(
     this.path,

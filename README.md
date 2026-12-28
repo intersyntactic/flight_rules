@@ -3,7 +3,7 @@
 A trajectory's flight rules, in two parts:
 
 - the **rules table**, which is live: what may leave this machine, to where,
-  as whom, and which call settings each person may choose. The airlock
+  as whom, and which call settings each person may choose. The flight director
   decides every action against the newest version, so a grant taken away
   reaches trajectories already open.
 - the **makeup** a trajectory is fixed with when it is admitted: whether its
@@ -63,7 +63,7 @@ final table = RulesTable.of(
 final newest = RulesVersion(rulesEntryId, table!);
 ```
 
-The columns are closed sets, so a row the airlock couldn't enforce can't
+The columns are closed sets, so a row the flight director couldn't enforce can't
 be written:
 
 - **who**: `Anyone` on the people list, or one `Person`. An account on no
@@ -107,10 +107,10 @@ it and the version, so the logbook can say why something was allowed:
   people (never the author, whose own okay never counts).
 - `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
-  while the row the airlock's decision named, looked up again by name,
+  while the row the flight director's decision named, looked up again by name,
   still covers the choice; `WithdrawnToStartingModel` when it doesn't, so
   the call falls back and the person can be told. Each names the version
-  it was decided under. Generic over the airlock's decision type, which
+  it was decided under. Generic over the flight director's decision type, which
   this package can't name.
 - `fetchGrantFor`, `savingToFileGrantFor`, `webRequestsGrantForMethod`,
   `createFromBuiltFileGrantFor`, `runGrantFor` and `postGrantFor`, as
@@ -150,20 +150,20 @@ newest.postGrantFor(
 A request names the one grant it goes as: nobody, an account by name, or
 whichever bot a pool has leased the trajectory. Only a row going as exactly
 that answers it, and a pooled bot is never granted by name. For a request
-going as a pool's leased bot, the airlock sends it as the bot that pool
+going as a pool's leased bot, the flight director sends it as the bot that pool
 has leased the trajectory, and refuses it when there is none.
 
 Each grant method returns the row that allowed the request and its version,
-not just yes or no, so the airlock can record why it was allowed. It
+not just yes or no, so the flight director can record why it was allowed. It
 returns too the `redirects` the request may
-follow, is_web_request_vocabulary's `RedirectRule`, which the airlock hands
+follow, is_web_request_vocabulary's `RedirectRule`, which the flight director hands
 to the driver in the `GrantedRequest`. It is the grant's own limit carried
 whole, never one cut from the request's path: an addresses-under grant
 gives `RedirectsStayUnder` its own prefix; a post grant, the endpoint's
 own prefix; a pattern grant and an any-address row, `FollowsNoRedirect`,
 unless `MayFollowRedirect` rows cover the trajectory, when it is one
 redirect to any of their sites. `fetchGrantFor` also answers
-`redirectRows`, the rows that gave the redirect, so the airlock can record
+`redirectRows`, the rows that gave the redirect, so the flight director can record
 them. An account in `pooled` is
 never granted by name, so no rules, old or new, can let a trajectory post
 as a bot leased to another.
@@ -310,7 +310,7 @@ as a bot leased to another.
   `"keeps"` beside `from` or `to` and `goesAs`, and an any-address row
   beside its `kind`. It is required, so no row keeps the whole body without
   saying so. `fetchGrantFor` and `webRequestsGrantFor` answer the row's
-  rule as `keeps`, and the airlock copies it whole into the granted
+  rule as `keeps`, and the flight director copies it whole into the granted
   request, where `GrantedRequest.under` refuses one that doesn't pair with
   what the request proposed to keep. An allowlist names fields, not what
   they hold, and one name can mean two things: a Graph listing's `url`
@@ -377,7 +377,7 @@ grants limit only the web driver.
 `givenTools` are is_tool_definition_vocabulary `OneActionTool`s, written
 inline, so the admission that starts a trajectory records exactly what it
 was given, keyed by `ToolName` in the order listed. A tool grants nothing:
-the airlock decides each action it proposes against the newest rules
+the flight director decides each action it proposes against the newest rules
 table, so a tool whose grant is taken away is still given, and every
 request it makes is refused.
 
