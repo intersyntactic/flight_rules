@@ -182,7 +182,12 @@ them.
   as in `{name}:`. A pattern may hold one `{folders}`: any number of
   segments, none included, each what a bare `{name}` takes, after literals
   only and before a `{name}`. So `/items/ROOT:/{folders}/{name}.docx:/content`
-  reaches a file in ROOT or in any folder under it, and nothing else. There is
+  reaches a file in ROOT or in any folder under it, and nothing else. **On
+  Graph, the literal before `{folders}` must end in `:`**, as `ROOT:` does:
+  Graph reads what follows as folder names only after that colon. Without it,
+  `/items/{folders}/{name}` also matches `/items/X/permissions` and every other
+  item in the drive. This package can't tell, so it is the operator's sign-off.
+  There is
   no other wildcard; a literal can't hold a `*`, so no pattern reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and
   each with a comma-separated list of words drawn from the option's own
@@ -341,8 +346,8 @@ them.
   values too: the shape, `to` (the endpoint
   itself), the account, the row and the version. The flight director
   passes these to `GrantToPost.of` and records the shape's id. The reader
-  refuses a table where a web-request row, a fetch row under a prefix or a
-  row creating from a built file reaches where a row posts, streams or
+  refuses a table where a web-request row, a fetch row under a prefix or by a
+  pattern holding `{folders}`, or a row creating from a built file reaches where a row posts, streams or
   shows a card as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.

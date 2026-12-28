@@ -64,6 +64,12 @@ drive's root. Nothing broader is offered, and nothing broader is needed.
 - A pattern holds **at most one** `{folders}` hole.
 - It comes **after at least one literal segment**, which is the fixed root
   item, and **before the `{name}` segment**. It is never first and never last.
+- **On Graph, the literal before it must end in `:`**, as `ROOT:` does. Graph
+  reads what follows as folder names only after that colon. Without it the hole
+  takes Graph's own words and other items' ids: `/items/{folders}/{name}`
+  matches `/items/X/permissions`, and `/items/ROOT/{folders}/{name}` matches
+  `/items/ROOT/permissions/abc`. The reader accepts such a pattern, since this
+  package knows no site's words, so it is the operator's sign-off.
 - Each segment it matches gets exactly `{name}`'s check, with no suffix:
   - `PathSegment.parse` on the decoded form;
   - spelled as `PathSegment.encoded`, in a create row where literals match as

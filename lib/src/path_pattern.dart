@@ -231,9 +231,9 @@ final class PathPattern {
             false),
   );
 
-  /// Whether some path this pattern matches lies under [prefix], as
-  /// [PathPrefix.covers] decides: it goes past the prefix's segments, and
-  /// each of them is one this pattern's segment there matches.
+  /// Whether some path this pattern matches lies under [prefix], taking
+  /// literals that differ only in case as one, since some sites do: it goes
+  /// past the prefix's segments, and each is one this pattern allows there.
   bool reachesUnder(PathPrefix prefix) {
     final under = decodedSegments(prefix);
     final from = math.max(_fewest, under.length + 1);
@@ -243,7 +243,7 @@ final class PathPattern {
       final segments = _segmentsFor(length);
       return segments != null &&
           Iterable<int>.generate(under.length)
-              .every((i) => segments[i].matches(under[i]));
+              .every((i) => segments[i].sharesAValueWith(_Literal(under[i])));
     });
   }
 
@@ -306,6 +306,10 @@ PathPattern? pinnedExactly(
 /// pinned pattern matches as written, so an escaped `:` there would allow
 /// only the escaped form; a create row spells its literals plainly.
 bool spellsAnEscape(PathPattern pattern) => pattern.path.contains('%');
+
+/// Whether [pattern] holds a `{folders}`, so it reaches any depth under its
+/// fixed place, as a prefix does.
+bool holdsFolders(PathPattern pattern) => pattern._foldersAt >= 0;
 
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
