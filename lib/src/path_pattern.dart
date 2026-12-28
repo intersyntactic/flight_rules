@@ -558,13 +558,13 @@ List<String> decodedSegments(PathPrefix prefix) {
   ];
 }
 
-/// Whether some path lies under both [a] and [b]: one's segments start
-/// the other's.
+/// Whether some path lies under both [a] and [b], one's segments starting
+/// the other's, taking what differs only in case as one, since some sites do.
 bool prefixesMeet(PathPrefix a, PathPrefix b) {
   final (first, second) = (decodedSegments(a), decodedSegments(b));
   final both = first.length < second.length ? first.length : second.length;
   for (var i = 0; i < both; i++) {
-    if (first[i] != second[i]) return false;
+    if (first[i].toLowerCase() != second[i].toLowerCase()) return false;
   }
   return true;
 }
