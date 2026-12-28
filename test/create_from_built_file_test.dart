@@ -128,6 +128,22 @@ void main() {
       );
     });
 
+    test('refuses an invisible mark before the option or its word', () {
+      const mark = '%EF%BB%BF';
+      const option = '%40microsoft.graph.conflictBehavior';
+      expect(lookUp('$report?$option=fail'), isNotNull);
+      for (final query in [
+        '$mark$option=fail',
+        '$option=${mark}fail',
+        '$option=fail$mark',
+        '$mark$mark$option=fail',
+      ]) {
+        final raw = '$report?$query';
+        expect(WebPath.parse(raw), isNotNull, reason: 'it can be sent: $raw');
+        expect(lookUp(raw), isNull, reason: raw);
+      }
+    });
+
     test('refuses another site, folder or depth', () {
       expect(lookUp('$report?$refusesToReplace', site: other), isNull);
       expect(

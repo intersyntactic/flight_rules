@@ -1207,6 +1207,26 @@ void main() {
   });
 
   group('a path pattern', () {
+    test('keeps an invisible mark that starts a part of a request', () {
+      final select = QueryOptionName.parse(r'$select')!;
+      final pattern = PathPattern.parse(
+        '/a/b',
+        queryOptions: {
+          select: QueryOptionRule.of(QueryOptionPresence.mustCarry, ['name'])!,
+        },
+      )!;
+      bool matches(String raw) => pattern.matches(WebPath.parse(raw)!);
+      expect(matches(r'/a/b?$select=name'), isTrue);
+      for (final raw in [
+        r'/a/b?%EF%BB%BF$select=name',
+        r'/a/b?$select=%EF%BB%BFname',
+        r'/a/%EF%BB%BFb?$select=name',
+        r'/%EF%BB%BFa/b?$select=name',
+      ]) {
+        expect(matches(raw), isFalse, reason: raw);
+      }
+    });
+
     test('spells its segments exactly, with no wildcard or any depth', () {
       for (final raw in [
         '/a/{name}',
