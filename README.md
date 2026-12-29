@@ -95,20 +95,21 @@ Every lookup is on a `RulesVersion` and answers with the row that allowed
 it and the version, so the logbook can say why something was allowed:
 
 - `choiceUnderRules(chooser:, at:, settings:, effortChosen:)`: what the
-  version says about a call-settings choice. `ChoiceAllowed` names the
-  first row that lets the chooser's person choose those settings there; a
+  version says about a call-settings choice. `ChoiceAllowed` names
+  every row that lets the chooser's person choose those settings there; a
   refusal says why: `ChooserOnNoList`, or `NoRowCoversChoice` naming the
   person. Each names the version, since a refusal is recorded too.
 - `crossingUnderRules(author:, at:, mission:, okayedBy:)`: what the
   version says about a person's words crossing to another mission.
-  `CrossingAllowed` names the row, the need met and every person whose
-  okay counted; a refusal is `AuthorOnNoList`, `NoRowCouldLetItGo`, or
+  `CrossingAllowed` names every row that lets them go now, each with the need
+  met and every person whose okay counted; a refusal is `AuthorOnNoList`, `NoRowCouldLetItGo`, or
   `CrossingNeedsFirst` naming what to ask for: an okay from one of some
   people (never the author, whose own okay never counts).
 - `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
-  while the row the flight director's decision named, looked up again by name,
-  still covers the choice; `WithdrawnToStartingModel` when it doesn't, so
+  while any row the flight director's decision named, looked up again by name,
+  still covers the choice, naming those that do; `WithdrawnToStartingModel`
+  when none does, or the chooser's account is no longer that person's, so
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the flight director's decision type, which
   this package can't name.

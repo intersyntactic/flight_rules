@@ -508,7 +508,7 @@ void main() {
     );
     final inFinance = trajectoryAt(financeThread, finance);
 
-    test('finds the first row covering the person, under any account', () {
+    test('names every row covering the choice, under any account', () {
       for (final account in [hartSlack, hartTeams]) {
         expect(
           rules.choiceUnderRules(
@@ -518,7 +518,7 @@ void main() {
             effortChosen: Effort.max,
           ),
           isA<ChoiceAllowed>()
-              .having((c) => c.row, 'row', row('hart-claude-anything'))
+              .having((c) => c.rows, 'rows', {row('hart-claude-anything')})
               .having((c) => c.person, 'person', person('hart'))
               .having((c) => c.version, 'version', entry(1)),
         );
@@ -535,11 +535,9 @@ void main() {
       );
       expect(
         leeOpus(inFinance),
-        isA<ChoiceAllowed>().having(
-          (c) => c.row,
-          'row',
+        isA<ChoiceAllowed>().having((c) => c.rows, 'rows', {
           row('lee-opus-in-finance'),
-        ),
+        }),
       );
       expect(
         leeOpus(trajectoryAt(legal, null)),
@@ -564,14 +562,16 @@ void main() {
     group('at each call', () {
       ({
         String decision,
-        RuleName row,
+        Set<RuleName> rows,
+        PersonName person,
         ActorId chooser,
         ModelAndAccount settings,
         Effort effortChosen,
       })
       leeChoseOpus() => (
         decision: 'decision-1',
-        row: row('lee-opus-in-finance'),
+        rows: {row('lee-opus-in-finance')},
+        person: person('lee'),
         chooser: leeSlack,
         settings: opusUnderClaude,
         effortChosen: Effort.medium,
@@ -605,13 +605,107 @@ void main() {
         );
       });
 
-      test('looks the row up by name, never searching again', () {
+      test('looks the rows up by name, never searching again', () {
         // A wider row covering the same choice doesn't stand in for the
         // decision's row once that is gone.
         final grant = grantUnder(
           table([choose('lee-anything', who: Person(person('lee')))]),
         );
         expect(grant, isA<WithdrawnToStartingModel<String>>());
+      });
+
+      test('stands while any row that allowed it still does, whatever the '
+          'order of the rows', () {
+        final everyone = choose(
+          'everyone-opus',
+          models: OneOfModels.of([opus])!,
+        );
+        final lee = choose('lee-anything', who: Person(person('lee')));
+        for (final both in [
+          [everyone, lee],
+          [lee, everyone],
+        ]) {
+          final allowed = RulesVersion(entry(1), table(both)).choiceUnderRules(
+            chooser: leeSlack,
+            at: inFinance,
+            settings: opusUnderClaude,
+            effortChosen: Effort.medium,
+          );
+          expect(
+            allowed,
+            isA<ChoiceAllowed>().having((c) => c.rows, 'rows', {
+              row('everyone-opus'),
+              row('lee-anything'),
+            }),
+          );
+          CallSettingsGrant<String> under(List<Rule> newest) =>
+              RulesVersion(entry(2), table(newest)).callSettingsGrantFor(
+                newestAllowedChoice: (
+                  decision: 'decision-1',
+                  rows: switch (allowed) {
+                    ChoiceAllowed(:final rows) => rows,
+                    ChooserOnNoList() || NoRowCoversChoice() => const {},
+                  },
+                  person: person('lee'),
+                  chooser: leeSlack,
+                  settings: opusUnderClaude,
+                  effortChosen: Effort.medium,
+                ),
+                at: inFinance,
+              );
+          expect(
+            under([lee]),
+            isA<ChosenUnderRow<String>>().having((g) => g.rows, 'rows', {
+              lee.name,
+            }),
+          );
+          expect(
+            under([everyone]),
+            isA<ChosenUnderRow<String>>().having((g) => g.rows, 'rows', {
+              everyone.name,
+            }),
+          );
+          expect(under([]), isA<WithdrawnToStartingModel<String>>());
+        }
+      });
+
+      test("falls back when the chooser's account is now another person's, "
+          'though a row for anyone still covers them', () {
+        final everyone = choose(
+          'everyone-opus',
+          models: OneOfModels.of([opus])!,
+        );
+        CallSettingsGrant<String> on(PersonAccounts people) =>
+            RulesVersion(
+              entry(2),
+              table([everyone], on: people),
+            ).callSettingsGrantFor(
+              newestAllowedChoice: (
+                decision: 'decision-1',
+                rows: {everyone.name},
+                person: person('lee'),
+                chooser: leeSlack,
+                settings: opusUnderClaude,
+                effortChosen: Effort.medium,
+              ),
+              at: inFinance,
+            );
+        expect(
+          on(
+            PersonAccounts.of({
+              person('lee'): {leeSlack},
+            }),
+          ),
+          isA<ChosenUnderRow<String>>(),
+        );
+        expect(
+          on(
+            PersonAccounts.of({
+              person('hart'): {leeSlack},
+            }),
+          ),
+          isA<WithdrawnToStartingModel<String>>(),
+        );
       });
 
       test('keeps the choice when a row is fixed under the same name', () {
@@ -697,7 +791,8 @@ void main() {
       final grant = rules.callSettingsGrantFor<String>(
         newestAllowedChoice: (
           decision: 'decision-1',
-          row: row('lee-research'),
+          rows: {row('lee-research')},
+          person: person('lee'),
           chooser: leeSlack,
           settings: ModelAndAccount(account: research, model: opus),
           effortChosen: Effort.low,
@@ -760,8 +855,8 @@ void main() {
       String name, {
       Set<PersonName> okays = const {},
     }) => isA<CrossingAllowed>()
-        .having((c) => c.row, 'row', row(name))
-        .having((c) => c.okaysCounted, 'okaysCounted', okays);
+        .having((c) => [for (final r in c.rows) r.row], 'rows', [row(name)])
+        .having((c) => c.rows.single.okaysCounted, 'okaysCounted', okays);
 
     Matcher noRowFor(String author) => isA<NoRowCouldLetItGo>()
         .having((c) => c.author, 'author', person(author))
@@ -786,7 +881,7 @@ void main() {
         allowedUnder('legal-out')
             .having((c) => c.version, 'version', entry(9))
             .having((c) => c.author, 'author', person('lee'))
-            .having((c) => c.met, 'met', const NeedsNothingFirst()),
+            .having((c) => c.rows.single.met, 'met', const NeedsNothingFirst()),
       );
     });
 
@@ -844,7 +939,7 @@ void main() {
         judge(rules, okayedBy: {mayaSlack, hartSlack}),
         allowedUnder('needs-hart', okays: {person('hart')})
             .having((c) => c.author, 'author', person('lee'))
-            .having((c) => c.met, 'met', needsHart),
+            .having((c) => c.rows.single.met, 'met', needsHart),
       );
     });
 
@@ -983,10 +1078,42 @@ void main() {
         after: Duration(seconds: seconds),
       );
       final okays = {person('hart')};
-      expect(after(1), allowedUnder('short', okays: okays));
+      expect(
+        after(1),
+        isA<CrossingAllowed>().having(
+          (c) => {for (final r in c.rows) r.row: r.okaysCounted},
+          'rows',
+          {row('short'): okays, row('long'): okays},
+        ),
+      );
       expect(after(2), allowedUnder('long', okays: okays));
       expect(after(600), allowedUnder('long', okays: okays));
       expect(after(601), isA<CrossingNeedsFirst>());
+    });
+
+    test('names every row that lets it go now, each with its own need', () {
+      final free = send('lee-freely', who: Person(person('lee')));
+      final gated = send('needs-hart', needsFirst: needsHart);
+      for (final rows in [
+        [free, gated],
+        [gated, free],
+      ]) {
+        expect(judge(version(rows)), allowedUnder('lee-freely'));
+        final both = judge(version(rows), okayedBy: {hartSlack});
+        expect(
+          both,
+          isA<CrossingAllowed>().having(
+            (c) => {
+              for (final r in c.rows) r.row: (r.met, '${r.okaysCounted}'),
+            },
+            'rows',
+            {
+              row('lee-freely'): (const NeedsNothingFirst(), '{}'),
+              row('needs-hart'): (needsHart, '{hart}'),
+            },
+          ),
+        );
+      }
     });
 
     test('a rules file needing a projection is refused', () {

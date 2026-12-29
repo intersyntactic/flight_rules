@@ -2142,8 +2142,8 @@ final class RulesVersion {
   final RulesTable rules;
 
   /// What this version says about [chooser] choosing [settings] at
-  /// [effortChosen] in a trajectory at [at]: [ChoiceAllowed] under the
-  /// first row that covers it, [ChooserOnNoList] when [chooser] is no one's
+  /// [effortChosen] in a trajectory at [at]: [ChoiceAllowed] under
+  /// every row that covers it, [ChooserOnNoList] when [chooser] is no one's
   /// account, or [NoRowCoversChoice] when their person is on the list but
   /// no row covers the choice. Each names this version, so a refusal is
   /// recorded with the rules it was refused under.
@@ -2155,33 +2155,40 @@ final class RulesVersion {
   }) {
     final person = rules.people.personOf(chooser);
     if (person == null) return ChooserOnNoList(entry);
-    for (final rule in rules.rules) {
-      if (rule is MayChooseCallSettings &&
-          rule.coversChoice(
+    final rows = {
+      for (final rule in rules.rules)
+        if (rule is MayChooseCallSettings &&
+            rule.coversChoice(
+              person: person,
+              at: at,
+              settings: settings,
+              effortChosen: effortChosen,
+            ))
+          rule.name,
+    };
+    return rows.isEmpty
+        ? NoRowCoversChoice(person, entry)
+        : ChoiceAllowed._(
+            rows: Set.unmodifiable(rows),
             person: person,
-            at: at,
-            settings: settings,
-            effortChosen: effortChosen,
-          )) {
-        return ChoiceAllowed(row: rule.name, person: person, version: entry);
-      }
-    }
-    return NoRowCoversChoice(person, entry);
+            version: entry,
+          );
   }
 
   /// What the next model call of a trajectory at [at] goes as, given the flight
-  /// director's [newestAllowedChoice]: its decision, the row that decision
-  /// named, who chose, and what.
+  /// director's [newestAllowedChoice]: its decision, the rows that decision
+  /// named, the person it recorded, their account, and what they chose.
   ///
-  /// The row is looked up by name in this version, never searched for
-  /// again, since rows overlap and a second search could name another row.
-  /// The chooser's person is found again on this version's list, so an
-  /// account taken off a person withdraws their choices. Never null: a
+  /// The choice stands while any of those rows, looked up by name in this
+  /// version, still covers it. A row the decision didn't name never stands in.
+  /// The chooser's person is found again on this version's list, so an account
+  /// taken off the person who chose withdraws their choices, whoever has it now. Never null: a
   /// withdrawn choice falls back to this version's [RulesTable.startingModel].
   CallSettingsGrant<D> callSettingsGrantFor<D>({
     required ({
       D decision,
-      RuleName row,
+      Set<RuleName> rows,
+      PersonName person,
       ActorId chooser,
       ModelAndAccount settings,
       Effort effortChosen,
@@ -2192,18 +2199,15 @@ final class RulesVersion {
     if (newestAllowedChoice == null) {
       return FromStartingModel(entry, rules.startingModel);
     }
-    final (:decision, :row, :chooser, :settings, :effortChosen) =
+    final (:decision, :rows, :person, :chooser, :settings, :effortChosen) =
         newestAllowedChoice;
-    return switch (rules.rowNamed(row)) {
-      final MayChooseCallSettings rule
-          when rule.coversChoice(
-            person: rules.people.personOf(chooser),
-            at: at,
-            settings: settings,
-            effortChosen: effortChosen,
-          ) =>
-        ChosenUnderRow(decision, entry),
-      MayChooseCallSettings() ||
+    bool covers(RuleName row) => switch (rules.rowNamed(row)) {
+      final MayChooseCallSettings rule => rule.coversChoice(
+        person: person,
+        at: at,
+        settings: settings,
+        effortChosen: effortChosen,
+      ),
       MaySendToMission() ||
       MayFetch() ||
       MayMakeWebRequests() ||
@@ -2215,8 +2219,17 @@ final class RulesVersion {
       MayMakeWebRequestsToAnyAddress() ||
       MayCreateFromBuiltFile() ||
       MayRunProgram() ||
-      null => WithdrawnToStartingModel(decision, entry, rules.startingModel),
+      null => false,
     };
+
+    final standing = {
+      if (rules.people.personOf(chooser) == person)
+        for (final row in rows)
+          if (covers(row)) row,
+    };
+    return standing.isEmpty
+        ? WithdrawnToStartingModel(decision, entry, rules.startingModel)
+        : ChosenUnderRow._(decision, Set.unmodifiable(standing), entry);
   }
 
   /// The accounts a trajectory at [at]'s model calls could go as under this
@@ -2638,8 +2651,8 @@ final class RulesVersion {
       };
 
   /// What this version says about words of [author]'s person, from a trajectory
-  /// at [at], crossing to the mission at [mission]: [CrossingAllowed] under the
-  /// first covering row whose need has happened; or refused as
+  /// at [at], crossing to the mission at [mission]: [CrossingAllowed] under
+  /// every covering row whose need has happened; or refused as
   /// [AuthorOnNoList], [NoRowCouldLetItGo], or [CrossingNeedsFirst], which
   /// names what the flight director could ask for. Rows only add, so a crossing
   /// goes when any covering row's need is met. [mission] is the target's
@@ -2663,6 +2676,8 @@ final class RulesVersion {
   }) {
     final person = rules.people.personOf(author);
     if (person == null) return AuthorOnNoList._(entry);
+    final rows =
+        <({RuleName row, NeedsFirst met, Set<PersonName> okaysCounted})>[];
     final asks = <CrossingAsk>{};
     for (final rule in rules.rules) {
       if (rule case MaySendToMission(:final needsFirst)
@@ -2694,14 +2709,15 @@ final class RulesVersion {
               continue;
             }
         }
-        return CrossingAllowed._(
-          row: rule.name,
-          author: person,
-          met: needsFirst,
-          okaysCounted: counted,
-          version: entry,
-        );
+        rows.add((row: rule.name, met: needsFirst, okaysCounted: counted));
       }
+    }
+    if (rows.isNotEmpty) {
+      return CrossingAllowed._(
+        rows: List.unmodifiable(rows),
+        author: person,
+        version: entry,
+      );
     }
     return asks.isEmpty
         ? NoRowCouldLetItGo._(person, entry)
@@ -2719,15 +2735,16 @@ sealed class ChoiceUnderRules {
   final EntryId version;
 }
 
-/// Allowed under [row], for [person], the chooser's person.
+/// Allowed under each of [rows], never empty, for [person], the chooser's
+/// person.
 final class ChoiceAllowed extends ChoiceUnderRules {
-  const ChoiceAllowed({
-    required this.row,
+  const ChoiceAllowed._({
+    required this.rows,
     required this.person,
     required EntryId version,
   }) : super(version);
 
-  final RuleName row;
+  final Set<RuleName> rows;
   final PersonName person;
 }
 
@@ -2755,22 +2772,19 @@ sealed class CrossingUnderRules {
   final EntryId version;
 }
 
-/// Allowed under [row]: words of [author] may cross, since [met] has
-/// happened. For an okay, [okaysCounted] is every person whose okay the row
-/// counts; otherwise it is empty.
+/// Allowed under each of [rows], never empty: words of [author] may cross,
+/// since what each row names as `met` has happened. For an okay, a row's
+/// `okaysCounted` is every person whose okay it counts; otherwise it is empty.
 final class CrossingAllowed extends CrossingUnderRules {
   const CrossingAllowed._({
-    required this.row,
+    required this.rows,
     required this.author,
-    required this.met,
-    required this.okaysCounted,
     required EntryId version,
   }) : super(version);
 
-  final RuleName row;
+  final List<({RuleName row, NeedsFirst met, Set<PersonName> okaysCounted})>
+  rows;
   final PersonName author;
-  final NeedsFirst met;
-  final Set<PersonName> okaysCounted;
 }
 
 /// Refused: the author's account is under no one on the people list, so no
@@ -2833,7 +2847,7 @@ final class AskOkayFromOneOf extends CrossingAsk {
 /// What a model call goes as, and why: [FromStartingModel] when no one
 /// chose, [ChosenUnderRow] when the newest choice still stands, or
 /// [WithdrawnToStartingModel] when the rules no longer cover it. [D] is the
-/// flight director's decision on a choice, which already names its row.
+/// flight director's decision on a choice, which already names its rows.
 sealed class CallSettingsGrant<D> {
   const CallSettingsGrant();
 }
@@ -2848,16 +2862,20 @@ final class FromStartingModel<D> extends CallSettingsGrant<D> {
 
 /// The call goes as the choice [decision] allowed.
 final class ChosenUnderRow<D> extends CallSettingsGrant<D> {
-  const ChosenUnderRow(this.decision, this.version);
+  const ChosenUnderRow._(this.decision, this.rows, this.version);
 
   final D decision;
 
-  /// The version whose row still covered the choice, so the call's record
+  /// The rows [decision] named that still cover the choice in [version], never
+  /// empty.
+  final Set<RuleName> rows;
+
+  /// The version in which [rows] still covered the choice, so the call's record
   /// relies on it as well as on the decision.
   final EntryId version;
 }
 
-/// The row [decision] named no longer covers its choice in [version], so
+/// No row [decision] named still covers its choice in [version], so
 /// the call goes as that version's [startingModel], and the record says
 /// which choice was withdrawn so the person can be told.
 final class WithdrawnToStartingModel<D> extends CallSettingsGrant<D> {
