@@ -384,10 +384,6 @@ void main() {
         expect(granted?.row, row('fetch-anything'));
         expect(granted?.redirects, const FollowsNoRedirect());
         expect(granted?.keeps, namesOnly);
-        expect(
-          rules.couldEverFetch(anySite, anyPath, null, at: inFinance),
-          isTrue,
-        );
       },
     );
 
@@ -411,10 +407,6 @@ void main() {
             .fetchGrantFor(anySite, anyPath, GoesAsAccount(bot), at: inFinance)
             .now,
         isNull,
-      );
-      expect(
-        rules.couldEverFetch(anySite, anyPath, bot, at: inFinance),
-        isFalse,
       );
       expect(
         rules

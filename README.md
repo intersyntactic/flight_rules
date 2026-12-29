@@ -123,7 +123,6 @@ it and the version, so the logbook can say why something was allowed:
   when no card can be posted to this trajectory's conversation.
 - `streamGrantFor`: the shape and account a model call's text may stream
   in and as, or null.
-- `couldEverFetch`, as below. It says yes for a row that needs an okay.
 
 Whether a refusal is a withdrawal is the same lookup against an older
 version: if the version the trajectory's last allowed request relied on would
@@ -352,10 +351,6 @@ them.
   file reaches where a row posts, streams or shows a card as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
-- `couldEverFetch(origin, path, account, at:)`: whether some fetch
-  row covering the trajectory could ever let that fetch out. It decides nothing: the docking station's operator command warns
-  with it about a given `Fetch` tool no row could let out, since such a
-  tool stays given and every request it makes is refused.
 
 ## The makeup
 

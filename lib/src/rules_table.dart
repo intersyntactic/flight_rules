@@ -2303,40 +2303,6 @@ final class RulesVersion {
     );
   }
 
-  /// Whether some fetch row covering a trajectory at [at] reaches [path] on
-  /// [site] and could let it go as [account], or as nobody when it is null.
-  /// False means [fetchGrantFor] refuses that fetch under this version, so a
-  /// fixed fetch can be judged when a version is written.
-  bool couldEverFetch(
-    Origin site,
-    WebPath path,
-    Account? account, {
-    required TrajectoryAddress? at,
-  }) => rules.rules.any(
-    (rule) => switch (rule) {
-      MayFetch(:final grant, :final where) =>
-        grant.savesToFile == null &&
-            where.covers(at) &&
-            grant.from.redirectsFor(site, path) != null &&
-            switch (grant.goesAs) {
-              GoesAsNobody() => account == null,
-              GoesAsAccount(account: final named) => named == account,
-            },
-      MayFetchFromAnyAddress(:final where) =>
-        where.covers(at) && account == null,
-      MayChooseCallSettings() ||
-      MaySendToMission() ||
-      MayMakeWebRequests() ||
-      MayPost() ||
-      MayPostApprovalCard() ||
-      MayStream() ||
-      MayFollowRedirect() ||
-      MayMakeWebRequestsToAnyAddress() ||
-      MayCreateFromBuiltFile() ||
-      MayRunProgram() => false,
-    },
-  );
-
   /// The row whose grant lets a web request to [path] on [site] go as
   /// [goesAs], for a trajectory at [at], with this version and the
   /// redirects the grant lets the request follow, its own limit carried

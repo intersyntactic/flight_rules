@@ -537,10 +537,9 @@ grant could let out, since the grants change under it. Admission doesn't
 check it either: refusing a new trajectory a tool that open trajectories keep would
 treat one withdrawn grant two ways, against "a tool stays given, and its
 requests are refused", and would make admission depend on a rules version.
-Instead the operator command refuses to write a version under which a
-given fetch tool of an open trajectory could never fetch
-(`RulesVersion.couldEverFetch` is false for that trajectory's `at`),
-unless the operator passes a flag saying the withdrawal is meant. A
+Instead the operator command should refuse to write a version under which a
+given fetch tool of an open trajectory could never fetch, unless the
+operator passes a flag saying the withdrawal is meant. No such check exists. A
 warning couldn't report its own absence; a refusal fails loudly and decides
 the same way on replay. The flag is one word on the command line, since
 withdrawing a grant is the safe direction and must never be slow to do.

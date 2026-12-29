@@ -4,6 +4,10 @@ Status: design, not built. **Un-tempered (provisional).** All four rounds
 of /design-temper returned RECAST (`TEMPER-mission-roles.md`), and this is
 the fold of all four. Round 4 struck round 3's fold at Nick's call 6; its
 findings were narrower than any round before, and none touched the core.
+**`RulesVersion.couldEverFetch` was removed in 0.34.0**, since nothing called
+it. This design relies on it, so it has to be rebuilt first, answering for
+rows that save a file as well as rows that don't. No `write_rules_version`
+check over open trajectories exists either.
 Trust boundary: it changes what the airlock trusts. Lead:
 flight_rules. Owners: flight_rules (role rows in the rules table, and the
 catalogue version), the airlock (decides each change), docking_station (writes the
