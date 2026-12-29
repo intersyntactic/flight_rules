@@ -55,6 +55,19 @@ void main() {
         needsFirst: const NeedsNothingFirst(),
       );
 
+  test("a pinned option's name is spelled one way only", () {
+    final grant = grantIn(
+      '01W',
+      refusesOverwriteBy: RefusesOverwriteBy(
+        QueryOptionName.parse(r'$conflict')!,
+        QueryOptionWord.parse('fail')!,
+      ),
+    );
+    const at = '/v1.0/drives/b!d_1/items/01W:/Q3.docx:/content';
+    expect(grant.covers(graph, path('$at?\$conflict=fail')), isTrue);
+    expect(grant.covers(graph, path('$at?%24conflict=fail')), isFalse);
+  });
+
   RulesTable? table(List<Rule> rules) => RulesTable.of(
     askWhetherToGoOn: AskWhetherToGoOnText.parse(
       "We've gone {rounds} rounds without a person. Should we keep going?",
