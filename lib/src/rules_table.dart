@@ -1640,6 +1640,18 @@ Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
       BodiesToPinnedConversation() => const [],
     };
 
+/// The live text shape whose message is [post]'s, or null when none is: one
+/// of the same platform, driver, conversation and body.
+LiveTextShape? _asLiveText(OrdinaryPostShape post) => switch (post.delivery) {
+  final BodiesToPinnedConversation delivery => LiveTextShape.of(
+    platform: post.platform,
+    driver: post.driver,
+    delivery: delivery,
+    body: post.body,
+  ),
+  PostAsWebRequests() => null,
+};
+
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
   final other = b.toSet();
@@ -1856,6 +1868,33 @@ final class RulesTable {
         return (const {}, (rows) => wrong(rows.element(i)));
       }
       byName[rule.name] = rule;
+    }
+    // A post in the message words stream in would read as live text, which the
+    // next message replaces.
+    final streamedIn = {
+      for (final rule in byName.values)
+        if (rule is MayStream) postShapes[rule.shape]?.id,
+    };
+    final readAsLive = {
+      if (streamedIn.isNotEmpty)
+        for (final MapEntry(key: name, value: shape) in postShapes.entries)
+          if (shape is OrdinaryPostShape)
+            if (_asLiveText(shape)?.id case final id?
+                when streamedIn.contains(id))
+              name,
+    };
+    for (final (i, rule) in byName.values.indexed) {
+      if (rule is MayPost && readAsLive.contains(rule.shape)) {
+        return (
+          const {},
+          (rows) => JsonFieldException.at(
+            rows.element(i).named('allows').named('shape'),
+            const WantedPhrase(
+              'the name of a shape that differs from the ones words stream in',
+            ),
+          ),
+        );
+      }
     }
     return (Map.unmodifiable(byName), null);
   }

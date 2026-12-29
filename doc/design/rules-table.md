@@ -303,7 +303,10 @@ Each kind of row is its own class, named for what it grants:
   before. An empty one withdraws the text. `shape` names a live text shape, a
   kind of its own that no other row may name: it has one place, for the text,
   and is handed to the pinned conversation, never sent as web requests, since
-  each request would create a message and none could be withdrawn.
+  each request would create a message and none could be withdrawn. A post row
+  may not draw that very message either, or the agent's post would read as text
+  about to be replaced; one that differs at all is for whoever signs the shape
+  to catch.
   Text goes out before anyone sees
   the whole answer and can't wait for a person, so a table is refused when a
   stream row and a `MayPost` row needing an okay could cover one trajectory
@@ -360,6 +363,10 @@ stream row.
   is `anyone` on the people list, one person, or any of two or more. The
   rules have no clock, so the caller judges the time. A table is refused when
   no one on its people list could give the okay a row needs.
+
+**Don't use an approval to keep something private from the conversation it is
+asked in.** Everyone there may see the whole approval card, whoever may answer
+it (Nick, 29 Dec 2026).
 
 For an agent's action, the person who asked the agent for it may okay it, as
 long as the row names them. So a row that needs an okay does not guarantee a

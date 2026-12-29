@@ -120,7 +120,9 @@ it and the version, so the logbook can say why something was allowed:
   `GrantedOnceOkayed` with who could okay it and how soon, or null.
 - `RulesTable.personWhoMayOkay(actor, needs)`: whose okay an account gives,
   or null when it doesn't count. A person the row names may okay an action
-  they asked for themselves, so an okay isn't a second pair of eyes.
+  they asked for themselves, so an okay isn't a second pair of eyes. Everyone
+  in the conversation may see the whole approval card, so it keeps nothing
+  private from them either.
 - `refusalNoticeGrantFor`: the notice shape and account to say in that
   something was refused, or null. It never needs an okay, since the words are the
   flight director's. `RulesTable.fromJson` refuses a file with a
