@@ -255,7 +255,8 @@ Each kind of row is its own class, named for what it grants:
   prefixes.
   A table is refused when a web-request row, a fetch row under a prefix or by
   a pattern with a `{name}` or `{folders}` blank, or a row creating from a
-  built file could reach where a post, card or stream row sends, as the same account, or as any account when that row is a card
+  built file could reach where a post, card, notice or stream
+  row sends, as the same account, or as any account when that row is a card
   or a post needing an okay:
   a raw request would skip the shape, the pinned conversation and any okay,
   and could forge a card. `where` doesn't matter here: it says who sends a raw
@@ -286,6 +287,15 @@ Each kind of row is its own class, named for what it grants:
   nothing alone, since a press must also arrive as a listed person's. The
   reader refuses the rows above, but not a fetch by a pattern with no blank,
   since it can't tell whether the one address it spells returns messages.
+- `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
+  be told that something was refused. `shape` names a notice shape, a kind of
+  its own that no other row may name, or an agent's post could pass for a
+  notice. The words are one of the flight director's own sentences, so the row
+  has no `needsFirst`, and a notice goes out even where the agent's posts need
+  an okay. It is the permission; `refusalNotices` and `noticeLimits`, below, say
+  which refusals it is used for and how often. The agent can still cause one, by
+  being refused. Nothing acts on this row yet, so the reader refuses a file that
+  holds one.
 - `MayStream(goesAs, shape)`: a model call's text may stream into the
   trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). Each
@@ -293,7 +303,10 @@ Each kind of row is its own class, named for what it grants:
   before. An empty one withdraws the text. `shape` names a live text shape, a
   kind of its own that no other row may name: it has one place, for the text,
   and is handed to the pinned conversation, never sent as web requests, since
-  each request would create a message and none could be withdrawn.
+  each request would create a message and none could be withdrawn. A post row
+  may not draw that very message either, or the agent's post would read as text
+  about to be replaced; one that differs at all is for whoever signs the shape
+  to catch.
   Text goes out before anyone sees
   the whole answer and can't wait for a person, so a table is refused when a
   stream row and a `MayPost` row needing an okay could cover one trajectory
@@ -350,6 +363,10 @@ stream row.
   is `anyone` on the people list, one person, or any of two or more. The
   rules have no clock, so the caller judges the time. A table is refused when
   no one on its people list could give the okay a row needs.
+
+**Don't use an approval to keep something private from the conversation it is
+asked in.** Everyone there may see the whole approval card, whoever may answer
+it (Nick, 29 Dec 2026).
 
 For an agent's action, the person who asked the agent for it may okay it, as
 long as the row names them. So a row that needs an okay does not guarantee a

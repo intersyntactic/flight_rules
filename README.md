@@ -79,7 +79,8 @@ be written:
   mission a trajectory is in.
 - **allows**, one class per kind: `MayChooseCallSettings`,
   `MaySendToMission`, `MayFetch`, `MayMakeWebRequests`,
-  `MayPost`, `MayPostApprovalCard`, `MayStream`, `MayFollowRedirect`,
+  `MayPost`, `MayPostApprovalCard`,
+  `MayPostRefusalNotice`, `MayStream`, `MayFollowRedirect`,
   `MayFetchFromAnyAddress`, `MayMakeWebRequestsToAnyAddress`,
   `MayCreateFromBuiltFile` and `MayRunProgram`. Each carries only the columns it
   uses: a fetch row names no person, since a tool's fetch is the agent's
@@ -119,7 +120,13 @@ it and the version, so the logbook can say why something was allowed:
   `GrantedOnceOkayed` with who could okay it and how soon, or null.
 - `RulesTable.personWhoMayOkay(actor, needs)`: whose okay an account gives,
   or null when it doesn't count. A person the row names may okay an action
-  they asked for themselves, so an okay isn't a second pair of eyes.
+  they asked for themselves, so an okay isn't a second pair of eyes. Everyone
+  in the conversation may see the whole approval card, so it keeps nothing
+  private from them either.
+- `refusalNoticeGrantFor`: the notice shape and account to say in that
+  something was refused, or null. It never needs an okay, since the words are the
+  flight director's. `RulesTable.fromJson` refuses a file with a
+  `MayPostRefusalNotice` row until something acts on one.
 - `approvalCardGrantFor`: the card shape and account to ask in, or null
   when no card can be posted to this trajectory's conversation.
 - `streamGrantFor`: the shape and account a model call's text may stream
@@ -375,7 +382,8 @@ them.
   passes these to `OrdinaryPostGrant.of` and records the shape's id. The reader
   refuses a table where a web-request row, a fetch row under a prefix or by a
   pattern with a `{name}` or `{folders}` blank, or a row creating from a built
-  file reaches where a row posts, streams or shows a card as the same account, or as any account when the row is a
+  file reaches where a row posts, streams, or shows a
+  card or a notice, as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
 

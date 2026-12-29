@@ -147,6 +147,25 @@ Map<String, Object?> xflowShapeJson(String kind) {
   };
 }
 
+/// Slack's address, a notice in place of a post.
+Map<String, Object?> slackNoticeShapeJson() => {
+  ...slackShapeJson()..remove('post'),
+  'notice': {
+    'body': {
+      'object': {
+        'channel': {'pinned': 'channel'},
+        'thread_ts': {'pinned': 'thread_ts'},
+        'text': {
+          'sentence': {
+            'escape': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
+            'maxLength': 200,
+          },
+        },
+      },
+    },
+  },
+};
+
 PostShape shapeOf(Map<String, Object?> json) =>
     PostShape.fromJson(JsonValue.parse(json));
 
@@ -154,6 +173,7 @@ final slackShape = shapeOf(slackShapeJson());
 final slackUnfurlingShape = shapeOf(slackShapeJson(unfurlLinks: true));
 final whatsAppShape = shapeOf(whatsAppShapeJson());
 final slackCardShape = shapeOf(slackCardShapeJson());
+final slackNoticeShape = shapeOf(slackNoticeShapeJson());
 
 PinName pin(String name) => PinName.parse(name)!;
 

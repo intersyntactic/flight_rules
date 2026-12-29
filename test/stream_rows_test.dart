@@ -194,6 +194,39 @@ void main() {
     }
   });
 
+  test("no post row may draw the message a stream row's words are in", () {
+    final live = xflowShapeJson('live');
+    Map<String, Object?> asPost(Map<String, Object?> json, Object? body) => {
+      ...json,
+      'post': {'body': body, 'maxRequestsPerPost': 1},
+    }..remove('liveText');
+    final liveBody =
+        (live['liveText']! as Map<String, Object?>)['body']; // cast-ok: ours
+    final twin = shapeNamed('twin');
+    for (final (why, shape, taken) in [
+      ('the same message', asPost(live, liveBody), false),
+      ('a message of another kind', xflowShapeJson('posted'), true),
+      (
+        'another driver',
+        asPost({...live, 'driver': 'other-driver'}, liveBody),
+        true,
+      ),
+    ]) {
+      final also = {twin: shapeOf(shape)};
+      for (final rows in [
+        [streams(), posts(twin)],
+        [posts(twin), streams()],
+      ]) {
+        expect(
+          tableOf(rows, also: also),
+          taken ? isNotNull : isNull,
+          reason: why,
+        );
+      }
+      expect(tableOf([posts(twin)], also: also), isNotNull, reason: why);
+    }
+  });
+
   group('as a rules file', () {
     Map<String, Object?> written() =>
         jsonDecode(jsonEncode(tableOf([streams()])!.toJson()))
