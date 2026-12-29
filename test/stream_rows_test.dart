@@ -78,34 +78,10 @@ void main() {
     postShapes: {...shapes, ...also},
     rules: rows,
   );
-  PostGrant? grantFor(Iterable<Rule> rows, {TrajectoryAddress? from}) =>
-      RulesVersion(entry, tableOf(rows)!).streamGrantFor(at: from ?? at);
-
-  /// xflow's live shape with [changes] made to its JSON.
-  PostShape changed(Map<String, Object?> changes) =>
-      shapeOf({...xflowShapeJson('live'), ...changes});
-
-  /// xflow's live shape, its body's fields [fields] and with [templates]
-  /// beside it.
-  PostShape liveWith(
-    Map<String, Object?> fields, {
-    Map<String, Object?> templates = const {},
-  }) => changed({
-    'templates': {
-      'event': {'object': fields},
-      ...templates,
-    },
-  });
-  Map<String, Object?> text({String source = 'post', bool nonEmpty = false}) =>
-      {
-        'text': {
-          'source': source,
-          'escape': 'plain',
-          'maxLength': 100,
-          'nonEmpty': nonEmpty,
-        },
-      };
-  const position = {'streamPosition': <String, Object?>{}};
+  PostGrant<LiveTextShape>? grantFor(
+    Iterable<Rule> rows, {
+    TrajectoryAddress? from,
+  }) => RulesVersion(entry, tableOf(rows)!).streamGrantFor(at: from ?? at);
 
   test('grants its shape, beside a free post row', () {
     final grant = grantFor([posts(posted), streams()])!;
@@ -190,250 +166,29 @@ void main() {
     );
   });
 
-  test('is refused unless its shape takes the whole text, empty or not', () {
-    final odd = shapeNamed('odd');
-    for (final (why, shape, taken) in [
-      ('a text that may be empty', liveWith({'text': text()}), true),
-      (
-        'a text that may not be empty',
-        liveWith({'text': text(nonEmpty: true)}),
-        false,
-      ),
-      (
-        'one of two that may not be empty',
-        liveWith({'text': text(), 'more': text(nonEmpty: true)}),
-        false,
-      ),
-      (
-        'no text',
-        liveWith({
-          'kind': {'literal': 'live'},
-        }),
-        false,
-      ),
-      ('a card', slackCardShape, false),
-      (
-        'two texts, either of which may be empty',
-        liveWith({'text': text(), 'more': text()}),
-        false,
-      ),
-      (
-        'one text its body uses twice',
-        liveWith(
-          {
-            'text': {'template': 'prose'},
-            'more': {'template': 'prose'},
-          },
-          templates: {'prose': text()},
-        ),
-        false,
-      ),
-      (
-        'one text twice in a list in order',
-        liveWith(
-          {
-            'items': {
-              'listInOrder': ['prose', 'prose'],
-            },
-          },
-          templates: {'prose': text()},
-        ),
-        false,
-      ),
-      (
-        'a text in a template used once, beside one used twice',
-        liveWith(
-          {
-            'text': {'template': 'prose'},
-            'a': {'template': 'bare'},
-            'b': {'template': 'bare'},
-          },
-          templates: {
-            'prose': text(),
-            'bare': {'literal': 'x'},
-          },
-        ),
-        true,
-      ),
-      (
-        'a body that is a list, not an object',
-        changed({
-          'templates': {
-            'event': {
-              'listInOrder': ['prose', 'to'],
-            },
-            'prose': text(),
-            'to': {'pinned': 'conversation'},
-          },
-        }),
-        false,
-      ),
-      ('several bodies', changed({'maxRequestsPerPost': 2}), false),
-      (
-        'web requests, each creating a message',
-        shapeOf(
-          {
-            ...xflowShapeJson('live'),
-            'webRequests': whatsAppShapeJson()['webRequests'],
-          }..remove('toConversation'),
-        ),
-        false,
-      ),
-      (
-        'a list, whose items a connector chooses',
-        liveWith(
-          {
-            'items': {
-              'list': {
-                'of': ['prose'],
-                'min': 1,
-                'max': 1,
-              },
-            },
-          },
-          templates: {'prose': text()},
-        ),
-        false,
-      ),
-      (
-        'a template that holds itself',
-        liveWith({
-          'text': text(),
-          'again': {'template': 'event'},
-        }),
-        false,
-      ),
-    ]) {
-      expect(
-        tableOf([streams(shape: odd)], also: {odd: shape}),
-        taken ? isNotNull : isNull,
-        reason: why,
-      );
-    }
-    expect(tableOf([streams(shape: odd)]), isNull, reason: 'no such shape');
-  });
-
-  test('a stream position is refused by name', () {
-    final written = jsonDecode(
-      jsonEncode(tableOf([streams()])!.toJson()),
-    ) as Map<String, Object?>; // cast-ok: a table is a JSON object
-    written['postShapes'] = {
-      'live': {
-        ...xflowShapeJson('live'),
-        'templates': {
-          'event': {
-            'object': {'text': text(), 'at': position},
-          },
-        },
-      },
+  test('each kind of row names only its own kind of shape', () {
+    final cards = MayPostApprovalCard.of;
+    Rule row(String kind, PostShapeName shape) => switch (kind) {
+      'post' => posts(shape),
+      'card' => cards(
+        name: RuleName.parse('cards')!,
+        where: const Anywhere(),
+        goesAs: GoesAsAccount(bot),
+        shape: shape,
+      )!,
+      _ => streams(shape: shape),
     };
-    expect(
-      () => RulesTable.fromJson(JsonObject.decode(jsonEncode(written))),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          'message',
-          contains(
-            '`rules[0].allows.shape` is not the name of a shape with no '
-            'stream position',
-          ),
-        ),
-      ),
-    );
-  });
-
-  test('a shape whose templates double is read once, not drawn out', () {
-    const steps = 200;
-    final doubling = liveWith(
-      {
-        'text': text(),
-        'more': {'template': 't0'},
-      },
-      templates: {
-        for (var i = 0; i < steps; i++)
-          't$i': {
-            'listInOrder': ['t${i + 1}', 't${i + 1}'],
-          },
-        't$steps': {'literal': 'x'},
-      },
-    );
-    final odd = shapeNamed('odd');
-    expect(
-      tableOf(
-        [
-          for (var i = 0; i < 100; i++)
-            streams(
-              name: 'streams-$i',
-              shape: odd,
-              where: InMission(AddressInExternalSystem.parse('xflow:m-$i')!),
-            ),
-        ],
-        also: {odd: doubling},
-      ),
-      isNotNull,
-    );
-  }, timeout: const Timeout(Duration(seconds: 10)));
-
-  test('no post row may post in the shape words stream in', () {
-    final again = shapeNamed('again');
-    for (final shape in [live, again]) {
-      for (final rows in [
-        [streams(), posts(shape)],
-        [posts(shape), streams()],
-      ]) {
-        expect(
-          tableOf(rows, also: {again: shapes[live]!}),
-          isNull,
-          reason: '$rows, $shape',
-        );
-      }
-    }
-    expect(tableOf([streams(), posts(posted)]), isNotNull);
-  });
-
-  test('no row may name a shape with a stream position, however deep', () {
-    final odd = shapeNamed('odd');
-    const inner = {
-      'inner': {
-        'object': {'at': position},
-      },
+    final own = {
+      'post': [posted, slack],
+      'card': [shapeNamed('card')],
+      'stream': [live],
     };
-    for (final (why, items, templates, taken) in [
-      ('none', {'literal': 'x'}, <String, Object?>{}, true),
-      ('in the body', position, <String, Object?>{}, false),
-      (
-        'in a list that may be empty',
-        {
-          'list': {
-            'of': ['inner'],
-            'min': 0,
-            'max': 1,
-          },
-        },
-        inner,
-        false,
-      ),
-      (
-        'in one item of a list in order',
-        {
-          'listInOrder': ['bare', 'inner'],
-        },
-        {
-          'bare': {'literal': 'x'},
-          ...inner,
-        },
-        false,
-      ),
-    ]) {
-      final shape = liveWith({
-        'text': text(),
-        'items': items,
-      }, templates: templates);
-      for (final row in [streams(shape: odd), posts(odd)]) {
+    for (final MapEntry(key: kind, value: taken) in own.entries) {
+      for (final shape in [...shapes.keys, shapeNamed('not_held')]) {
         expect(
-          tableOf([row], also: {odd: shape}),
-          taken ? isNotNull : isNull,
-          reason: '${row.runtimeType}: $why',
+          tableOf([row(kind, shape)]),
+          taken.contains(shape) ? isNotNull : isNull,
+          reason: '$kind: ${shape.value}',
         );
       }
     }
@@ -492,15 +247,13 @@ void main() {
           {
             'allows': {...allows, 'shape': 'posted'},
           },
-          '`rules[0].allows.shape` is not the name of a shape that takes an '
-              'empty text',
+          '`rules[0].allows.shape` is not the name of a live text shape',
         ),
         (
           {
             'allows': {...allows, 'shape': 'card'},
           },
-          "`rules[0].allows.shape` is not the name of a shape that takes the "
-              "model's text",
+          '`rules[0].allows.shape` is not the name of a live text shape',
         ),
         (
           {

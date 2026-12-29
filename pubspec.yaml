@@ -40,7 +40,7 @@ dependency_overrides:
   is_conversation_vocabulary:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary
-      ref: 894e9a57fffb4b6ede845564c394b7361591dcd3
+      ref: efeaa67b0843b041555332ae5f362c6162bec8a0
   is_file_request_vocabulary:
     git:
       url: https://github.com/intersyntactic/file_request_vocabulary
@@ -48,7 +48,7 @@ dependency_overrides:
   is_logbook_vocabulary:
     git:
       url: https://github.com/intersyntactic/logbook
-      ref: 5408727041b4b9a5e6e89f51523b187ca5e2db48
+      ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
       path: packages/vocabulary
   is_model_vocabulary:
     git:

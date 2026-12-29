@@ -372,7 +372,7 @@ them.
   one row whose shape fits it, only when the shape admits the endpoint's
   values too: the shape, `to` (the endpoint
   itself), the account, the row and the version. The flight director
-  passes these to `GrantToPost.of` and records the shape's id. The reader
+  passes these to `OrdinaryPostGrant.of` and records the shape's id. The reader
   refuses a table where a web-request row, a fetch row under a prefix or by a
   pattern with a `{name}` or `{folders}` blank, or a row creating from a built
   file reaches where a row posts, streams or shows a card as the same account, or as any account when the row is a

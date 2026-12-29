@@ -44,7 +44,8 @@ void main() {
     const RedirectRuleDoesNotFit(),
     const KeepRuleDoesNotFit(),
     const DrawingDoesNotFitShape(),
-    PostTooLongForShape.of(maxMessages: 3, maxUnitsPerMessage: 4000)!,
+    PostTakesTooManyMessages.of(wouldTake: 140, limit: 20)!,
+    PostTooLong.of(length: 100001, limit: 100000)!,
     ShapeNotDrawnByConnector(PostShapeId.parse('ab' * 32)!),
     ModelRequestEntryMissing(id('b')),
     ModelRequestEntryOfWrongKind(id('c')),
@@ -67,6 +68,33 @@ void main() {
       DecidedBy.person,
     );
     expect(const NoRulesEntry().by, DecidedBy.rules);
+  });
+
+  test('a post is too long only over its limit, and says both numbers', () {
+    expect(PostTakesTooManyMessages.of(wouldTake: 2, limit: 1), isNotNull);
+    expect(PostTakesTooManyMessages.of(wouldTake: 20, limit: 20), isNull);
+    expect(PostTakesTooManyMessages.of(wouldTake: 1, limit: 0), isNull);
+    expect(PostTooLong.of(length: 1, limit: 0), isNotNull);
+    expect(PostTooLong.of(length: 20, limit: 20), isNull);
+    expect(PostTooLong.of(length: 1, limit: -1), isNull);
+    expect(
+      PostTakesTooManyMessages.of(wouldTake: 140, limit: 20)!.why,
+      'the post is too long: it would take 140 messages, and the limit is 20',
+    );
+    for (final wrong in [
+      {
+        'postTakesTooManyMessages': {'wouldTake': 20, 'limit': 20},
+      },
+      {
+        'postTooLong': {'length': 20, 'limit': 20},
+      },
+    ]) {
+      expect(
+        () => DenialReason.fromJson(JsonValue.parse(wrong)),
+        throwsFormatException,
+        reason: '$wrong',
+      );
+    }
   });
 
   test('a case that is a word alone is refused as an object, by its name', () {

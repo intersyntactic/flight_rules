@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
-    show AddressInExternalSystem, PostEndpoint, PostShape;
+    show AddressInExternalSystem, OrdinaryPostShape, PostEndpoint, PostShape;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -61,7 +61,7 @@ void main() {
 
   /// The grant for a post to [endpoint] from a trajectory in [address]
   /// (`finance` unless given), the two as one start entry names them.
-  PostGrant? grantFor(
+  PostGrant<OrdinaryPostShape>? grantFor(
     RulesTable table,
     PostEndpoint endpoint, {
     AddressInExternalSystem? address,

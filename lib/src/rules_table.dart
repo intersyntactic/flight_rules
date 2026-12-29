@@ -1,29 +1,17 @@
-import 'dart:math' as math;
-
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        ApprovalCardShape,
         BodiesToPinnedConversation,
-        BodyNode,
-        CardSecretNode,
-        ListInOrderNode,
-        ListNode,
         LiteralBase,
-        LiteralNode,
-        ObjectNode,
+        LiveTextShape,
+        OrdinaryPostShape,
         PinName,
         PinnedBase,
-        PinnedNode,
         PostAsWebRequests,
         PostEndpoint,
         PostShape,
-        StreamPositionNode,
-        TemplateName,
-        TemplateNode,
-        TextNode,
-        TextSource,
-        TrajectoryNode,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -67,8 +55,8 @@ typedef TrajectoryAddress = ({
 /// A post the rules allow: drawn in [shape], sent to [to] as [account],
 /// under the [goesAs] its row names, and [row] and [version] what allowed
 /// it.
-typedef PostGrant = ({
-  PostShape shape,
+typedef PostGrant<S extends PostShape> = ({
+  S shape,
   PostEndpoint to,
   Account account,
   GoesAs goesAs,
@@ -1578,136 +1566,6 @@ Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
       BodiesToPinnedConversation() => const [],
     };
 
-/// Whether a body drawn in [shape] can hold a stream position, which nothing
-/// sent under a row here has.
-bool _holdsStreamPosition(PostShape shape) {
-  final seen = <TemplateName>{};
-  bool inTemplate(TemplateName name) =>
-      seen.add(name) && _nodeHoldsPosition(shape.templates[name]!, inTemplate);
-  return inTemplate(shape.body);
-}
-
-bool _nodeHoldsPosition(
-  BodyNode node,
-  bool Function(TemplateName) inTemplate,
-) => switch (node) {
-  StreamPositionNode() => true,
-  ObjectNode(:final fields) => fields.values.any(
-    (field) => _nodeHoldsPosition(field, inTemplate),
-  ),
-  ListNode(:final items) ||
-  ListInOrderNode(:final items) => items.any(inTemplate),
-  TemplateNode(:final name) => inTemplate(name),
-  LiteralNode() ||
-  PinnedNode() ||
-  TextNode() ||
-  TrajectoryNode() ||
-  CardSecretNode() => false,
-};
-
-/// What keeps [shape] from being one a stream row names; null when nothing
-/// does. Each streamed message is one body holding the whole text so far, and
-/// replaces the one before. A shape sent as web requests is refused, since its
-/// answer names a message each request created: every update would be another
-/// message, and none could be withdrawn. An empty text must fit, since that
-/// is how streamed words are withdrawn.
-WantedPhrase? _wrongWithStreamShape(PostShape shape) {
-  if (_holdsStreamPosition(shape)) return _noStreamPosition;
-  if (shape.textSlots.isEmpty ||
-      shape.textSlots.any((slot) => slot.source != TextSource.post)) {
-    return const WantedPhrase(
-      "the name of a shape that takes the model's text",
-    );
-  }
-  if (shape.textSlots.any((slot) => slot.nonEmpty)) {
-    return const WantedPhrase('the name of a shape that takes an empty text');
-  }
-  if (shape.delivery is PostAsWebRequests) {
-    return const WantedPhrase(
-      'the name of a shape sent without web requests, which replace no message',
-    );
-  }
-  final texts = _textsInItsBody(shape);
-  if (texts == null) {
-    return const WantedPhrase(
-      'the name of a shape whose body its data alone settles',
-    );
-  }
-  return texts == 1 && shape.maxRequestsPerPost == 1
-      ? null
-      : const WantedPhrase(
-          'the name of a shape that holds the text once, in one body',
-        );
-}
-
-const _noStreamPosition = WantedPhrase(
-  'the name of a shape with no stream position',
-);
-
-/// How many times the body of [shape] holds the text, 2 standing for more;
-/// null when it isn't one object its data alone settles: a list's items are a
-/// connector's to choose, and a template that holds itself has no end. Each
-/// template is counted once however often it is used, so a shape whose
-/// templates double at every step costs no more to read than to write. How
-/// large a body gets is left to whoever draws it.
-int? _textsInItsBody(PostShape shape) {
-  final counted = <TemplateName, int?>{};
-  int? countIn(BodyNode node) {
-    int? sum(Iterable<BodyNode> parts) {
-      var texts = 0;
-      for (final part in parts) {
-        final more = countIn(part);
-        if (more == null) return null;
-        texts = math.min(2, texts + more);
-      }
-      return texts;
-    }
-
-    switch (node) {
-      case TextNode():
-        return 1;
-      case ObjectNode(:final fields):
-        return sum(fields.values);
-      case ListInOrderNode(:final items):
-        return sum(items.map(TemplateNode.new));
-      case TemplateNode(:final name):
-        if (counted.containsKey(name)) return counted[name];
-        counted[name] = null; // until counted, for one that holds itself
-        return counted[name] = countIn(shape.templates[name]!);
-      case ListNode() || CardSecretNode():
-        return null;
-      case LiteralNode() ||
-          PinnedNode() ||
-          TrajectoryNode() ||
-          StreamPositionNode():
-        return 0;
-    }
-  }
-
-  var body = shape.templates[shape.body]!;
-  while (body is TemplateNode) {
-    body = shape.templates[body.name]!; // a shape holds no loop of bare names
-  }
-  return body is ObjectNode ? countIn(TemplateNode(shape.body)) : null;
-}
-
-/// Whether one of [a] and [b] posts in the very shape the other streams in,
-/// whatever names the table gives it. A post drawn so would read as streamed
-/// text, which the next message replaces, and could be empty. A shape that
-/// differs at all, though it draws the same, is not caught.
-bool _postsInAStreamShape(
-  Rule a,
-  Rule b,
-  Map<PostShapeName, PostShape> shapes,
-) => switch ((a, b)) {
-  (MayStream(shape: final x), MayPost(shape: final y)) ||
-  (
-    MayPost(shape: final y),
-    MayStream(shape: final x),
-  ) => shapes[x] == shapes[y],
-  _ => false,
-};
-
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
   final other = b.toSet();
@@ -1851,10 +1709,8 @@ enum RulesTableFormat {
 /// built file, could grant one request, and no two program rows name one
 /// program for one trajectory. Someone on [people] could give every okay a
 /// row needs before its action goes. Every post row names a shape in
-/// [postShapes] that draws posts, every approval-card row one that draws cards,
-/// and every stream row one that holds a model's text once, empty or not, in
-/// one body that makes no web request, and that no post row posts in. No shape
-/// a row names holds a stream position. No stream row could cover a
+/// [postShapes] for an agent's posts, every approval-card row a card shape, and
+/// every stream row a live text shape. No stream row could cover a
 /// trajectory whose posts need an okay, and no fetch or web-request row
 /// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
@@ -1880,11 +1736,9 @@ final class RulesTable {
 
   /// The table, or null when two of [rules] share a name, one names a person
   /// not on [people], two could grant one fetch, web request or creation from a
-  /// built file, a post row names a shape not in [postShapes] or one that draws
-  /// cards, a card row names any other, a row needs an okay no one on [people]
-  /// could give, a stream row's shape can't be streamed in or is one a post
-  /// row posts in, a row's shape holds a stream position, a stream row
-  /// could cover a trajectory whose posts need an okay, or a fetch or
+  /// built file, a row names a shape not in [postShapes] or of another kind
+  /// than its own, a row needs an okay no one on [people] could give, a stream
+  /// row could cover a trajectory whose posts need an okay, or a fetch or
   /// web-request row could post past a shape; or when two post rows, two card
   /// rows or two stream rows could cover one trajectory with shapes that fit
   /// the same endpoints.
@@ -1979,23 +1833,29 @@ final class RulesTable {
   ) {
     const notInTable = WantedPhrase('the name of a post shape in the table');
     switch (rule) {
-      case MayPost(:final shape) || MayPostApprovalCard(:final shape):
-        final drawnIn = postShapes[shape];
-        if (drawnIn == null) return notInTable;
-        // A card shape draws an approval card from texts the flight
-        // director writes, never an agent's post.
-        final isCard = drawnIn.textSlots.any(
-          (slot) => slot.source != TextSource.post,
-        );
-        if (isCard != (rule is MayPostApprovalCard)) {
-          return isCard
-              ? const WantedPhrase('the name of a shape that draws no card')
-              : const WantedPhrase('the name of a card shape');
-        }
-        return _holdsStreamPosition(drawnIn) ? _noStreamPosition : null;
+      case MayPost(:final shape):
+        return switch (postShapes[shape]) {
+          null => notInTable,
+          OrdinaryPostShape() => null,
+          ApprovalCardShape() || LiveTextShape() => const WantedPhrase(
+            "the name of a shape for an agent's posts",
+          ),
+        };
+      case MayPostApprovalCard(:final shape):
+        return switch (postShapes[shape]) {
+          null => notInTable,
+          ApprovalCardShape() => null,
+          OrdinaryPostShape() ||
+          LiveTextShape() => const WantedPhrase('the name of a card shape'),
+        };
       case MayStream(:final shape):
-        final drawnIn = postShapes[shape];
-        return drawnIn == null ? notInTable : _wrongWithStreamShape(drawnIn);
+        return switch (postShapes[shape]) {
+          null => notInTable,
+          LiveTextShape() => null,
+          OrdinaryPostShape() || ApprovalCardShape() => const WantedPhrase(
+            'the name of a live text shape',
+          ),
+        };
       case MayChooseCallSettings() ||
           MaySendToMission() ||
           MayFetch() ||
@@ -2021,9 +1881,6 @@ final class RulesTable {
     }
     if (_wouldStreamPastAnOkay(other, rule, postShapes)) {
       return 'would stream words out before the okay a post needs beside row';
-    }
-    if (_postsInAStreamShape(other, rule, postShapes)) {
-      return 'would post in the shape words stream in beside row';
     }
     if (_couldGrantOnePost(other, rule, postShapes)) {
       return 'could grant the same post as row';
@@ -2646,12 +2503,15 @@ final class RulesVersion {
   ///
   /// With every grant come the row that allowed it and this version, as
   /// every lookup here answers.
-  GrantUnderRules<PostGrant>? postGrantFor({required TrajectoryAddress? at}) {
+  GrantUnderRules<PostGrant<OrdinaryPostShape>>? postGrantFor({
+    required TrajectoryAddress? at,
+  }) {
     for (final rule in rules.rules) {
-      if (rule case MayPost(:final shape, :final goesAs)
-          when _postRowFits(rule, shape, at)) {
-        final grant = _postGrant(rule, shape, goesAs, at);
-        return grant == null ? null : _asNeeded(rule, grant);
+      if (rule case MayPost(:final shape, :final goesAs)) {
+        if (_fitting<OrdinaryPostShape>(rule, shape, at) case final drawnIn?) {
+          final grant = _postGrant(rule, drawnIn, goesAs, at);
+          return grant == null ? null : _asNeeded(rule, grant);
+        }
       }
     }
     return null;
@@ -2665,11 +2525,14 @@ final class RulesVersion {
   /// It never says a card needs an okay, whatever the row of the action the
   /// card is about needs. A null means no one can be asked here, so an
   /// action needing an okay has no way to get one.
-  PostGrant? approvalCardGrantFor({required TrajectoryAddress? at}) {
+  PostGrant<ApprovalCardShape>? approvalCardGrantFor({
+    required TrajectoryAddress? at,
+  }) {
     for (final rule in rules.rules) {
-      if (rule case MayPostApprovalCard(:final shape, :final goesAs)
-          when _postRowFits(rule, shape, at)) {
-        return _postGrant(rule, shape, goesAs, at);
+      if (rule case MayPostApprovalCard(:final shape, :final goesAs)) {
+        if (_fitting<ApprovalCardShape>(rule, shape, at) case final drawnIn?) {
+          return _postGrant(rule, drawnIn, goesAs, at);
+        }
       }
     }
     return null;
@@ -2679,39 +2542,46 @@ final class RulesVersion {
   /// conversation of the trajectory at [at], while the call runs; null when
   /// it may not. The one [MayStream] row covering [at] whose shape fits the
   /// endpoint answers, by the rules [postGrantFor] picks a post row by.
-  PostGrant? streamGrantFor({required TrajectoryAddress? at}) {
+  PostGrant<LiveTextShape>? streamGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
-      if (rule case MayStream(:final shape, :final goesAs)
-          when _postRowFits(rule, shape, at)) {
-        return _postGrant(rule, shape, goesAs, at);
+      if (rule case MayStream(:final shape, :final goesAs)) {
+        if (_fitting<LiveTextShape>(rule, shape, at) case final drawnIn?) {
+          return _postGrant(rule, drawnIn, goesAs, at);
+        }
       }
     }
     return null;
   }
 
-  /// Whether [rule], drawing in the shape named [shape], covers [at] and
-  /// that shape is one of its endpoint's platform, pinning exactly the
-  /// names the endpoint holds.
-  bool _postRowFits(Rule rule, PostShapeName shape, TrajectoryAddress? at) {
-    final to = at?.postEndpoint;
-    if (at == null || to == null || at.address.platform != to.platform) {
-      return false;
-    }
-    final drawnIn = rules.postShapes[shape]!; // the table holds it
-    return rule.where.covers(at) &&
-        drawnIn.platform == to.platform &&
-        _samePins(drawnIn.pinNames, to.pinMap.keys);
-  }
-
-  /// The grant of a [rule] that [_postRowFits], or null when its shape
-  /// doesn't admit the endpoint's values or it has no account to go as.
-  PostGrant? _postGrant(
+  /// The shape named [shape], when [rule], drawing in it, covers [at] and it
+  /// is one of its endpoint's platform, pinning exactly the names the endpoint
+  /// holds.
+  S? _fitting<S extends PostShape>(
     Rule rule,
     PostShapeName shape,
+    TrajectoryAddress? at,
+  ) {
+    final to = at?.postEndpoint;
+    if (at == null || to == null || at.address.platform != to.platform) {
+      return null;
+    }
+    final drawnIn = rules.postShapes[shape];
+    return drawnIn is S &&
+            rule.where.covers(at) &&
+            drawnIn.platform == to.platform &&
+            _samePins(drawnIn.pinNames, to.pinMap.keys)
+        ? drawnIn
+        : null;
+  }
+
+  /// The grant of a [rule] whose shape is [_fitting], or null when [drawnIn]
+  /// doesn't admit the endpoint's values or it has no account to go as.
+  PostGrant<S>? _postGrant<S extends PostShape>(
+    Rule rule,
+    S drawnIn,
     GoesAs goesAs,
     TrajectoryAddress? at,
   ) {
-    final drawnIn = rules.postShapes[shape]!; // the table holds it
     final to = at?.postEndpoint;
     if (to == null || !drawnIn.admitsPins(to.pinMap)) return null;
     final account = switch (goesAs) {
