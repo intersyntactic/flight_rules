@@ -157,6 +157,10 @@ void main() {
       );
     });
 
+    test('when the prefix has a doubled slash', () {
+      expect(pattern('/a/b/{name}').reachesUnder(prefix('/a//b/')), isTrue);
+    });
+
     test('never when it ends at or before the prefix', () {
       expect(
         pattern('/v1.0/drives/{name}').reachesUnder(prefix('/v1.0/drives/d/')),
@@ -213,11 +217,27 @@ void main() {
       expect(a.sharesAnAddressWith(b), isTrue);
       expect(b.sharesAnAddressWith(a), isTrue);
     });
+
+    test('when they differ only in case', () {
+      final a = under(graph, '/r/Clients/');
+      expect(a.sharesAnAddressWith(under(graph, '/r/clients/')), isTrue);
+      expect(
+        a.sharesAnAddressWith(matching(graph, '/r/clients/{name}')),
+        isTrue,
+      );
+    });
   });
 
   group('two web-request targets share an address', () {
     ToAddressesUnder under(Origin origin, String raw) =>
         ToAddressesUnder(AddressPrefix.of(origin, prefix(raw)));
+
+    test('when they differ only in case', () {
+      expect(
+        under(graph, '/V1.0/').sharesAnAddressWith(under(graph, '/v1.0/d/')),
+        isTrue,
+      );
+    });
 
     test('when two prefixes on one origin meet', () {
       expect(

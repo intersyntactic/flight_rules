@@ -19,8 +19,8 @@ void main() {
   final channel = AddressInExternalSystem.parse('slack:C1')!;
   final otherChannel = AddressInExternalSystem.parse('slack:C2')!;
 
-  /// Slack's shape with its base pinned within `https://slack.com/api/`.
-  final pinnedBase = shapeOf({
+  /// Slack's shape with its base pinned within [prefix].
+  PostShape pinnedWithin(String prefix) => shapeOf({
     ...slackShapeJson(),
     'webRequests': {
       ...slackShapeJson()['webRequests']!
@@ -28,7 +28,7 @@ void main() {
       'address': {
         'base': {
           'pinned': 'serviceUrl',
-          'within': ['https://slack.com/api/'],
+          'within': [prefix],
         },
         'segments': [
           {'literal': 'chat.postMessage'},
@@ -38,7 +38,8 @@ void main() {
   });
   final shapes = {
     shapeNamed('slack'): slackShape,
-    shapeNamed('pinned'): pinnedBase,
+    shapeNamed('pinned'): pinnedWithin('https://slack.com/api/'),
+    shapeNamed('deeper'): pinnedWithin('https://slack.com/api/v2/'),
     shapeNamed('card'): slackCardShape,
     shapeNamed('whatsapp'): whatsAppShape,
     for (final kind in ['live', 'posted'])
@@ -74,10 +75,10 @@ void main() {
     ),
     needsFirst: const NeedsNothingFirst(),
   );
-  Rule fetches(WhereFetchesReadFrom from) => MayFetch(
+  Rule fetches(WhereFetchesReadFrom from, {GoesAs? goesAs}) => MayFetch(
     name: named('fetches'),
     where: const Anywhere(),
-    grant: GrantToFetch(from, bot, keeps: const KeepsWholeBody()),
+    grant: GrantToFetch(from, goesAs ?? bot, keeps: const KeepsWholeBody()),
     needsFirst: const NeedsNothingFirst(),
   );
   Rule posts(
@@ -168,6 +169,14 @@ void main() {
     );
   });
 
+  test('refused under the same path with a doubled slash', () {
+    refusedEitherWay(
+      requests(under('https://slack.com', '/api//v2/')),
+      posts('deeper'),
+      'doubled slash',
+    );
+  });
+
   Rule creates(String pattern, {String account = 'hart-bot'}) =>
       MayCreateFromBuiltFile(
         name: named('creates'),
@@ -200,6 +209,60 @@ void main() {
     expect(tableOf([creates('/files/{name}'), gated]), isNotNull);
   });
 
+  test('a creation counts under the same path in another case', () {
+    for (final pattern in ['/API/rooms/{name}', '/API/{folders}/{name}']) {
+      refusedEitherWay(creates(pattern), posts('slack'), pattern);
+      refusedEitherWay(
+        creates(pattern, account: 'other-bot'),
+        gated,
+        '$pattern, past an okay',
+      );
+    }
+  });
+
+  Rule fetchesMatching(
+    List<String> patterns, {
+    String site = 'https://slack.com',
+    GoesAs? goesAs,
+  }) => fetches(
+    FromPathsMatching.of(Origin.parse(site)!, [
+      for (final pattern in patterns) PathPattern.parse(pattern)!,
+    ])!,
+    goesAs: goesAs,
+  );
+
+  test('a fetch by a pattern holding {folders} counts, as a prefix does', () {
+    const deep = '/api/{folders}/{name}';
+    for (final (why, row) in [
+      ('a post', posts('slack')),
+      ('a card', cards),
+      ('a gated post', gated),
+    ]) {
+      refusedEitherWay(fetchesMatching([deep]), row, why);
+      refusedEitherWay(
+        fetchesMatching(['/files/{name}', deep]),
+        row,
+        '$why, one pattern of two',
+      );
+    }
+    refusedEitherWay(
+      fetchesMatching([deep], goesAs: other),
+      cards,
+      'another account beside a card',
+    );
+    for (final (why, row) in [
+      ('another account', fetchesMatching([deep], goesAs: other)),
+      ('another path', fetchesMatching(['/files/{folders}/{name}'])),
+      ('another site', fetchesMatching([deep], site: 'https://graph.example')),
+      (
+        'only the pattern with no {folders} reaches there',
+        fetchesMatching(['/files/{folders}/{name}', '/api/{name}']),
+      ),
+    ]) {
+      expect(tableOf([row, posts('slack')]), isNotNull, reason: why);
+    }
+  });
+
   test('allowed as another account beside an ungated post, or elsewhere', () {
     for (final (why, rows) in [
       ('another account', [requests(slackApi, goesAs: other), posts('slack')]),
@@ -220,7 +283,7 @@ void main() {
         [requests(slackApi), posts('posted'), streams],
       ),
       (
-        'a fetch by pattern, which fixes its path and words',
+        'a fetch by a pattern with no {folders}',
         [
           fetches(
             FromPathsMatching.of(Origin.parse('https://slack.com')!, [

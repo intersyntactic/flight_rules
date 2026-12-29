@@ -1,8 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
-/// The paths one kind of read may take on a site: a fixed number of
-/// segments, each a literal or a `{name}`, and the query options it may
-/// or must carry.
+/// The paths one kind of read or creation may take on a site: segments,
+/// each a literal or a `{name}`, with at most one `{folders}` standing for any
+/// number of them, and the query options it may or must carry.
 ///
 /// Written as a path, such as `/drives/b!D/items/01F:/{name}:/content`. A
 /// literal segment is compared decoded, as [PathPrefix] compares them, so
@@ -11,8 +13,12 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 /// escaping as written (see `pinnedExactly`). `{name}` is one segment naming
 /// one thing in the place the literals before it lead to, never a way past it:
 /// once decoded, a name [PathSegment.parse] accepts. It may end in a fixed
-/// literal suffix, as `{name}:` does. There is no wildcard and no "any depth",
-/// so a pattern reaches exactly the paths it spells.
+/// literal suffix, as `{name}:` does.
+///
+/// `{folders}` is any number of segments, none included, each what a bare
+/// `{name}` takes. Only literals come before it, so it stays under one fixed
+/// place, and a `{name}` comes after it. There is no other wildcard, so a
+/// pattern reaches exactly the paths it spells.
 final class PathPattern {
   const PathPattern._(
     this.path,
@@ -24,7 +30,7 @@ final class PathPattern {
   /// [path] as a pattern whose query carries each of [queryOptions] as its
   /// [QueryOptionRule] says, and nothing else; with none, it carries no
   /// query. Null when [path] isn't one: it must start with `/`, name at
-  /// least two segments, and start with a literal.
+  /// least two segments besides `{folders}`, and start with a literal.
   static PathPattern? parse(
     String path, {
     Map<QueryOptionName, QueryOptionRule> queryOptions = const {},
@@ -36,7 +42,20 @@ final class PathPattern {
       if (segment == null) return null;
       segments.add(segment);
     }
-    if (segments.length < 2 || segments.first is _Name) return null;
+    final foldersAt = segments.indexOf(const _Folders());
+    if (foldersAt >= 0) {
+      final before = segments.take(foldersAt);
+      final after = segments.skip(foldersAt + 1);
+      if (!before.every((s) => s is _Literal) ||
+          after.contains(const _Folders()) ||
+          !after.any((s) => s is _Name)) {
+        return null;
+      }
+    }
+    if (segments.where((s) => s is! _Folders).length < 2 ||
+        segments.first is! _Literal) {
+      return null;
+    }
     return PathPattern._(
       path,
       List.unmodifiable(segments),
@@ -48,6 +67,30 @@ final class PathPattern {
   final String path;
   final List<_Segment> _segments;
   final Map<QueryOptionName, QueryOptionRule> queryOptions;
+
+  int get _foldersAt => _segments.indexOf(const _Folders());
+
+  /// The fewest segments a path this matches has.
+  int get _fewest => _foldersAt < 0 ? _segments.length : _segments.length - 1;
+
+  /// [each] segment's thing, one for each segment of a path of [length], a
+  /// `{folders}` repeated as [folder] to fill it; null when no path this
+  /// matches is that long.
+  List<T>? _spread<T>(List<T> each, T folder, int length) {
+    final at = _foldersAt;
+    if (at < 0) return length == each.length ? each : null;
+    final folders = length - _fewest;
+    if (folders < 0) return null;
+    return [
+      ...each.take(at),
+      for (var i = 0; i < folders; i++) folder,
+      ...each.skip(at + 1),
+    ];
+  }
+
+  /// What each segment of a path of [length] must be, or null.
+  List<_Segment>? _segmentsFor(int length) =>
+      _spread(_segments, _Segment.folder, length);
 
   /// Whether a path's literals and a name's suffix must be spelled as
   /// [path] spells them, byte for byte, rather than compared decoded: set
@@ -66,17 +109,24 @@ final class PathPattern {
       return false;
     }
     final rawSegments = raw.substring(1).split('/');
-    if (rawSegments.length != _segments.length) return false;
-    final written = _asWritten ? this.path.substring(1).split('/') : null;
-    for (var i = 0; i < _segments.length; i++) {
+    final segments = _segmentsFor(rawSegments.length);
+    if (segments == null) return false;
+    final written = _asWritten
+        ? _spread(
+            this.path.substring(1).split('/'),
+            _Name.placeholder,
+            rawSegments.length,
+          )!
+        : null;
+    for (var i = 0; i < segments.length; i++) {
       if (written != null) {
-        if (!_spelledAsWritten(_segments[i], written[i], rawSegments[i])) {
+        if (!_spelledAsWritten(segments[i], written[i], rawSegments[i])) {
           return false;
         }
         continue;
       }
       final decoded = _decoded(rawSegments[i]);
-      if (decoded == null || !_segments[i].matches(decoded)) return false;
+      if (decoded == null || !segments[i].matches(decoded)) return false;
     }
     return true;
   }
@@ -110,6 +160,7 @@ final class PathPattern {
           },
           _ => false,
         },
+        _Folders() => false, // spread into names before this is asked
       };
 
   /// Whether [query], or no query when it is null, carries each option at
@@ -139,13 +190,33 @@ final class PathPattern {
     );
   }
 
-  /// Whether some path, its query included, matches both this and [other].
-  bool sharesAPathWith(PathPattern other) {
-    if (other._segments.length != _segments.length) return false;
-    for (var i = 0; i < _segments.length; i++) {
-      if (!_segments[i].sharesAValueWith(other._segments[i])) return false;
-    }
-    return _sharesAQueryWith(other) && other._sharesAQueryWith(this);
+  /// Whether some path, its query included, matches both this and [other],
+  /// taking literals that differ only in case as one, since some sites do.
+  bool sharesAPathWith(PathPattern other) =>
+      _sharesAQueryWith(other) &&
+      other._sharesAQueryWith(this) &&
+      _lengthsToTryWith(other).any((length) {
+        final mine = _segmentsFor(length);
+        final theirs = other._segmentsFor(length);
+        return mine != null &&
+            theirs != null &&
+            Iterable<int>.generate(length)
+                .every((i) => mine[i].sharesAValueWith(theirs[i]));
+      });
+
+  /// Every length at which this and [other] could first share a path. With a
+  /// `{folders}` in each, a path long enough to hold the longer start and the
+  /// longer end side by side is the last to try: a longer one only adds
+  /// folders both take. Shorter ones matter, since with few folders one
+  /// pattern's start meets the other's end.
+  Iterable<int> _lengthsToTryWith(PathPattern other) {
+    final from = math.max(_fewest, other._fewest);
+    final (mine, theirs) = (_foldersAt, other._foldersAt);
+    final int to = mine < 0 || theirs < 0
+        ? from
+        : math.max(mine, theirs) +
+              math.max(_fewest - mine, other._fewest - theirs);
+    return Iterable.generate(to - from + 1, (i) => from + i);
   }
 
   /// Whether every option this pattern must carry is one [other] names,
@@ -160,16 +231,20 @@ final class PathPattern {
             false),
   );
 
-  /// Whether some path this pattern matches lies under [prefix], as
-  /// [PathPrefix.covers] decides: it goes past the prefix's segments, and
-  /// each of them is one this pattern's segment there matches.
+  /// Whether some path this pattern matches lies under [prefix], taking
+  /// literals that differ only in case as one, since some sites do: it goes
+  /// past the prefix's segments, and each is one this pattern allows there.
   bool reachesUnder(PathPrefix prefix) {
     final under = decodedSegments(prefix);
-    if (_segments.length <= under.length) return false;
-    for (var i = 0; i < under.length; i++) {
-      if (!_segments[i].matches(under[i])) return false;
-    }
-    return true;
+    final from = math.max(_fewest, under.length + 1);
+    // Past this length, everything after a `{folders}` lies past [under].
+    final to = _foldersAt < 0 ? from : from + _fewest - _foldersAt;
+    return Iterable.generate(to - from + 1, (i) => from + i).any((length) {
+      final segments = _segmentsFor(length);
+      return segments != null &&
+          Iterable<int>.generate(under.length)
+              .every((i) => segments[i].sharesAValueWith(_Literal(under[i])));
+    });
   }
 
   @override
@@ -231,6 +306,10 @@ PathPattern? pinnedExactly(
 /// pinned pattern matches as written, so an escaped `:` there would allow
 /// only the escaped form; a create row spells its literals plainly.
 bool spellsAnEscape(PathPattern pattern) => pattern.path.contains('%');
+
+/// Whether [pattern] holds a `{folders}`, so it reaches any depth under its
+/// fixed place, as a prefix does.
+bool holdsFolders(PathPattern pattern) => pattern._foldersAt >= 0;
 
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
@@ -347,7 +426,11 @@ final _optionName = RegExp(r'^(?:\$[A-Za-z]+|@?[A-Za-z]+(?:\.[A-Za-z]+)*)$');
 sealed class _Segment {
   const _Segment();
 
+  /// What one segment a `{folders}` stands for must be.
+  static const _Segment folder = _Name('');
+
   static _Segment? parse(String raw) {
+    if (raw == _Folders.placeholder) return const _Folders();
     if (raw.startsWith(_Name.placeholder)) {
       final suffix = raw.substring(_Name.placeholder.length);
       if (suffix.isEmpty) return const _Name('');
@@ -360,18 +443,43 @@ sealed class _Segment {
 
   bool matches(String decoded);
 
-  /// Whether one decoded segment matches both this and [other]. Two names
-  /// share one only when one suffix ends with the other; then `n` before
-  /// the longer suffix is one exactly when any name before it is, since
-  /// what the shorter suffix's name must also hold is the same text.
-  bool sharesAValueWith(_Segment other) => switch ((this, other)) {
-    (_Literal(:final decoded), _) => other.matches(decoded),
-    (_, _Literal(:final decoded)) => matches(decoded),
-    (_Name(suffix: final a), _Name(suffix: final b)) =>
-      (a.endsWith(b) || b.endsWith(a)) &&
-          matches('n${a.length >= b.length ? a : b}') &&
-          other.matches('n${a.length >= b.length ? a : b}'),
+  /// Whether one decoded segment matches both this and [other], taking what
+  /// differs only in case as one. Two names share one only when one suffix
+  /// ends with the other; then `n` before the longer suffix is one exactly
+  /// when any name before it is, since what the shorter suffix's name must
+  /// also hold is the same text.
+  bool sharesAValueWith(_Segment other) => switch ((_folded, other._folded)) {
+    (_Literal(:final decoded), final theirs) => theirs.matches(decoded),
+    (final mine, _Literal(:final decoded)) => mine.matches(decoded),
+    (final _Name mine, final _Name theirs) =>
+      (mine.suffix.endsWith(theirs.suffix) ||
+              theirs.suffix.endsWith(mine.suffix)) &&
+          [mine.suffix, theirs.suffix].every(
+            (suffix) =>
+                suffix.length <
+                    math.max(mine.suffix.length, theirs.suffix.length) ||
+                (mine.matches('n$suffix') && theirs.matches('n$suffix')),
+          ),
+    // Spread into names before this is asked.
+    (_Folders(), _) || (_, _Folders()) => false,
   };
+
+  /// This in lower case.
+  _Segment get _folded => switch (this) {
+    _Literal(:final decoded) => _Literal(decoded.toLowerCase()),
+    _Name(:final suffix) => _Name(suffix.toLowerCase()),
+    _Folders() => this,
+  };
+}
+
+/// Any number of segments, none included, each a [_Segment.folder].
+final class _Folders extends _Segment {
+  const _Folders();
+
+  static const placeholder = '{folders}';
+
+  @override
+  bool matches(String decoded) => false; // it is never one segment
 }
 
 /// A segment spelled exactly, held decoded.
@@ -439,24 +547,21 @@ String? _decoded(String raw) {
   }
 }
 
-/// [prefix]'s segments, each decoded, as [PathPrefix.covers] compares
-/// them. Every segment of a [PathPrefix] decodes. A prefix starts and ends
-/// with `/`, so splitting it leaves an empty piece at each end.
-List<String> decodedSegments(PathPrefix prefix) {
-  final pieces = prefix.value.split('/');
-  return [
-    for (final raw in pieces.sublist(1, pieces.length - 1))
-      _keepingLeadingMark(raw, Uri.decodeComponent),
-  ];
-}
+/// [prefix]'s segments, each decoded, to compare one row with another. Empty
+/// ones are left out, since some sites read `//` as `/`. Every segment of a
+/// [PathPrefix] decodes.
+List<String> decodedSegments(PathPrefix prefix) => [
+  for (final raw in prefix.value.split('/'))
+    if (raw.isNotEmpty) _keepingLeadingMark(raw, Uri.decodeComponent),
+];
 
-/// Whether some path lies under both [a] and [b]: one's segments start
-/// the other's.
+/// Whether some path lies under both [a] and [b], one's segments starting
+/// the other's, taking what differs only in case as one, since some sites do.
 bool prefixesMeet(PathPrefix a, PathPrefix b) {
   final (first, second) = (decodedSegments(a), decodedSegments(b));
   final both = first.length < second.length ? first.length : second.length;
   for (var i = 0; i < both; i++) {
-    if (first[i] != second[i]) return false;
+    if (first[i].toLowerCase() != second[i].toLowerCase()) return false;
   }
   return true;
 }

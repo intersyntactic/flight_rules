@@ -46,7 +46,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show decodedSegments;
+import 'path_pattern.dart' show holdsFolders, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 
@@ -1412,8 +1412,8 @@ bool _wouldPostPastAShape(
 /// Whom the requests [rule] lets a tool make go as, and whether one could
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
-/// send a message by PUT. A pattern fetch doesn't: its options take only
-/// words the row lists, so it can carry no message.
+/// send a message by PUT. A fetch by pattern counts only where the pattern
+/// holds a `{folders}`, which reaches as far as a prefix does.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
   Rule rule,
 ) => switch (rule) {
@@ -1425,14 +1425,32 @@ bool _wouldPostPastAShape(
   ) ||
   MayFetch(
     grant: GrantToFetch(from: FromAddressesUnder(:final prefix), :final goesAs),
-  ) => (goesAs: goesAs, reachesUnder: (other) => _prefixesMeet(prefix, other)),
+  ) => (
+    goesAs: goesAs,
+    reachesUnder: (other) =>
+        prefix.origin == other.origin &&
+        prefixesMeet(prefix.pathPrefix, other.pathPrefix),
+  ),
   MayCreateFromBuiltFile(:final grant) => (
     goesAs: GoesAsAccount(grant.account),
     reachesUnder: (other) =>
         other.origin == grant.origin &&
         grant.patterns.any((path) => path.reachesUnder(other.pathPrefix)),
   ),
-  MayFetch(grant: GrantToFetch(from: FromPathsMatching())) ||
+  MayFetch(
+    grant: GrantToFetch(
+      from: FromPathsMatching(:final origin, :final patterns),
+      :final goesAs,
+    ),
+  ) =>
+    (
+      goesAs: goesAs,
+      reachesUnder: (other) =>
+          other.origin == origin &&
+          patterns
+              .where(holdsFolders)
+              .any((path) => path.reachesUnder(other.pathPrefix)),
+    ),
   // Going as nobody, so never as an account that could post.
   MayFetchFromAnyAddress() ||
   MayMakeWebRequestsToAnyAddress() ||
@@ -1444,16 +1462,6 @@ bool _wouldPostPastAShape(
   MayChooseCallSettings() ||
   MaySendToMission() => null,
 };
-
-/// Whether some address lies under both [a] and [b], taking paths that
-/// differ only in case as one, since some sites do.
-bool _prefixesMeet(AddressPrefix a, AddressPrefix b) {
-  final first = decodedSegments(a.pathPrefix);
-  final second = decodedSegments(b.pathPrefix);
-  return a.origin == b.origin &&
-      Iterable<int>.generate(math.min(first.length, second.length))
-          .every((i) => first[i].toLowerCase() == second[i].toLowerCase());
-}
 
 /// Whom what [rule] posts goes as, the shape it is drawn in, and whether a
 /// post past it would get around an okay; null when it posts nothing.
