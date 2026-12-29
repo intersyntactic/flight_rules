@@ -56,26 +56,13 @@ final class TrajectoryMakeup {
     Iterable<OneActionTool> givenTools,
   ) {
     final needs = Set<ProgramName>.unmodifiable(programsItNeeds);
-    final (tools, toolsBreak) = _toolsByName(givenTools);
-    return toolsBreak == null &&
-            _whyNot(mayRun, needs) == null &&
+    final tools = _toolsByName(givenTools);
+    return tools != null &&
+            needs.every(mayRun.allows) &&
             _toolRunningUnlisted(mayRun, tools.values) == null
         ? TrajectoryMakeup._(programsNetwork, mayRun, needs, tools)
         : null;
   }
-
-  /// Which part breaks the rules [of] holds the makeup to, by its name
-  /// relative to the makeup, and how; null when none does. It names no
-  /// program, since a refusal never repeats what it read.
-  static ({String part, String what})? _whyNot(
-    ProgramsItMayRun mayRun,
-    Set<ProgramName> needs,
-  ) => needs.every(mayRun.allows)
-      ? null
-      : (
-          part: 'programsItNeeds',
-          what: 'names a program not in programsItMayRun',
-        );
 
   /// The place in [tools] of the first that runs a program [mayRun] does
   /// not allow, or null when none does.
@@ -91,18 +78,16 @@ final class TrajectoryMakeup {
     return null;
   }
 
-  /// [tools] by name, in the order given, and why they break the rules [of]
-  /// holds them to, as [_whyNot] says it, or null when no two share a name.
-  static (Map<ToolName, OneActionTool>, ({String part, String what})?)
-  _toolsByName(Iterable<OneActionTool> tools) {
+  /// [tools] by name, in the order given, or null when two share a name.
+  static Map<ToolName, OneActionTool>? _toolsByName(
+    Iterable<OneActionTool> tools,
+  ) {
     final byName = <ToolName, OneActionTool>{};
     for (final tool in tools) {
-      if (byName.containsKey(tool.name)) {
-        return (const {}, (part: 'givenTools', what: 'two tools share a name'));
-      }
+      if (byName.containsKey(tool.name)) return null;
       byName[tool.name] = tool;
     }
-    return (Map.unmodifiable(byName), null);
+    return Map.unmodifiable(byName);
   }
 
   /// [makeup] read back, strictly: a key it does not know, or a part that
@@ -120,61 +105,60 @@ final class TrajectoryMakeup {
   static TrajectoryMakeup fromJson(
     VouchedJsonValue makeup, {
     required ProposalCheck check,
-    String field = 'trajectoryMakeup',
   }) {
-    final json = switch (makeup.value) {
-      final JsonObject object => object,
-      JsonString() ||
-      JsonNumber() ||
-      JsonBoolean() ||
-      JsonNull() ||
-      JsonList() => throw refused(field, 'not an object'),
-    };
-    exactly(field, json, const {
+    final json = makeup.value.asObject();
+    exactly(json, const [
+      .constant('programsNetwork'),
+      .constant('programsItMayRun'),
+      .constant('programsItNeeds'),
+      .constant('givenTools'),
+    ]);
+    final programsNetwork = json.oneOf(
       'programsNetwork',
-      'programsItMayRun',
-      'programsItNeeds',
-      'givenTools',
-    });
-    final programsNetwork = oneOf(
       ProgramsNetwork.values,
-      json.string('programsNetwork'),
-      '$field.programsNetwork',
+      (network) => network.name,
     );
-    List<ProgramName> programs(List<Object?> names, String key) => [
-      for (final (i, name) in names.indexed)
-        (name is String ? ProgramName.parse(name) : null) ??
-            (throw refused('$field.$key[$i]', 'not a program name')),
+    Iterable<ProgramName> programs(JsonValue names) => [
+      for (final name in names.asList())
+        name.asParsed(ProgramName.parse, const WantedPhrase('a program name')),
     ];
-    final ProgramsItMayRun mayRun = switch (json.raw('programsItMayRun')) {
-      final String word
-          when oneOf(_ProgramsWord.values, word, '$field.programsItMayRun') ==
-              _ProgramsWord.anyProgram =>
-        const AnyProgram(),
-      _ => ListedPrograms._(
-        Set.unmodifiable(
-          programs(json.list('programsItMayRun'), 'programsItMayRun'),
-        ),
-      ),
+    final listed = json.value('programsItMayRun');
+    final word = wordOrNull(
+      listed,
+      _ProgramsWord.values,
+      const WantedPhrase('"anyProgram", nor a list of programs'),
+    );
+    final ProgramsItMayRun mayRun = switch (word) {
+      _ProgramsWord.anyProgram => const AnyProgram(),
+      null => ListedPrograms._(Set.unmodifiable(programs(listed))),
     };
     final needs = Set<ProgramName>.unmodifiable(
-      programs(json.list('programsItNeeds'), 'programsItNeeds'),
+      programs(json.value('programsItNeeds')),
     );
-    if (_whyNot(mayRun, needs) case (:final part, :final what)?) {
-      throw refused('$field.$part', what);
+    if (!needs.every(mayRun.allows)) {
+      throw JsonFieldException.at(
+        json.path.named('programsItNeeds'),
+        const WantedPhrase('a list of programs all in programsItMayRun'),
+      );
     }
-    final (tools, toolsBreak) = _toolsByName([
-      for (final (i, tool) in makeup.field('givenTools').elements().indexed)
-        OneActionTool.parse(tool, check: check) ??
-            (throw refused('$field.givenTools[$i]', 'not a one-action tool')),
-    ]);
-    if (toolsBreak case (:final part, :final what)?) {
-      throw refused('$field.$part', what);
-    }
+    final given = json.path.named('givenTools');
+    final tools =
+        _toolsByName([
+          for (final (i, tool) in makeup.field('givenTools').elements().indexed)
+            OneActionTool.parse(tool, check: check) ??
+                (throw JsonFieldException.at(
+                  given.element(i),
+                  const WantedPhrase('a one-action tool'),
+                )),
+        ]) ??
+        (throw JsonFieldException.at(
+          given,
+          const WantedPhrase('a list of tools that each have their own name'),
+        ));
     if (_toolRunningUnlisted(mayRun, tools.values) case final i?) {
-      throw refused(
-        '$field.givenTools[$i]',
-        'runs a program not in programsItMayRun',
+      throw JsonFieldException.at(
+        given.element(i),
+        const WantedPhrase('a tool running a program in programsItMayRun'),
       );
     }
     return TrajectoryMakeup._(programsNetwork, mayRun, needs, tools);

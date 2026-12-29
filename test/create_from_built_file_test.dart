@@ -379,11 +379,11 @@ void main() {
         ),
         'a word that is not letters': (
           (g) => g['refusesOverwriteBy'] = {'option': '@a.b', 'word': 'f l'},
-          'refusesOverwriteBy.word: not a word',
+          'refusesOverwriteBy.word` is not a word',
         ),
         'an option that is no option name': (
           (g) => g['refusesOverwriteBy'] = {'option': 'a b', 'word': 'fail'},
-          'refusesOverwriteBy.option: not a query option name',
+          'refusesOverwriteBy.option` is not a query option name',
         ),
         'a pattern naming the pinned option': (
           (g) => g['patterns'] = [
@@ -398,7 +398,8 @@ void main() {
               ],
             },
           ],
-          'names the option refusesOverwriteBy pins, in some case',
+          'patterns[0].queryOptions` is not free of the option '
+              'refusesOverwriteBy pins, in every case',
         ),
         'a pattern naming the pinned option in another case': (
           (g) => g['patterns'] = [
@@ -413,7 +414,8 @@ void main() {
               ],
             },
           ],
-          'names the option refusesOverwriteBy pins, in some case',
+          'patterns[0].queryOptions` is not free of the option '
+              'refusesOverwriteBy pins, in every case',
         ),
         'a pattern spelled with an escape': (
           (g) => g['patterns'] = [
@@ -422,11 +424,11 @@ void main() {
               'queryOptions': <Object?>[],
             },
           ],
-          'spells a literal or suffix with an escape',
+          'patterns[0].path` is not spelled with no literal or suffix escaped',
         ),
         'no pattern': (
           (g) => g['patterns'] = <Object?>[],
-          'patterns: names no pattern',
+          'patterns` is not a list of at least one pattern',
         ),
         'no cap on the built file': (
           (g) => g.remove('sendsBuiltFile'),
@@ -442,26 +444,23 @@ void main() {
         ),
         'a builder, which a create row no longer names': (
           (g) => g['buildsBody'] = <String, Object?>{},
-          'a key it does not know',
+          'grant{',
         ),
         'the whole answer kept': (
           (g) => g['keeps'] = {'rule': 'wholeBody'},
-          'keeps: not jsonFields without morePages',
+          'keeps` is not jsonFields without morePages',
         ),
         'whether more pages kept': (
           (g) => object(g['keeps'])['morePages'] = true,
-          'keeps: not jsonFields without morePages',
+          'keeps` is not jsonFields without morePages',
         ),
         'a goesAs in place of an account': (
           (g) => g
             ..remove('account')
             ..['goesAs'] = {'kind': 'nobody'},
-          'a key it does not know',
+          'grant{',
         ),
-        'a key it does not know': (
-          (g) => g['redirects'] = true,
-          'a key it does not know',
-        ),
+        'a key it does not know': ((g) => g['redirects'] = true, 'grant{'),
       };
       for (final MapEntry(key: why, value: (change, names)) in bad.entries) {
         final row = createRowJson();

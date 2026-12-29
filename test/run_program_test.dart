@@ -393,7 +393,7 @@ void main() {
           isA<FormatException>().having(
             (e) => e.message,
             'message',
-            contains('rules[1]: names the same program as row reads-docx'),
+            contains('`rules[1]` names the same program as row reads-docx'),
           ),
         ),
       );
@@ -403,7 +403,7 @@ void main() {
       final bad = <String, (void Function(Map<String, Object?>), String)>{
         'not a program name': (
           (g) => g['program'] = '',
-          'grant.program: not a program name',
+          'grant.program` is not a program name',
         ),
         'a flag named twice': (
           (g) => g['flags'] = [
@@ -416,7 +416,7 @@ void main() {
               'wholeNumber': {'from': 0, 'to': 1},
             },
           ],
-          'grant.flags: names a flag twice',
+          'grant.flags` is not a list naming each flag once',
         ),
         'a flag that is not --words': (
           (g) => g['flags'] = [
@@ -425,7 +425,7 @@ void main() {
               'wholeNumber': {'from': 0, 'to': 1},
             },
           ],
-          'grant.flags[0].flag: not a --flag',
+          'grant.flags[0].flag` is not a --flag',
         ),
         'bounds out of order': (
           (g) => g['flags'] = [
@@ -434,7 +434,7 @@ void main() {
               'wholeNumber': {'from': 2, 'to': 1},
             },
           ],
-          'grant.flags[0].wholeNumber: not 0 <= from <= to',
+          'grant.flags[0].wholeNumber` is not 0 <= from <= to',
         ),
         'a bound that is not a whole number': (
           (g) => g['flags'] = [
@@ -443,13 +443,13 @@ void main() {
               'wholeNumber': {'from': '0', 'to': 1},
             },
           ],
-          'wholeNumber.from: not a whole number',
+          'wholeNumber.from` is not an integer',
         ),
         'a free-text argument': (
           (g) => g['flags'] = [
             {'flag': '--path', 'text': true},
           ],
-          'grant.flags[0]: a key it does not know',
+          'grant.flags[0]{1}` is not one of "flag", "wholeNumber"',
         ),
         'a stdin kind it does not know': (
           (g) => g['stdin'] = {'kind': 'path'},
@@ -457,15 +457,15 @@ void main() {
         ),
         'text stdin with no cap': (
           (g) => g['stdin'] = {'kind': 'text'},
-          'grant.stdin.mostBytes: not a whole number',
+          'grant.stdin.mostBytes` is not an integer',
         ),
         'text stdin over the largest cap': (
           (g) => g['stdin'] = {'kind': 'text', 'mostBytes': 1024 * 1024 + 1},
-          'grant.stdin.mostBytes: not a whole number',
+          'grant.stdin.mostBytes` is not a whole number from 1 to 1048576',
         ),
         'a stdout window over the largest cap': (
           (g) => g['stdout'] = {'kind': 'textWindow', 'mostChars': 1000001},
-          'grant.stdout: over',
+          'grant.stdout` is not at most 1000000 characters',
         ),
         'a built-file stdout over the largest cap': (
           (g) => g['stdout'] = {
@@ -473,7 +473,7 @@ void main() {
             'mostBytes': 16 * 1024 * 1024 + 1,
             'contentType': 'text/markdown',
           },
-          'grant.stdout: over',
+          'grant.stdout` is not at most 1000000 characters',
         ),
         'a built-file stdout naming no content type': (
           (g) => g['stdout'] = {'kind': 'builtFile', 'mostBytes': 1024},
@@ -489,7 +489,7 @@ void main() {
         ),
         'a fetched file sent to the outcome': (
           (g) => g['stdout'] = {'kind': 'outcome'},
-          'grant.stdout: the outcome, for a fetched file',
+          'grant.stdout` is not a textWindow or builtFile',
         ),
         'a stdout route it does not know': (
           (g) => g['stdout'] = {'kind': 'socket'},
@@ -498,7 +498,7 @@ void main() {
         'a time limit of nothing': ((g) => g['timeLimit'] = 0, 'timeLimit'),
         'a key it does not know': (
           (g) => g['inFolder'] = 'sub',
-          'grant: a key it does not know',
+          'grant{1}` is not one of "program"',
         ),
       };
       for (final MapEntry(key: why, value: (change, names)) in bad.entries) {

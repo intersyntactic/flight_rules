@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:checked_json/checked_json.dart';
 import 'package:is_flight_rules/is_flight_rules.dart';
@@ -192,16 +191,5 @@ void main() {
         refusedWithoutTheSecret,
       );
     });
-  });
-
-  test('only read_strictly.dart builds a FormatException', () {
-    final builders = {
-      for (final file in Directory('lib/src').listSync().whereType<File>())
-        if (file.path.endsWith('.dart'))
-          file.path.split('/').last: 'FormatException('
-              .allMatches(file.readAsStringSync())
-              .length,
-    }..removeWhere((_, count) => count == 0);
-    expect(builders, {'read_strictly.dart': 1});
   });
 }

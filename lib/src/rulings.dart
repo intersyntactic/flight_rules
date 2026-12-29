@@ -1,3 +1,4 @@
+import 'package:checked_json/checked_json.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show
         Action,
@@ -29,8 +30,7 @@ sealed class AllowedBy {
   const AllowedBy();
 
   /// [raw] read back as [toJson] wrote it, refused under [field].
-  static AllowedBy fromJson(Object? raw, String field) =>
-      _allowedByFromJson(raw, field);
+  static AllowedBy fromJson(JsonValue json) => _allowedByFromJson(json);
 
   /// This as the logbook holds it.
   Object? toJson() => _allowedByToJson(this);
@@ -127,8 +127,7 @@ sealed class DenialReason {
   const DenialReason();
 
   /// [raw] read back as [toJson] wrote it, refused under [field].
-  static DenialReason fromJson(Object? raw, String field) =>
-      _denialFromJson(raw, field);
+  static DenialReason fromJson(JsonValue json) => _denialFromJson(json);
 
   /// This as the logbook holds it.
   Object? toJson() => _denialToJson(this);
@@ -373,8 +372,8 @@ sealed class WhatAnActionChanges {
   const WhatAnActionChanges();
 
   /// [raw] read back as [toJson] wrote it, refused under [field].
-  static WhatAnActionChanges fromJson(Object? raw, String field) =>
-      _whatAnActionChangesFromJson(raw, field);
+  static WhatAnActionChanges fromJson(JsonValue json) =>
+      _whatAnActionChangesFromJson(json);
 
   /// This as the logbook holds it.
   Object? toJson() => _whatAnActionChangesToJson(this);
@@ -523,8 +522,7 @@ sealed class ChoiceRefusal {
   const ChoiceRefusal();
 
   /// [raw] read back as [toJson] wrote it, refused under [field].
-  static ChoiceRefusal fromJson(Object? raw, String field) =>
-      _choiceRefusalFromJson(raw, field);
+  static ChoiceRefusal fromJson(JsonValue json) => _choiceRefusalFromJson(json);
 
   /// This as the logbook holds it.
   Object? toJson() => _choiceRefusalToJson(this);
@@ -737,58 +735,50 @@ Object? _choiceRefusalToJson(ChoiceRefusal reason) => switch (reason) {
   },
 };
 
-/// [raw] read back as [_choiceRefusalToJson] wrote it.
-ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
-    switch (soleCase(raw, field, _ChoiceRefusalCase.values)) {
+/// [json] read back as [_choiceRefusalToJson] wrote it.
+ChoiceRefusal _choiceRefusalFromJson(JsonValue json) =>
+    switch (wireCase(json, _ChoiceRefusalCase.values)) {
       (_ChoiceRefusalCase.noRulesEntry, _) => const NoRulesEntry(),
-      (_ChoiceRefusalCase.chooserIsOnNoList, final body) => atField(
-        '$field.chooserIsOnNoList',
-        () {
-          final at = '$field.chooserIsOnNoList';
-          final json = objectAt(at, body);
-          exactlyKeys(at, json, const {'rules'});
-          return ChooserIsOnNoList(
-            rules: _entryId(json.string('rules'), '$at.rules'),
-          );
+      (_ChoiceRefusalCase.chooserIsOnNoList, final named) => named.decoded(
+        'chooserIsOnNoList',
+        (body) {
+          exactly(body, const [.constant('rules')]);
+          return ChooserIsOnNoList(rules: _entryId(body.value('rules')));
         },
       ),
-      (_ChoiceRefusalCase.noRowLetsPersonChoose, final body) => atField(
-        '$field.noRowLetsPersonChoose',
-        () {
-          final at = '$field.noRowLetsPersonChoose';
-          final json = objectAt(at, body);
-          exactlyKeys(at, json, const {'person', 'rules'});
+      (_ChoiceRefusalCase.noRowLetsPersonChoose, final named) => named.decoded(
+        'noRowLetsPersonChoose',
+        (body) {
+          exactly(body, const [.constant('person'), .constant('rules')]);
           return NoRowLetsPersonChoose(
-            PersonName.parse(json.string('person')) ??
-                (throw refused('$at.person', 'not a person')),
-            rules: _entryId(json.string('rules'), '$at.rules'),
+            _person(body.value('person')),
+            rules: _entryId(body.value('rules')),
           );
         },
       ),
-      (_ChoiceRefusalCase.unreadableRules, final body) => atField(
-        '$field.unreadableRules',
-        () {
-          final at = '$field.unreadableRules';
-          final json = objectAt(at, body);
-          exactlyKeys(at, json, const {'entry'});
-          return UnreadableRules(
-            entry: _entryId(json.string('entry'), '$at.entry'),
-          );
-        },
+      (_ChoiceRefusalCase.unreadableRules, final named) => named.decoded(
+        'unreadableRules',
+        _unreadableRules,
       ),
     };
 
+/// The body of an `unreadableRules` case.
+UnreadableRules _unreadableRules(JsonObject body) {
+  exactly(body, const [.constant('entry')]);
+  return UnreadableRules(entry: _entryId(body.value('entry')));
+}
+
 /// The cases [_choiceRefusalFromJson] reads.
 enum _ChoiceRefusalCase implements WireCase {
-  noRulesEntry(bare: true),
+  noRulesEntry(.constant('noRulesEntry')),
   chooserIsOnNoList(),
   noRowLetsPersonChoose(),
   unreadableRules();
 
-  const _ChoiceRefusalCase({this.bare = false});
+  const _ChoiceRefusalCase([this.bareWord]);
 
   @override
-  final bool bare;
+  final VouchedText? bareWord;
 }
 
 /// [call] as the logbook holds it: one key naming its case.
@@ -801,235 +791,207 @@ enum _AllowedByCase implements WireCase {
   makeup();
 
   @override
-  bool get bare => false;
+  VouchedText? get bareWord => null;
 }
 
-/// [raw] read back as `_allowedByToJson` wrote it.
-AllowedBy _allowedByFromJson(Object? raw, String field) => switch (soleCase(
-  raw,
-  field,
-  _AllowedByCase.values,
-)) {
-  (_AllowedByCase.person, final body) => atField('$field.person', () {
-    final at = '$field.person';
-    final json = objectAt(at, body);
-    exactlyKeys(at, json, const {'person', 'approval', 'rule', 'rules'});
-    return AllowedByPerson(
-      _person(json.string('person'), '$at.person'),
-      approval: _entryId(json.string('approval'), '$at.approval'),
-      rule: _ruleName(json.string('rule'), '$at.rule'),
-      rules: _entryId(json.string('rules'), '$at.rules'),
-    );
-  }),
-  (_AllowedByCase.row, final body) => atField('$field.row', () {
-    final json = objectAt('$field.row', body);
-    exactlyKeys('$field.row', json, const {'rule', 'rules'});
-    return AllowedByRow(
-      _ruleName(json.string('rule'), '$field.row.rule'),
-      rules: _entryId(json.string('rules'), '$field.row.rules'),
-    );
-  }),
-  (_AllowedByCase.startingModel, final body) => atField(
-    '$field.startingModel',
-    () {
-      final json = objectAt('$field.startingModel', body);
-      exactlyKeys('$field.startingModel', json, const {'rules'});
-      return AllowedByStartingModel(
-        rules: _entryId(json.string('rules'), '$field.startingModel.rules'),
-      );
-    },
-  ),
-  (_AllowedByCase.makeup, final body) => atField('$field.makeup', () {
-    final json = objectAt('$field.makeup', body);
-    exactlyKeys('$field.makeup', json, const {'admission'});
-    return AllowedByMakeup(
-      admission: _entryId(json.string('admission'), '$field.makeup.admission'),
-    );
-  }),
-};
+/// [json] read back as `_allowedByToJson` wrote it.
+AllowedBy _allowedByFromJson(JsonValue json) =>
+    switch (wireCase(json, _AllowedByCase.values)) {
+      (_AllowedByCase.person, final named) => named.decoded('person', (body) {
+        exactly(body, const [
+          .constant('person'),
+          .constant('approval'),
+          .constant('rule'),
+          .constant('rules'),
+        ]);
+        return AllowedByPerson(
+          _person(body.value('person')),
+          approval: _entryId(body.value('approval')),
+          rule: _ruleName(body.value('rule')),
+          rules: _entryId(body.value('rules')),
+        );
+      }),
+      (_AllowedByCase.row, final named) => named.decoded('row', (body) {
+        exactly(body, const [.constant('rule'), .constant('rules')]);
+        return AllowedByRow(
+          _ruleName(body.value('rule')),
+          rules: _entryId(body.value('rules')),
+        );
+      }),
+      (_AllowedByCase.startingModel, final named) => named.decoded(
+        'startingModel',
+        (body) {
+          exactly(body, const [.constant('rules')]);
+          return AllowedByStartingModel(rules: _entryId(body.value('rules')));
+        },
+      ),
+      (_AllowedByCase.makeup, final named) => named.decoded('makeup', (body) {
+        exactly(body, const [.constant('admission')]);
+        return AllowedByMakeup(admission: _entryId(body.value('admission')));
+      }),
+    };
 
-/// [raw] read back as `_denialToJson` wrote it.
-DenialReason _denialFromJson(Object? raw, String field) => switch (soleCase(
-  raw,
-  field,
+/// [json] read back as `_denialToJson` wrote it.
+DenialReason _denialFromJson(JsonValue json) => switch (wireCase(
+  json,
   _DenialCase.values,
 )) {
   (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
   (_DenialCase.drawingDoesNotFitShape, _) => const DrawingDoesNotFitShape(),
-  (_DenialCase.postTooLongForShape, final body) => atField(
-    '$field.postTooLongForShape',
-    () {
-      final at = '$field.postTooLongForShape';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'maxMessages', 'maxUnitsPerMessage'});
-      return PostTooLongForShape.of(
-            maxMessages: json.integer('maxMessages'),
-            maxUnitsPerMessage: json.integer('maxUnitsPerMessage'),
-          ) ??
-          (throw refused(at, 'a limit is below 1'));
-    },
-  ),
-  (_DenialCase.shapeNotDrawnByConnector, final body) => atField(
-    '$field.shapeNotDrawnByConnector',
-    () {
-      final at = '$field.shapeNotDrawnByConnector';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'shape'});
-      return ShapeNotDrawnByConnector(
-        PostShapeId.parse(json.string('shape')) ??
-            (throw refused('$at.shape', 'not a post shape id')),
-      );
-    },
-  ),
-  (_DenialCase.noModelDriverForAccount, final body) => atField(
-    '$field.noModelDriverForAccount',
-    () {
-      final at = '$field.noModelDriverForAccount';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'account'});
-      return NoModelDriverForAccount(
-        Account.parse(json.string('account')) ??
-            (throw refused('$at.account', 'not an account')),
-      );
-    },
-  ),
-  (_DenialCase.noRowCovers, final body) => atField('$field.noRowCovers', () {
-    final json = objectAt('$field.noRowCovers', body);
-    exactlyKeys('$field.noRowCovers', json, const {'rules'});
-    return NoRowCovers(
-      rules: _entryId(json.string('rules'), '$field.noRowCovers.rules'),
-    );
-  }),
-  (_DenialCase.grantWithdrawn, final body) => atField(
-    '$field.grantWithdrawn',
-    () {
-      final at = '$field.grantWithdrawn';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'rule', 'allowedBefore', 'rules'});
-      return GrantWithdrawn(
-        _ruleName(json.string('rule'), '$at.rule'),
-        allowedBefore: _entryId(
-          json.string('allowedBefore'),
-          '$at.allowedBefore',
-        ),
-        rules: _entryId(json.string('rules'), '$at.rules'),
-      );
-    },
-  ),
-  (_DenialCase.unreadableRules, final body) => atField(
-    '$field.unreadableRules',
-    () {
-      final json = objectAt('$field.unreadableRules', body);
-      exactlyKeys('$field.unreadableRules', json, const {'entry'});
-      return UnreadableRules(
-        entry: _entryId(json.string('entry'), '$field.unreadableRules.entry'),
-      );
-    },
-  ),
-  (_DenialCase.mayHaveRunBefore, final body) => atField(
-    '$field.mayHaveRunBefore',
-    () {
-      final at = '$field.mayHaveRunBefore';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'target', 'previous'});
-      return MayHaveRunBefore(
-        _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
-        previous: _entryId(json.string('previous'), '$at.previous'),
-      );
-    },
-  ),
-  (_DenialCase.waitsOn, final body) => atField('$field.waitsOn', () {
-    final at = '$field.waitsOn';
-    final json = objectAt(at, body);
-    exactlyKeys(at, json, const {'target', 'allow'});
-    return WaitsOn(
-      _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
-      allow: _entryId(json.string('allow'), '$at.allow'),
-    );
-  }),
-  (_DenialCase.hopsSpent, final body) => atField('$field.hopsSpent', () {
-    final json = objectAt('$field.hopsSpent', body);
-    exactlyKeys('$field.hopsSpent', json, const {'spentAt'});
-    return HopsSpent(
-      spentAt: _entryId(json.string('spentAt'), '$field.hopsSpent.spentAt'),
-    );
-  }),
-  (_DenialCase.modelRequestEntryMissing, final body) =>
-    ModelRequestEntryMissing(
-      _modelRequestEntry(body, '$field.modelRequestEntryMissing'),
-    ),
-  (_DenialCase.modelRequestEntryOfWrongKind, final body) =>
-    ModelRequestEntryOfWrongKind(
-      _modelRequestEntry(body, '$field.modelRequestEntryOfWrongKind'),
-    ),
-  (_DenialCase.modelRequestEntryUnreadable, final body) =>
-    ModelRequestEntryUnreadable(
-      _modelRequestEntry(body, '$field.modelRequestEntryUnreadable'),
-    ),
-  (_DenialCase.modelRequestTextDoesNotMatchHash, final body) => atField(
-    '$field.modelRequestTextDoesNotMatchHash',
-    () {
-      final at = '$field.modelRequestTextDoesNotMatchHash';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'entry', 'text'});
-      return ModelRequestTextDoesNotMatchHash(
-        _entryId(json.string('entry'), '$at.entry'),
-        TextOfModelRequest.values.asNameMap()[json.string('text')] ??
-            (throw refused('$at.text', 'not a text of a model request')),
-      );
-    },
-  ),
-  (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
-  (_DenialCase.refusedByRules, _) => throw refused(
-    field,
-    'its words are not a string',
-  ),
-  (_DenialCase.refusedByPerson, final body) => atField(
-    '$field.refusedByPerson',
-    () {
-      final at = '$field.refusedByPerson';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'person', 'approval', 'why'});
-      return RefusedByPerson(
-        _person(json.string('person'), '$at.person'),
-        approval: _entryId(json.string('approval'), '$at.approval'),
-        why: json.string('why'),
-      );
-    },
-  ),
-  (_DenialCase.waitsOnPerson, final body) => atField(
-    '$field.waitsOnPerson',
-    () {
-      final at = '$field.waitsOnPerson';
-      final json = objectAt(at, body);
-      exactlyKeys(at, json, const {'people'});
-      final names = json.strings('people');
-      final waits = WaitsOnPerson.of([
-        for (final name in names) _person(name, '$at.people'),
+  (_DenialCase.postTooLongForShape, final named) => named.decoded(
+    'postTooLongForShape',
+    (body) {
+      exactly(body, const [
+        .constant('maxMessages'),
+        .constant('maxUnitsPerMessage'),
       ]);
-      if (waits == null || waits.people.length != names.length) {
-        throw refused('$at.people', 'not one or more people, each once');
-      }
-      return waits;
+      return PostTooLongForShape.of(
+            maxMessages: body.integer('maxMessages'),
+            maxUnitsPerMessage: body.integer('maxUnitsPerMessage'),
+          ) ??
+          (throw JsonFieldException.at(
+            body.path,
+            const WantedPhrase('two limits of at least 1'),
+          ));
     },
   ),
+  (_DenialCase.shapeNotDrawnByConnector, final named) => named.decoded(
+    'shapeNotDrawnByConnector',
+    (body) {
+      exactly(body, const [.constant('shape')]);
+      return ShapeNotDrawnByConnector(
+        body.parsed(
+          'shape',
+          PostShapeId.parse,
+          const WantedPhrase('a post shape id'),
+        ),
+      );
+    },
+  ),
+  (_DenialCase.noModelDriverForAccount, final named) => named.decoded(
+    'noModelDriverForAccount',
+    (body) {
+      exactly(body, const [.constant('account')]);
+      return NoModelDriverForAccount(
+        body.parsed('account', Account.parse, const WantedPhrase('an account')),
+      );
+    },
+  ),
+  (_DenialCase.noRowCovers, final named) => named.decoded('noRowCovers', (
+    body,
+  ) {
+    exactly(body, const [.constant('rules')]);
+    return NoRowCovers(rules: _entryId(body.value('rules')));
+  }),
+  (_DenialCase.grantWithdrawn, final named) => named.decoded('grantWithdrawn', (
+    body,
+  ) {
+    exactly(body, const [
+      .constant('rule'),
+      .constant('allowedBefore'),
+      .constant('rules'),
+    ]);
+    return GrantWithdrawn(
+      _ruleName(body.value('rule')),
+      allowedBefore: _entryId(body.value('allowedBefore')),
+      rules: _entryId(body.value('rules')),
+    );
+  }),
+  (_DenialCase.unreadableRules, final named) => named.decoded(
+    'unreadableRules',
+    _unreadableRules,
+  ),
+  (_DenialCase.mayHaveRunBefore, final named) => named.decoded(
+    'mayHaveRunBefore',
+    (body) {
+      exactly(body, const [.constant('target'), .constant('previous')]);
+      return MayHaveRunBefore(
+        _whatAnActionChangesFromJson(body.value('target')),
+        previous: _entryId(body.value('previous')),
+      );
+    },
+  ),
+  (_DenialCase.waitsOn, final named) => named.decoded('waitsOn', (body) {
+    exactly(body, const [.constant('target'), .constant('allow')]);
+    return WaitsOn(
+      _whatAnActionChangesFromJson(body.value('target')),
+      allow: _entryId(body.value('allow')),
+    );
+  }),
+  (_DenialCase.hopsSpent, final named) => named.decoded('hopsSpent', (body) {
+    exactly(body, const [.constant('spentAt')]);
+    return HopsSpent(spentAt: _entryId(body.value('spentAt')));
+  }),
+  (_DenialCase.modelRequestEntryMissing, final named) =>
+    ModelRequestEntryMissing(
+      named.decoded('modelRequestEntryMissing', _modelRequestEntry),
+    ),
+  (_DenialCase.modelRequestEntryOfWrongKind, final named) =>
+    ModelRequestEntryOfWrongKind(
+      named.decoded('modelRequestEntryOfWrongKind', _modelRequestEntry),
+    ),
+  (_DenialCase.modelRequestEntryUnreadable, final named) =>
+    ModelRequestEntryUnreadable(
+      named.decoded('modelRequestEntryUnreadable', _modelRequestEntry),
+    ),
+  (_DenialCase.modelRequestTextDoesNotMatchHash, final named) => named.decoded(
+    'modelRequestTextDoesNotMatchHash',
+    (body) {
+      exactly(body, const [.constant('entry'), .constant('text')]);
+      return ModelRequestTextDoesNotMatchHash(
+        _entryId(body.value('entry')),
+        body.oneOf('text', TextOfModelRequest.values, (text) => text.name),
+      );
+    },
+  ),
+  (_DenialCase.refusedByRules, final named) => RefusedByRules(
+    named.string('refusedByRules'),
+  ),
+  (_DenialCase.refusedByPerson, final named) => named.decoded(
+    'refusedByPerson',
+    (body) {
+      exactly(body, const [
+        .constant('person'),
+        .constant('approval'),
+        .constant('why'),
+      ]);
+      return RefusedByPerson(
+        _person(body.value('person')),
+        approval: _entryId(body.value('approval')),
+        why: body.string('why'),
+      );
+    },
+  ),
+  (_DenialCase.waitsOnPerson, final named) => named.decoded('waitsOnPerson', (
+    body,
+  ) {
+    exactly(body, const [.constant('people')]);
+    final names = body.value('people').asList();
+    final waits = WaitsOnPerson.of(names.map(_person));
+    if (waits == null || waits.people.length != names.length) {
+      throw JsonFieldException.at(
+        names.path,
+        const WantedPhrase('one or more people, each once'),
+      );
+    }
+    return waits;
+  }),
 };
 
-/// The `entry` of a model request refusal's [body], at [at].
-EntryId _modelRequestEntry(Object? body, String at) => atField(at, () {
-  final json = objectAt(at, body);
-  exactlyKeys(at, json, const {'entry'});
-  return _entryId(json.string('entry'), '$at.entry');
-});
+/// The `entry` of a model request refusal's [body].
+EntryId _modelRequestEntry(JsonObject body) {
+  exactly(body, const [.constant('entry')]);
+  return _entryId(body.value('entry'));
+}
 
 /// The cases [_denialFromJson] reads.
 enum _DenialCase implements WireCase {
-  noRulesEntry(bare: true),
-  redirectRuleDoesNotFit(bare: true),
-  keepRuleDoesNotFit(bare: true),
-  drawingDoesNotFitShape(bare: true),
+  noRulesEntry(.constant('noRulesEntry')),
+  redirectRuleDoesNotFit(.constant('redirectRuleDoesNotFit')),
+  keepRuleDoesNotFit(.constant('keepRuleDoesNotFit')),
+  drawingDoesNotFitShape(.constant('drawingDoesNotFitShape')),
   postTooLongForShape(),
   shapeNotDrawnByConnector(),
   noModelDriverForAccount(),
@@ -1047,53 +1009,58 @@ enum _DenialCase implements WireCase {
   refusedByPerson(),
   waitsOnPerson();
 
-  const _DenialCase({this.bare = false});
+  const _DenialCase([this.bareWord]);
 
   @override
-  final bool bare;
+  final VouchedText? bareWord;
 }
 
-/// [raw] read back as `_whatAnActionChangesToJson` wrote it.
-WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
-    switch (soleCase(raw, field, _WhatAnActionChangesCase.values)) {
+/// [json] read back as `_whatAnActionChangesToJson` wrote it.
+WhatAnActionChanges _whatAnActionChangesFromJson(JsonValue json) =>
+    switch (wireCase(json, _WhatAnActionChangesCase.values)) {
       (_WhatAnActionChangesCase.anyOrigin, _) => const ChangesAtAnyOrigin(),
       (_WhatAnActionChangesCase.anything, _) => const ChangesAnything(),
-      (_WhatAnActionChangesCase.origin, final value) => ChangesAtOrigin(
-        decodeOriginAt(value, '$field.origin'),
+      (_WhatAnActionChangesCase.origin, final named) => ChangesAtOrigin(
+        decodeOrigin(named.value('origin')),
       ),
-      (_WhatAnActionChangesCase.program, final String value) =>
-        ChangesThroughProgram(
-          ProgramName.parse(value) ??
-              (throw refused('$field.program', 'not a program')),
+      (_WhatAnActionChangesCase.program, final named) => ChangesThroughProgram(
+        named.parsed(
+          'program',
+          ProgramName.parse,
+          const WantedPhrase('a program name'),
         ),
-      (_WhatAnActionChangesCase.program, _) => throw refused(
-        '$field.program',
-        'not a string',
       ),
-      (_WhatAnActionChangesCase.file, final value) => ChangesFileAt(
-        namingField(RelativePath.fromJson)(value, '$field.file'),
+      (_WhatAnActionChangesCase.file, final named) => ChangesFileAt(
+        named.parsed(
+          'file',
+          RelativePath.parse,
+          const WantedPhrase(
+            'a normalised relative path with no NUL, lone surrogate or '
+            'noncharacter',
+          ),
+        ),
       ),
     };
 
 /// The cases [_whatAnActionChangesFromJson] reads.
 enum _WhatAnActionChangesCase implements WireCase {
-  anyOrigin(bare: true),
-  anything(bare: true),
+  anyOrigin(.constant('anyOrigin')),
+  anything(.constant('anything')),
   origin(),
   program(),
   file();
 
-  const _WhatAnActionChangesCase({this.bare = false});
+  const _WhatAnActionChangesCase([this.bareWord]);
 
   @override
-  final bool bare;
+  final VouchedText? bareWord;
 }
 
-EntryId _entryId(String raw, String at) =>
-    EntryId.parse(raw) ?? (throw refused(at, 'not an entry id'));
+EntryId _entryId(JsonValue json) =>
+    json.asParsed(EntryId.parse, const WantedPhrase('an entry id'));
 
-RuleName _ruleName(String raw, String at) =>
-    RuleName.parse(raw) ?? (throw refused(at, 'not a rule name'));
+RuleName _ruleName(JsonValue json) =>
+    json.asParsed(RuleName.parse, const WantedPhrase('a rule name'));
 
-PersonName _person(String raw, String at) =>
-    PersonName.parse(raw) ?? (throw refused(at, 'not a person'));
+PersonName _person(JsonValue json) =>
+    json.asParsed(PersonName.parse, const WantedPhrase("a person's name"));

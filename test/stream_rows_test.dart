@@ -334,7 +334,8 @@ void main() {
           (e) => e.message,
           'message',
           contains(
-            'rules[0].allows.shape: names a shape with a stream position',
+            '`rules[0].allows.shape` is not the name of a shape with no '
+            'stream position',
           ),
         ),
       ),
@@ -480,7 +481,7 @@ void main() {
     test('is refused at the part at fault', () {
       read(withRow({'allows': allows}));
       for (final (changes, part) in <(Map<String, Object?>, String)>[
-        ({'needsFirst': 'nothing'}, 'rules[0]: a key it does not know'),
+        ({'needsFirst': 'nothing'}, '`rules[0]{2}` is not one of'),
         (
           {
             'allows': {...allows}..remove('shape'),
@@ -491,13 +492,15 @@ void main() {
           {
             'allows': {...allows, 'shape': 'posted'},
           },
-          "rules[0].allows.shape: names a shape that doesn't take an empty text",
+          '`rules[0].allows.shape` is not the name of a shape that takes an '
+              'empty text',
         ),
         (
           {
             'allows': {...allows, 'shape': 'card'},
           },
-          "rules[0].allows.shape: names a shape that doesn't take the model's",
+          "`rules[0].allows.shape` is not the name of a shape that takes the "
+              "model's text",
         ),
         (
           {
@@ -512,7 +515,7 @@ void main() {
           {
             'allows': {...allows, 'piece': 'live'},
           },
-          'rules[0].allows: a key it does not know',
+          '`rules[0].allows{',
         ),
       ]) {
         expect(() => read(withRow(changes)), refusedAt(part), reason: part);

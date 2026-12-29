@@ -39,20 +39,27 @@ final class GrantToFetch {
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
-  static GrantToFetch fromJson(JsonObject json, String field) {
+  static GrantToFetch fromJson(JsonObject json) {
     for (final removed in _RemovedFetchKey.values) {
-      if (json.has(removed.name)) {
-        throw refused(
-          '$field.${removed.name}',
-          '${removed.name} was removed in 0.33.0: a fetch saves to a file '
-              '(savesToFile), and a runProgram row reads it',
+      if (json.has(removed.key.text)) {
+        throw JsonFieldException.at(
+          json.path.vouched(removed.key),
+          const WantedPhrase(
+            'a key since 0.33.0: a fetch saves to a file (savesToFile), and a '
+            'runProgram row reads it',
+          ),
         );
       }
     }
-    exactly(field, json, const {'from', 'goesAs', 'keeps', 'savesToFile'});
+    exactly(json, const [
+      .constant('from'),
+      .constant('goesAs'),
+      .constant('keeps'),
+      .constant('savesToFile'),
+    ]);
     return GrantToFetch(
-      WhereFetchesReadFrom._fromJson(json.object('from'), '$field.from'),
-      GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
+      WhereFetchesReadFrom._fromJson(json.object('from')),
+      GoesAs.fromJson(json.object('goesAs')),
       keeps: readKeeps(json),
       savesToFile: json.has('savesToFile')
           ? decodeSavesBodyToFile(json.value('savesToFile'))
@@ -101,20 +108,27 @@ ResponseBodyRule readKeeps(JsonObject json) =>
 sealed class WhereFetchesReadFrom {
   const WhereFetchesReadFrom();
 
-  static WhereFetchesReadFrom _fromJson(JsonObject json, String field) {
-    switch (oneOf(_FromKind.values, json.string('kind'), '$field.kind')) {
+  static WhereFetchesReadFrom _fromJson(JsonObject json) {
+    switch (json.oneOf('kind', _FromKind.values, (kind) => kind.name)) {
       case _FromKind.addressesUnder:
-        exactly(field, json, const {'kind', 'prefix'});
+        exactly(json, const [.constant('kind'), .constant('prefix')]);
         return FromAddressesUnder(
-          _addressPrefixFromJson(json.object('prefix'), '$field.prefix'),
+          _addressPrefixFromJson(json.object('prefix')),
         );
       case _FromKind.pathsMatching:
-        exactly(field, json, const {'kind', 'origin', 'patterns'});
+        exactly(json, const [
+          .constant('kind'),
+          .constant('origin'),
+          .constant('patterns'),
+        ]);
         return FromPathsMatching.of(decodeOrigin(json.value('origin')), [
-              for (final (i, pattern) in json.objects('patterns').indexed)
-                _pathPatternFromJson(pattern, '$field.patterns[$i]'),
+              for (final pattern in json.objects('patterns'))
+                _pathPatternFromJson(pattern),
             ]) ??
-            (throw refused('$field.patterns', 'names no pattern'));
+            (throw JsonFieldException.at(
+              json.path.named('patterns'),
+              const WantedPhrase('a list of at least one pattern'),
+            ));
     }
   }
 
@@ -236,36 +250,52 @@ JsonObject _pathPatternToJson(PathPattern pattern) => JsonObject.of({
 });
 
 /// [json] as a [PathPattern], read strictly.
-PathPattern _pathPatternFromJson(JsonObject json, String field) {
-  exactly(field, json, const {'path', 'queryOptions'});
+PathPattern _pathPatternFromJson(JsonObject json) {
+  exactly(json, const [.constant('path'), .constant('queryOptions')]);
   final options = <QueryOptionName, QueryOptionRule>{};
-  for (final (i, option) in json.objects('queryOptions').indexed) {
-    final at = '$field.queryOptions[$i]';
-    exactly(at, option, const {'name', 'presence', 'wordsFrom'});
-    final name =
-        QueryOptionName.parse(option.string('name')) ??
-        (throw refused('$at.name', 'not a query option name'));
+  for (final option in json.objects('queryOptions')) {
+    exactly(option, const [
+      .constant('name'),
+      .constant('presence'),
+      .constant('wordsFrom'),
+    ]);
+    final name = option.parsed(
+      'name',
+      QueryOptionName.parse,
+      const WantedPhrase('a query option name'),
+    );
     final rule =
         QueryOptionRule.of(
-          oneOf(
+          option.oneOf(
+            'presence',
             QueryOptionPresence.values,
-            option.string('presence'),
-            '$at.presence',
+            (presence) => presence.name,
           ),
           [
-            for (final (j, word) in option.list('wordsFrom').indexed)
-              (word is String ? QueryOptionWord.parse(word) : null) ??
-                  (throw refused('$at.wordsFrom[$j]', 'not a word')),
+            for (final word in option.value('wordsFrom').asList())
+              word.asParsed(
+                QueryOptionWord.parse,
+                const WantedPhrase('a word, letters only'),
+              ),
           ],
         ) ??
-        (throw refused('$at.wordsFrom', 'not a list of words'));
+        (throw JsonFieldException.at(
+          option.path.named('wordsFrom'),
+          const WantedPhrase('a list of at least one word'),
+        ));
     if (options.containsKey(name)) {
-      throw refused('$at.name', 'an earlier query option has this name');
+      throw JsonFieldException.at(
+        option.path.named('name'),
+        const WantedPhrase('a name no earlier query option has'),
+      );
     }
     options[name] = rule;
   }
   return PathPattern.parse(json.string('path'), queryOptions: options) ??
-      (throw refused('$field.path', 'not a path pattern'));
+      (throw JsonFieldException.at(
+        json.path.named('path'),
+        const WantedPhrase('a path pattern'),
+      ));
 }
 
 /// A grant to create things on [origin], at the paths one of [patterns]
@@ -330,46 +360,53 @@ final class GrantToCreateFromBuiltFile {
 
   /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
   /// parts.
-  static GrantToCreateFromBuiltFile fromJson(JsonObject json, String field) {
-    exactly(field, json, const {
-      'origin',
-      'patterns',
-      'account',
-      'sendsBuiltFile',
-      'keeps',
-      'refusesOverwriteBy',
-    });
+  static GrantToCreateFromBuiltFile fromJson(JsonObject json) {
+    exactly(json, const [
+      .constant('origin'),
+      .constant('patterns'),
+      .constant('account'),
+      .constant('sendsBuiltFile'),
+      .constant('keeps'),
+      .constant('refusesOverwriteBy'),
+    ]);
     final refuses = RefusesOverwriteBy._fromJson(
       json.object('refusesOverwriteBy'),
-      '$field.refusesOverwriteBy',
     );
     final patterns = [
-      for (final (i, pattern) in json.objects('patterns').indexed)
-        _pathPatternFromJson(pattern, '$field.patterns[$i]'),
+      for (final pattern in json.objects('patterns'))
+        _pathPatternFromJson(pattern),
     ];
-    if (patterns.isEmpty) throw refused('$field.patterns', 'names no pattern');
+    final at = json.path.named('patterns');
+    if (patterns.isEmpty) {
+      throw JsonFieldException.at(
+        at,
+        const WantedPhrase('a list of at least one pattern'),
+      );
+    }
     for (final (i, pattern) in patterns.indexed) {
       if (spellsAnEscape(pattern)) {
-        throw refused(
-          '$field.patterns[$i].path',
-          'spells a literal or suffix with an escape',
+        throw JsonFieldException.at(
+          at.element(i).named('path'),
+          const WantedPhrase('spelled with no literal or suffix escaped'),
         );
       }
       // The word and the spelling are already checked, so only naming the
       // option, in any case, makes the pin fail.
       if (pinnedExactly(pattern, refuses.option, refuses.word) == null) {
-        throw refused(
-          '$field.patterns[$i].queryOptions',
-          'names the option refusesOverwriteBy pins, in some case',
+        throw JsonFieldException.at(
+          at.element(i).named('queryOptions'),
+          const WantedPhrase(
+            'free of the option refusesOverwriteBy pins, in every case',
+          ),
         );
       }
     }
     final sends = decodeSendsBuiltFile(json.value('sendsBuiltFile'));
     final jsonFields = switch (readKeeps(json)) {
       final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
-      KeepsJsonFields() || KeepsWholeBody() => throw refused(
-        '$field.keeps',
-        'not jsonFields without morePages',
+      KeepsJsonFields() || KeepsWholeBody() => throw JsonFieldException.at(
+        json.path.named('keeps'),
+        const WantedPhrase('jsonFields without morePages'),
       ),
     };
     // Every way of() refuses is refused above, each naming its field.
@@ -381,7 +418,10 @@ final class GrantToCreateFromBuiltFile {
           keeps: jsonFields,
           refusesOverwriteBy: refuses,
         ) ??
-        (throw refused(field, 'not a grant to create from a built file'));
+        (throw JsonFieldException.at(
+          json.path,
+          const WantedPhrase('a grant to create from a built file'),
+        ));
   }
 
   final Origin origin;
@@ -453,15 +493,19 @@ final class GrantToCreateFromBuiltFile {
 final class RefusesOverwriteBy {
   const RefusesOverwriteBy(this.option, this.word);
 
-  static RefusesOverwriteBy _fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'option', 'word'});
-    final option =
-        QueryOptionName.parse(json.string('option')) ??
-        (throw refused('$field.option', 'not a query option name'));
+  static RefusesOverwriteBy _fromJson(JsonObject json) {
+    exactly(json, const [.constant('option'), .constant('word')]);
     return RefusesOverwriteBy(
-      option,
-      QueryOptionWord.parse(json.string('word')) ??
-          (throw refused('$field.word', 'not a word')),
+      json.parsed(
+        'option',
+        QueryOptionName.parse,
+        const WantedPhrase('a query option name'),
+      ),
+      json.parsed(
+        'word',
+        QueryOptionWord.parse,
+        const WantedPhrase('a word, letters only'),
+      ),
     );
   }
 
@@ -491,11 +535,15 @@ final class GrantToMakeWebRequests {
 
   /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
   /// parts.
-  static GrantToMakeWebRequests fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'to', 'goesAs', 'keeps'});
+  static GrantToMakeWebRequests fromJson(JsonObject json) {
+    exactly(json, const [
+      .constant('to'),
+      .constant('goesAs'),
+      .constant('keeps'),
+    ]);
     return GrantToMakeWebRequests(
-      WhereWebRequestsGo._fromJson(json.object('to'), '$field.to'),
-      GoesAs._fromJson(json.object('goesAs'), '$field.goesAs'),
+      WhereWebRequestsGo._fromJson(json.object('to')),
+      GoesAs.fromJson(json.object('goesAs')),
       keeps: readKeeps(json),
     );
   }
@@ -530,13 +578,11 @@ final class GrantToMakeWebRequests {
 sealed class WhereWebRequestsGo {
   const WhereWebRequestsGo();
 
-  static WhereWebRequestsGo _fromJson(JsonObject json, String field) {
-    switch (oneOf(_WhereKind.values, json.string('kind'), '$field.kind')) {
+  static WhereWebRequestsGo _fromJson(JsonObject json) {
+    switch (json.oneOf('kind', _WhereKind.values, (kind) => kind.name)) {
       case _WhereKind.addressesUnder:
-        exactly(field, json, const {'kind', 'prefix'});
-        return ToAddressesUnder(
-          _addressPrefixFromJson(json.object('prefix'), '$field.prefix'),
-        );
+        exactly(json, const [.constant('kind'), .constant('prefix')]);
+        return ToAddressesUnder(_addressPrefixFromJson(json.object('prefix')));
     }
   }
 
@@ -592,8 +638,8 @@ enum _WhereKind { addressesUnder }
 
 /// [json] as an [AddressPrefix], read strictly: is_effects' reader skips a
 /// key it does not know.
-AddressPrefix _addressPrefixFromJson(JsonObject json, String field) {
-  exactly(field, json, const {'origin', 'pathPrefix'});
+AddressPrefix _addressPrefixFromJson(JsonObject json) {
+  exactly(json, const [.constant('origin'), .constant('pathPrefix')]);
   return AddressPrefix.of(
     decodeOrigin(json.value('origin')),
     decodePathPrefix(json.value('pathPrefix')),
@@ -607,16 +653,13 @@ sealed class GoesAs {
   const GoesAs();
 
   /// [json] read back, strictly, as [toJson] writes it.
-  static GoesAs fromJson(JsonObject json, String field) =>
-      _fromJson(json, field);
-
-  static GoesAs _fromJson(JsonObject json, String field) {
-    switch (oneOf(_GoesAsKind.values, json.string('kind'), '$field.kind')) {
+  static GoesAs fromJson(JsonObject json) {
+    switch (json.oneOf('kind', _GoesAsKind.values, (kind) => kind.name)) {
       case _GoesAsKind.account:
-        exactly(field, json, const {'kind', 'account'});
+        exactly(json, const [.constant('kind'), .constant('account')]);
         return GoesAsAccount(decodeAccount(json.value('account')));
       case _GoesAsKind.nobody:
-        exactly(field, json, const {'kind'});
+        exactly(json, const [.constant('kind')]);
         return const GoesAsNobody();
     }
   }
@@ -666,4 +709,11 @@ enum _GoesAsKind { account, nobody }
 
 /// Keys a fetch grant no longer takes, refused by name so an operator
 /// reading the refusal sees what replaced them.
-enum _RemovedFetchKey { readsText, readsWordText }
+enum _RemovedFetchKey {
+  readsText(.constant('readsText')),
+  readsWordText(.constant('readsWordText'));
+
+  const _RemovedFetchKey(this.key);
+
+  final VouchedText key;
+}

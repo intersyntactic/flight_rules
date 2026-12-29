@@ -300,7 +300,7 @@ void main() {
             () => read(
               changed(rule, (json) => json['needsFirst'] = needs.toJson()),
             ),
-            refusedAt('rules[0]: a key it does not know'),
+            refusedAt('`rules[0]{'),
           );
         }
       });
@@ -403,7 +403,7 @@ void main() {
           {
             'okayFrom': {'who': 'anyone', 'answerWithinSeconds': 60, 'x': 1},
           },
-          'needsFirst.okayFrom: a key it does not know',
+          '`rules[0].needsFirst.okayFrom{2}` is not one of',
         ),
       ]) {
         expect(() => read(withNeed(needs)), refusedAt(part), reason: '$needs');

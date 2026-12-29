@@ -72,34 +72,37 @@ final class GrantToRunProgram {
 
   /// [json] read back, strictly, as [GrantToFetch.fromJson] reads its
   /// parts.
-  static GrantToRunProgram fromJson(JsonObject json, String field) {
-    exactly(field, json, const {
+  static GrantToRunProgram fromJson(JsonObject json) {
+    exactly(json, const [
+      .constant('program'),
+      .constant('stdin'),
+      .constant('flags'),
+      .constant('stdout'),
+      .constant('timeLimit'),
+    ]);
+    final program = json.parsed(
       'program',
-      'stdin',
-      'flags',
-      'stdout',
-      'timeLimit',
-    });
-    final program =
-        ProgramName.parse(json.string('program')) ??
-        (throw refused('$field.program', 'not a program name'));
-    final flags = [
-      for (final (i, flag) in json.objects('flags').indexed)
-        WholeNumberFlag._fromJson(flag, '$field.flags[$i]'),
-    ];
+      ProgramName.parse,
+      const WantedPhrase('a program name'),
+    );
+    final flags = json.decodedList('flags', WholeNumberFlag._fromJson);
     final stdout = StdoutRoute.fromJson(json.value('stdout'));
     if (!_withinCaps(stdout)) {
-      throw refused(
-        '$field.stdout',
-        'over $largestTextWindow characters or '
-            '${SendsBuiltFile.largestCap} bytes',
+      throw JsonFieldException.at(
+        json.path.named('stdout'),
+        const WantedPhrase(
+          'at most $largestTextWindow characters, or '
+          '${SendsBuiltFile.largestCap} bytes for a built file',
+        ),
       );
     }
-    final stdin = StdinRule._fromJson(json.object('stdin'), '$field.stdin');
+    final stdin = StdinRule._fromJson(json.object('stdin'));
     if (_returnsFetchedBytes(stdin, stdout)) {
-      throw refused(
-        '$field.stdout',
-        'the outcome, for a fetched file: only a textWindow or builtFile',
+      throw JsonFieldException.at(
+        json.path.named('stdout'),
+        const WantedPhrase(
+          'a textWindow or builtFile, as it must be for a fetched file',
+        ),
       );
     }
     return of(
@@ -111,7 +114,10 @@ final class GrantToRunProgram {
               ? RunTimeLimit.fromJson(json.value('timeLimit'))
               : null,
         ) ??
-        (throw refused('$field.flags', 'names a flag twice'));
+        (throw JsonFieldException.at(
+          json.path.named('flags'),
+          const WantedPhrase('a list naming each flag once'),
+        ));
   }
 
   final ProgramName program;
@@ -262,21 +268,19 @@ final class WholeNumberFlag {
       ? WholeNumberFlag._(flag, from, to)
       : null;
 
-  static WholeNumberFlag _fromJson(JsonObject json, String field) {
-    exactly(field, json, const {'flag', 'wholeNumber'});
+  static WholeNumberFlag _fromJson(JsonObject json) {
+    exactly(json, const [.constant('flag'), .constant('wholeNumber')]);
     final bounds = json.object('wholeNumber');
-    exactly('$field.wholeNumber', bounds, const {'from', 'to'});
-    int bound(String key) => switch (bounds.raw(key)) {
-      final int value => value,
-      _ => throw refused('$field.wholeNumber.$key', 'not a whole number'),
-    };
-    final flag =
-        FlagName.parse(json.string('flag')) ??
-        (throw refused('$field.flag', 'not a --flag'));
-    return of(flag, from: bound('from'), to: bound('to')) ??
-        (throw refused(
-          '$field.wholeNumber',
-          'not 0 <= from <= to <= $largestBound',
+    exactly(bounds, const [.constant('from'), .constant('to')]);
+    final flag = json.parsed(
+      'flag',
+      FlagName.parse,
+      const WantedPhrase('a --flag'),
+    );
+    return of(flag, from: bounds.integer('from'), to: bounds.integer('to')) ??
+        (throw JsonFieldException.at(
+          bounds.path,
+          const WantedPhrase('0 <= from <= to <= $largestBound'),
         ));
   }
 
@@ -318,23 +322,22 @@ final _wholeNumber = RegExp(r'^(0|[1-9][0-9]{0,9})$');
 sealed class StdinRule {
   const StdinRule();
 
-  static StdinRule _fromJson(JsonObject json, String field) {
-    switch (oneOf(_StdinRuleKind.values, json.string('kind'), '$field.kind')) {
+  static StdinRule _fromJson(JsonObject json) {
+    switch (json.oneOf('kind', _StdinRuleKind.values, (kind) => kind.name)) {
       case _StdinRuleKind.none:
-        exactly(field, json, const {'kind'});
+        exactly(json, const [.constant('kind')]);
         return const TakesNoStdin();
       case _StdinRuleKind.text:
-        exactly(field, json, const {'kind', 'mostBytes'});
-        return switch (json.raw('mostBytes')) {
-              final int most => TakesText.upTo(most),
-              _ => null,
-            } ??
-            (throw refused(
-              '$field.mostBytes',
-              'not a whole number from 1 to ${TakesText.largestCap}',
+        exactly(json, const [.constant('kind'), .constant('mostBytes')]);
+        return TakesText.upTo(json.integer('mostBytes')) ??
+            (throw JsonFieldException.at(
+              json.path.named('mostBytes'),
+              const WantedPhrase(
+                'a whole number from 1 to ${TakesText.largestCap}',
+              ),
             ));
       case _StdinRuleKind.fetchedFile:
-        exactly(field, json, const {'kind'});
+        exactly(json, const [.constant('kind')]);
         return const TakesFetchedFile();
     }
   }
