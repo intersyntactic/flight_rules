@@ -233,6 +233,33 @@ void main() {
       }
     });
 
+    test('however many byte-order marks start a segment', () {
+      const mark = '%EF%BB%BF';
+      for (final a in ['', mark, '$mark$mark', '$mark$mark$mark']) {
+        for (final b in ['', mark, '$mark$mark', '$mark$mark$mark']) {
+          final prefixed = under(graph, '/r/${a}a/');
+          for (final other in [
+            under(graph, '/r/${b}a/'),
+            matching(graph, '/r/${b}a/{name}'),
+          ]) {
+            expect(prefixed.sharesAnAddressWith(other), isTrue);
+            expect(other.sharesAnAddressWith(prefixed), isTrue);
+          }
+        }
+      }
+    });
+
+    test('when a segment of one prefix is only a byte-order mark', () {
+      expect(
+        under(
+          graph,
+          '/r/%EF%BB%BF/a/',
+        ).sharesAnAddressWith(under(graph, '/r/a/')),
+        isTrue,
+      );
+      expect(PathPattern.parse('/r/%EF%BB%BF/{name}'), isNull);
+    });
+
     test('when they differ only in case', () {
       final a = under(graph, '/r/Clients/');
       expect(a.sharesAnAddressWith(under(graph, '/r/clients/')), isTrue);

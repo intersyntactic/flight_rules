@@ -1413,7 +1413,8 @@ bool _wouldPostPastAShape(
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
 /// send a message by PUT. A fetch by a pattern with no blank doesn't: it reads
-/// one address the row spells, and can carry nothing the tool chose.
+/// one address the row spells, and a tool chooses only among the words the row
+/// lists for a query option.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
   Rule rule,
 ) => switch (rule) {

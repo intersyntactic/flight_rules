@@ -472,10 +472,10 @@ sealed class _Segment {
     (_Folders(), _) || (_, _Folders()) => false,
   };
 
-  /// This in lower case, a literal's leading byte-order mark dropped.
+  /// This in lower case, a literal's leading byte-order marks dropped.
   _Segment get _folded => switch (this) {
     _Literal(:final decoded) => _Literal(
-      _withoutLeadingMark(decoded).toLowerCase(),
+      _withoutLeadingMarks(decoded).toLowerCase(),
     ),
     _Name(:final suffix) => _Name(suffix.toLowerCase()),
     _Folders() => this,
@@ -535,14 +535,16 @@ final class _Name extends _Segment {
 }
 
 /// [raw], one literal segment of a pattern, decoded, or null unless a
-/// path could carry it as one segment exactly: not empty, and as [WebPath]
-/// would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
+/// path could carry it as one segment exactly: not empty or only byte-order
+/// marks, and as [WebPath] would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
 /// `}`, `?` or `*`, so no pattern reads as a wildcard it isn't, however
 /// spelled.
 String? _literal(String raw) {
   if (raw.isEmpty || WebPath.parse('/$raw') == null) return null;
   final decoded = _decoded(raw);
-  return decoded == null || decoded.contains(RegExp('[/{}?*]'))
+  return decoded == null ||
+          _withoutLeadingMarks(decoded).isEmpty ||
+          decoded.contains(RegExp('[/{}?*]'))
       ? null
       : decoded;
 }
@@ -558,13 +560,14 @@ String? _decoded(String raw) {
 }
 
 /// [prefix]'s segments, each decoded, to compare one row with another. Empty
-/// ones are left out, since some sites read `//` as `/`, and a leading
+/// ones are left out, since some sites read `//` as `/`, and any leading
 /// byte-order mark is dropped, since some sites drop it. Every segment of a
 /// [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
   for (final raw in prefix.value.split('/'))
-    if (raw.isNotEmpty)
-      _withoutLeadingMark(_keepingLeadingMark(raw, Uri.decodeComponent)),
+    if (_withoutLeadingMarks(_keepingLeadingMark(raw, Uri.decodeComponent))
+        case final segment when segment.isNotEmpty)
+      segment,
 ];
 
 /// Whether some path lies under both [a] and [b], one's segments starting
@@ -595,6 +598,7 @@ String? _decodedQuery(String raw) {
 String _keepingLeadingMark(String raw, String Function(String) decode) =>
     decode('x$raw').substring(1);
 
-/// [decoded] without the U+FEFF that starts it, if one does.
-String _withoutLeadingMark(String decoded) =>
-    decoded.startsWith('\u{FEFF}') ? decoded.substring(1) : decoded;
+/// [decoded] without any U+FEFF that starts it, so stripping twice changes
+/// nothing.
+String _withoutLeadingMarks(String decoded) =>
+    decoded.replaceFirst(RegExp('^\u{FEFF}+'), '');
