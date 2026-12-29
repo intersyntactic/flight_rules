@@ -453,14 +453,17 @@ relative to it, so the rules reader prefixes `people.`.
    `callSettingsGrantFor(…) → CallSettingsGrant?`, a sealed result:
    - `FromStartingModel`: no choice was made, and the call goes as the
      rules file's `startingModel`, granted by whoever wrote the file.
-   - `ChosenUnderRow(decision)`: the call points at the flight director's decision
+   - `ChosenUnderRow(decision, rows)`: the call points at the flight director's decision
      on the newest choice, which already names its rows. Rows overlap (in the
      examples below, both `everyone-sonnet` and `hart-claude-anything` cover
      Hart choosing Sonnet), so the decision names every row that allowed the
      choice, and it stands while any of them still does. The order of the rows
      decides nothing. A row the decision didn't name never stands in.
+     `rows` are the ones that still allow it, so the call's record never names
+     a row the newest version no longer has.
    - `WithdrawnToStartingModel(decision, version)`: no row the
-     decision named still covers the choice in the newest rules version, so the call goes
+     decision named still covers the choice in the newest rules version, or the
+     chooser's account is no longer that person's, so the call goes
      as that version's `startingModel`, and the record says which choice
      was withdrawn so the person can be told. The flight director records it as
      is_flight_director_entries' `FlightDirectorWithdrewCallSettingsChoice`.

@@ -108,7 +108,8 @@ it and the version, so the logbook can say why something was allowed:
 - `callSettingsGrantFor(newestAllowedChoice:, at:)`: what the next model
   call goes as. `FromStartingModel` when no one chose; `ChosenUnderRow`
   while any row the flight director's decision named, looked up again by name,
-  still covers the choice; `WithdrawnToStartingModel` when none does, so
+  still covers the choice, naming those that do; `WithdrawnToStartingModel`
+  when none does, or the chooser's account is no longer that person's, so
   the call falls back and the person can be told. Each names the version
   it was decided under. Generic over the flight director's decision type, which
   this package can't name.

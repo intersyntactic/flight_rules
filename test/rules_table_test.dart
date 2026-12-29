@@ -563,6 +563,7 @@ void main() {
       ({
         String decision,
         Set<RuleName> rows,
+        PersonName person,
         ActorId chooser,
         ModelAndAccount settings,
         Effort effortChosen,
@@ -570,6 +571,7 @@ void main() {
       leeChoseOpus() => (
         decision: 'decision-1',
         rows: {row('lee-opus-in-finance')},
+        person: person('lee'),
         chooser: leeSlack,
         settings: opusUnderClaude,
         effortChosen: Effort.medium,
@@ -644,16 +646,66 @@ void main() {
                     ChoiceAllowed(:final rows) => rows,
                     ChooserOnNoList() || NoRowCoversChoice() => const {},
                   },
+                  person: person('lee'),
                   chooser: leeSlack,
                   settings: opusUnderClaude,
                   effortChosen: Effort.medium,
                 ),
                 at: inFinance,
               );
-          expect(under([lee]), isA<ChosenUnderRow<String>>());
-          expect(under([everyone]), isA<ChosenUnderRow<String>>());
+          expect(
+            under([lee]),
+            isA<ChosenUnderRow<String>>().having((g) => g.rows, 'rows', {
+              lee.name,
+            }),
+          );
+          expect(
+            under([everyone]),
+            isA<ChosenUnderRow<String>>().having((g) => g.rows, 'rows', {
+              everyone.name,
+            }),
+          );
           expect(under([]), isA<WithdrawnToStartingModel<String>>());
         }
+      });
+
+      test("falls back when the chooser's account is now another person's, "
+          'though a row for anyone still covers them', () {
+        final everyone = choose(
+          'everyone-opus',
+          models: OneOfModels.of([opus])!,
+        );
+        CallSettingsGrant<String> on(PersonAccounts people) =>
+            RulesVersion(
+              entry(2),
+              table([everyone], on: people),
+            ).callSettingsGrantFor(
+              newestAllowedChoice: (
+                decision: 'decision-1',
+                rows: {everyone.name},
+                person: person('lee'),
+                chooser: leeSlack,
+                settings: opusUnderClaude,
+                effortChosen: Effort.medium,
+              ),
+              at: inFinance,
+            );
+        expect(
+          on(
+            PersonAccounts.of({
+              person('lee'): {leeSlack},
+            }),
+          ),
+          isA<ChosenUnderRow<String>>(),
+        );
+        expect(
+          on(
+            PersonAccounts.of({
+              person('hart'): {leeSlack},
+            }),
+          ),
+          isA<WithdrawnToStartingModel<String>>(),
+        );
       });
 
       test('keeps the choice when a row is fixed under the same name', () {
@@ -740,6 +792,7 @@ void main() {
         newestAllowedChoice: (
           decision: 'decision-1',
           rows: {row('lee-research')},
+          person: person('lee'),
           chooser: leeSlack,
           settings: ModelAndAccount(account: research, model: opus),
           effortChosen: Effort.low,

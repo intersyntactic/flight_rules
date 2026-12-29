@@ -2177,17 +2177,18 @@ final class RulesVersion {
 
   /// What the next model call of a trajectory at [at] goes as, given the flight
   /// director's [newestAllowedChoice]: its decision, the rows that decision
-  /// named, who chose, and what.
+  /// named, the person it recorded, their account, and what they chose.
   ///
   /// The choice stands while any of those rows, looked up by name in this
   /// version, still covers it. A row the decision didn't name never stands in.
-  /// The chooser's person is found again on this version's list, so an
-  /// account taken off a person withdraws their choices. Never null: a
+  /// The chooser's person is found again on this version's list, so an account
+  /// taken off the person who chose withdraws their choices, whoever has it now. Never null: a
   /// withdrawn choice falls back to this version's [RulesTable.startingModel].
   CallSettingsGrant<D> callSettingsGrantFor<D>({
     required ({
       D decision,
       Set<RuleName> rows,
+      PersonName person,
       ActorId chooser,
       ModelAndAccount settings,
       Effort effortChosen,
@@ -2198,34 +2199,37 @@ final class RulesVersion {
     if (newestAllowedChoice == null) {
       return FromStartingModel(entry, rules.startingModel);
     }
-    final (:decision, :rows, :chooser, :settings, :effortChosen) =
+    final (:decision, :rows, :person, :chooser, :settings, :effortChosen) =
         newestAllowedChoice;
-    final person = rules.people.personOf(chooser);
-    final stands = rows.any(
-      (row) => switch (rules.rowNamed(row)) {
-        final MayChooseCallSettings rule => rule.coversChoice(
-          person: person,
-          at: at,
-          settings: settings,
-          effortChosen: effortChosen,
-        ),
-        MaySendToMission() ||
-        MayFetch() ||
-        MayMakeWebRequests() ||
-        MayPost() ||
-        MayPostApprovalCard() ||
-        MayStream() ||
-        MayFollowRedirect() ||
-        MayFetchFromAnyAddress() ||
-        MayMakeWebRequestsToAnyAddress() ||
-        MayCreateFromBuiltFile() ||
-        MayRunProgram() ||
-        null => false,
-      },
-    );
-    return stands
-        ? ChosenUnderRow(decision, entry)
-        : WithdrawnToStartingModel(decision, entry, rules.startingModel);
+    bool covers(RuleName row) => switch (rules.rowNamed(row)) {
+      final MayChooseCallSettings rule => rule.coversChoice(
+        person: person,
+        at: at,
+        settings: settings,
+        effortChosen: effortChosen,
+      ),
+      MaySendToMission() ||
+      MayFetch() ||
+      MayMakeWebRequests() ||
+      MayPost() ||
+      MayPostApprovalCard() ||
+      MayStream() ||
+      MayFollowRedirect() ||
+      MayFetchFromAnyAddress() ||
+      MayMakeWebRequestsToAnyAddress() ||
+      MayCreateFromBuiltFile() ||
+      MayRunProgram() ||
+      null => false,
+    };
+
+    final standing = {
+      if (rules.people.personOf(chooser) == person)
+        for (final row in rows)
+          if (covers(row)) row,
+    };
+    return standing.isEmpty
+        ? WithdrawnToStartingModel(decision, entry, rules.startingModel)
+        : ChosenUnderRow._(decision, Set.unmodifiable(standing), entry);
   }
 
   /// The accounts a trajectory at [at]'s model calls could go as under this
@@ -2858,11 +2862,15 @@ final class FromStartingModel<D> extends CallSettingsGrant<D> {
 
 /// The call goes as the choice [decision] allowed.
 final class ChosenUnderRow<D> extends CallSettingsGrant<D> {
-  const ChosenUnderRow(this.decision, this.version);
+  const ChosenUnderRow._(this.decision, this.rows, this.version);
 
   final D decision;
 
-  /// The version in which a named row still covered the choice, so the call's record
+  /// The rows [decision] named that still cover the choice in [version], never
+  /// empty.
+  final Set<RuleName> rows;
+
+  /// The version in which [rows] still covered the choice, so the call's record
   /// relies on it as well as on the decision.
   final EntryId version;
 }
