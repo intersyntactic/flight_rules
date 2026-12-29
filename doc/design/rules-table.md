@@ -155,11 +155,11 @@ match over the rows, not a logbook read.
   against the newest rules entry written before that action's proposal. The
   logbook keeps one order, so "newest" always has one answer.
 - **A row is the same row across versions when it has the same name.** At
-  each call the flight director looks up the row the decision named, by name, in
-  the newest version, and checks it still covers that person and those
-  settings. Fixing a typo keeps every choice made under the row. Narrowing
-  the row withdraws only the choices it no longer covers. Removing or
-  renaming it withdraws them all.
+  each call the flight director looks up the rows the decision named, by name, in
+  the newest version, and checks that one still covers that person and those
+  settings. Fixing a typo keeps every choice made under the row. Narrowing,
+  removing or renaming a row withdraws a choice only when no other row its
+  decision named still covers it.
 - **`FromStartingModel` names the rules version it came from**, since
   `startingModel` can change between versions too.
 - **A call whose choice is withdrawn falls back and tells the person**
@@ -355,8 +355,9 @@ crossing, the okay is trajectory_runner's "decided like
   author's own okay counts for nothing, under any of their accounts, even
   where `who` covers them (Nick, 3 Dec).
 
-`crossingUnderRules` answers a crossing as `CrossingAllowed` (the row, the
-author's person, the need met, and every person whose okay counted), or
+`crossingUnderRules` answers a crossing as `CrossingAllowed` (the author's
+person, and every row that lets it go now, each with the need met and every
+person whose okay counted), or
 refuses it as one of:
 - `AuthorOnNoList`;
 - `NoRowCouldLetItGo`: no row covers it, or every row that does needs an
@@ -422,10 +423,10 @@ relative to it, so the rules reader prefixes `people.`.
 2. The flight director reads choosers only from that kind, and asks the newest
    rules version what it says about the choice (`choiceUnderRules`). It
    writes its decision either way:
-   - `ChoiceAllowed(row, person, version)`: the account and model, the
+   - `ChoiceAllowed(rows, person, version)`: the account and model, the
      effort chosen (always a level: the dialog's own when the person
      changed nothing), the chooser's `ActorId`, the `PersonName` it
-     resolved to, the row's name, the rules version, and the choice it
+     resolved to, the names of every row that allowed it, the rules version, and the choice it
      answers. Calls then go at exactly the effort chosen, never one the
      flight director filled in.
    - A refusal, as a logbook entry of its own (Nick, 1 Dec):
@@ -453,13 +454,13 @@ relative to it, so the rules reader prefixes `people.`.
    - `FromStartingModel`: no choice was made, and the call goes as the
      rules file's `startingModel`, granted by whoever wrote the file.
    - `ChosenUnderRow(decision)`: the call points at the flight director's decision
-     on the newest choice, which already names its row. It doesn't search
-     the rows again. Rows overlap (in the examples below, both
-     `everyone-sonnet` and `hart-claude-anything` cover Hart choosing
-     Sonnet), so a second search could name a different row than the
-     decision did.
-   - `WithdrawnToStartingModel(decision, version)`: the decision's row no
-     longer covers the choice in the newest rules version, so the call goes
+     on the newest choice, which already names its rows. Rows overlap (in the
+     examples below, both `everyone-sonnet` and `hart-claude-anything` cover
+     Hart choosing Sonnet), so the decision names every row that allowed the
+     choice, and it stands while any of them still does. The order of the rows
+     decides nothing. A row the decision didn't name never stands in.
+   - `WithdrawnToStartingModel(decision, version)`: no row the
+     decision named still covers the choice in the newest rules version, so the call goes
      as that version's `startingModel`, and the record says which choice
      was withdrawn so the person can be told. The flight director records it as
      is_flight_director_entries' `FlightDirectorWithdrewCallSettingsChoice`.
