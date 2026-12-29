@@ -46,7 +46,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show holdsFolders, prefixesMeet;
+import 'path_pattern.dart' show holdsABlank, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 
@@ -1412,8 +1412,9 @@ bool _wouldPostPastAShape(
 /// Whom the requests [rule] lets a tool make go as, and whether one could
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
-/// send a message by PUT. A fetch by pattern counts only where the pattern
-/// holds a `{folders}`, which reaches as far as a prefix does.
+/// send a message by PUT. A fetch by a pattern with no blank doesn't: it reads
+/// one address the row spells, and a tool chooses only among the words the row
+/// lists for a query option.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
   Rule rule,
 ) => switch (rule) {
@@ -1448,7 +1449,7 @@ bool _wouldPostPastAShape(
       reachesUnder: (other) =>
           other.origin == origin &&
           patterns
-              .where(holdsFolders)
+              .where(holdsABlank)
               .any((path) => path.reachesUnder(other.pathPrefix)),
     ),
   // Going as nobody, so never as an account that could post.
@@ -2302,40 +2303,6 @@ final class RulesVersion {
       keeps: keeps,
     );
   }
-
-  /// Whether some fetch row covering a trajectory at [at] reaches [path] on
-  /// [site] and could let it go as [account], or as nobody when it is null.
-  /// False means [fetchGrantFor] refuses that fetch under this version, so a
-  /// fixed fetch can be judged when a version is written.
-  bool couldEverFetch(
-    Origin site,
-    WebPath path,
-    Account? account, {
-    required TrajectoryAddress? at,
-  }) => rules.rules.any(
-    (rule) => switch (rule) {
-      MayFetch(:final grant, :final where) =>
-        grant.savesToFile == null &&
-            where.covers(at) &&
-            grant.from.redirectsFor(site, path) != null &&
-            switch (grant.goesAs) {
-              GoesAsNobody() => account == null,
-              GoesAsAccount(account: final named) => named == account,
-            },
-      MayFetchFromAnyAddress(:final where) =>
-        where.covers(at) && account == null,
-      MayChooseCallSettings() ||
-      MaySendToMission() ||
-      MayMakeWebRequests() ||
-      MayPost() ||
-      MayPostApprovalCard() ||
-      MayStream() ||
-      MayFollowRedirect() ||
-      MayMakeWebRequestsToAnyAddress() ||
-      MayCreateFromBuiltFile() ||
-      MayRunProgram() => false,
-    },
-  );
 
   /// The row whose grant lets a web request to [path] on [site] go as
   /// [goesAs], for a trajectory at [at], with this version and the

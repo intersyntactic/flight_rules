@@ -8,7 +8,7 @@ export 'src/grants.dart' hide readKeeps;
 export 'src/path_pattern.dart'
     hide
         decodedSegments,
-        holdsFolders,
+        holdsABlank,
         pinnedExactly,
         prefixesMeet,
         spellsAnEscape;

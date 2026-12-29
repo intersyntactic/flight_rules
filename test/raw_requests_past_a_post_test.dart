@@ -231,36 +231,71 @@ void main() {
     goesAs: goesAs,
   );
 
-  test('a fetch by a pattern holding {folders} counts, as a prefix does', () {
-    const deep = '/api/{folders}/{name}';
-    for (final (why, row) in [
-      ('a post', posts('slack')),
-      ('a card', cards),
-      ('a gated post', gated),
+  test('a fetch by a pattern with a blank counts, as a prefix does', () {
+    for (final pattern in [
+      '/api/{name}',
+      '/api/{name}/history',
+      '/api/{name}.json',
+      '/api/{folders}/{name}',
+      '/API/rooms/{name}',
     ]) {
-      refusedEitherWay(fetchesMatching([deep]), row, why);
-      refusedEitherWay(
-        fetchesMatching(['/files/{name}', deep]),
-        row,
-        '$why, one pattern of two',
+      for (final (why, row) in [
+        ('a post', posts('slack')),
+        ('a card', cards),
+        ('a gated post', gated),
+      ]) {
+        refusedEitherWay(fetchesMatching([pattern]), row, '$pattern, $why');
+        refusedEitherWay(
+          fetchesMatching(['/files/{name}', pattern]),
+          row,
+          '$pattern, $why, one pattern of two',
+        );
+      }
+      for (final (why, row) in [('a card', cards), ('a gated post', gated)]) {
+        refusedEitherWay(
+          fetchesMatching([pattern], goesAs: other),
+          row,
+          '$pattern, another account beside $why',
+        );
+      }
+      for (final (why, row) in [
+        ('another account', fetchesMatching([pattern], goesAs: other)),
+        (
+          'another site',
+          fetchesMatching([pattern], site: 'https://graph.example'),
+        ),
+      ]) {
+        expect(tableOf([row, posts('slack')]), isNotNull, reason: why);
+      }
+    }
+    for (final path in ['/files/{name}', '/files/{folders}/{name}']) {
+      expect(
+        tableOf([
+          fetchesMatching([path]),
+          gated,
+        ]),
+        isNotNull,
+        reason: path,
+      );
+    }
+  });
+
+  test('a fetch by a pattern with no blank is allowed: it reads one address '
+      'the row spells', () {
+    for (final row in [posts('slack'), cards, gated]) {
+      expect(
+        tableOf([
+          fetchesMatching(['/api/rooms/C1/history']),
+          row,
+        ]),
+        isNotNull,
       );
     }
     refusedEitherWay(
-      fetchesMatching([deep], goesAs: other),
-      cards,
-      'another account beside a card',
+      fetchesMatching(['/api/rooms/C1/history', '/api/{name}']),
+      gated,
+      'beside a pattern with one',
     );
-    for (final (why, row) in [
-      ('another account', fetchesMatching([deep], goesAs: other)),
-      ('another path', fetchesMatching(['/files/{folders}/{name}'])),
-      ('another site', fetchesMatching([deep], site: 'https://graph.example')),
-      (
-        'only the pattern with no {folders} reaches there',
-        fetchesMatching(['/files/{folders}/{name}', '/api/{name}']),
-      ),
-    ]) {
-      expect(tableOf([row, posts('slack')]), isNotNull, reason: why);
-    }
   });
 
   test('allowed as another account beside an ungated post, or elsewhere', () {
@@ -281,17 +316,6 @@ void main() {
       (
         'posts that make no web request',
         [requests(slackApi), posts('posted'), streams],
-      ),
-      (
-        'a fetch by a pattern with no {folders}',
-        [
-          fetches(
-            FromPathsMatching.of(Origin.parse('https://slack.com')!, [
-              PathPattern.parse('/api/{name}')!,
-            ])!,
-          ),
-          posts('slack'),
-        ],
       ),
     ]) {
       expect(tableOf(rows), isNotNull, reason: why);

@@ -1047,17 +1047,18 @@ void main() {
             .now,
         isNull,
       );
-      expect(
-        rules.couldEverFetch(ledger, path, null, at: trajectoryAt(legal, null)),
-        isFalse,
-      );
     });
 
     test('is not let through by a call-settings row', () {
       final onlySettings = RulesVersion(entry(4), table([choose('any')]));
       expect(
-        onlySettings.couldEverFetch(ledger, path, null, at: null),
-        isFalse,
+        onlySettings.fetchGrantFor(
+          ledger,
+          path,
+          const GoesAsNobody(),
+          at: null,
+        ),
+        isNull,
       );
     });
   });

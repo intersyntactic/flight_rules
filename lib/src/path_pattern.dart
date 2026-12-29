@@ -171,7 +171,8 @@ final class PathPattern {
     for (final pair in query?.split('&') ?? const <String>[]) {
       final equalsAt = pair.indexOf('=');
       if (equalsAt < 0) return false;
-      final name = _decodedQuery(pair.substring(0, equalsAt));
+      final writtenName = pair.substring(0, equalsAt);
+      final name = _decodedQuery(writtenName);
       final written = pair.substring(equalsAt + 1);
       final value = _decodedQuery(written);
       final option = name == null ? null : QueryOptionName.parse(name);
@@ -179,6 +180,7 @@ final class PathPattern {
       if (rule == null ||
           value == null ||
           !seen.add(option!) ||
+          !rule._allowsName(option, writtenName) ||
           !rule._allowsValue(value, written)) {
         return false;
       }
@@ -307,9 +309,10 @@ PathPattern? pinnedExactly(
 /// only the escaped form; a create row spells its literals plainly.
 bool spellsAnEscape(PathPattern pattern) => pattern.path.contains('%');
 
-/// Whether [pattern] holds a `{folders}`, so it reaches any depth under its
-/// fixed place, as a prefix does.
-bool holdsFolders(PathPattern pattern) => pattern._foldersAt >= 0;
+/// Whether [pattern] holds a `{name}` or a `{folders}`, text whoever makes the
+/// request chooses. One with neither spells a single path.
+bool holdsABlank(PathPattern pattern) =>
+    pattern._segments.any((segment) => segment is! _Literal);
 
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
@@ -396,6 +399,11 @@ final class QueryOptionRule {
   /// list: set only by [pinnedExactly].
   final bool _exact;
 
+  /// Whether [option] may be spelled [written]. A pinned one is spelled only as
+  /// [option] is, but for the `@` a web path always escapes.
+  bool _allowsName(QueryOptionName option, String written) =>
+      !_exact || written == option.value.replaceFirst('@', '%40');
+
   /// Whether [value], decoded from [written], is allowed. A pinned word is
   /// letters only, so it is compared as [written]: no other spelling of it
   /// is one a site is sure to read the same way.
@@ -464,9 +472,11 @@ sealed class _Segment {
     (_Folders(), _) || (_, _Folders()) => false,
   };
 
-  /// This in lower case.
+  /// This in lower case, a literal's leading byte-order marks dropped.
   _Segment get _folded => switch (this) {
-    _Literal(:final decoded) => _Literal(decoded.toLowerCase()),
+    _Literal(:final decoded) => _Literal(
+      _withoutLeadingMarks(decoded).toLowerCase(),
+    ),
     _Name(:final suffix) => _Name(suffix.toLowerCase()),
     _Folders() => this,
   };
@@ -525,14 +535,16 @@ final class _Name extends _Segment {
 }
 
 /// [raw], one literal segment of a pattern, decoded, or null unless a
-/// path could carry it as one segment exactly: not empty, and as [WebPath]
-/// would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
+/// path could carry it as one segment exactly: not empty or only byte-order
+/// marks, and as [WebPath] would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
 /// `}`, `?` or `*`, so no pattern reads as a wildcard it isn't, however
 /// spelled.
 String? _literal(String raw) {
   if (raw.isEmpty || WebPath.parse('/$raw') == null) return null;
   final decoded = _decoded(raw);
-  return decoded == null || decoded.contains(RegExp('[/{}?*]'))
+  return decoded == null ||
+          _withoutLeadingMarks(decoded).isEmpty ||
+          decoded.contains(RegExp('[/{}?*]'))
       ? null
       : decoded;
 }
@@ -548,11 +560,14 @@ String? _decoded(String raw) {
 }
 
 /// [prefix]'s segments, each decoded, to compare one row with another. Empty
-/// ones are left out, since some sites read `//` as `/`. Every segment of a
+/// ones are left out, since some sites read `//` as `/`, and any leading
+/// byte-order mark is dropped, since some sites drop it. Every segment of a
 /// [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
   for (final raw in prefix.value.split('/'))
-    if (raw.isNotEmpty) _keepingLeadingMark(raw, Uri.decodeComponent),
+    if (_withoutLeadingMarks(_keepingLeadingMark(raw, Uri.decodeComponent))
+        case final segment when segment.isNotEmpty)
+      segment,
 ];
 
 /// Whether some path lies under both [a] and [b], one's segments starting
@@ -582,3 +597,8 @@ String? _decodedQuery(String raw) {
 /// nothing.
 String _keepingLeadingMark(String raw, String Function(String) decode) =>
     decode('x$raw').substring(1);
+
+/// [decoded] without any U+FEFF that starts it, so stripping twice changes
+/// nothing.
+String _withoutLeadingMarks(String decoded) =>
+    decoded.replaceFirst(RegExp('^\u{FEFF}+'), '');

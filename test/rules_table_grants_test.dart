@@ -872,36 +872,23 @@ void main() {
     });
   });
 
-  test('couldEverFetch says what fetchGrantFor would', () {
-    final other = Account.parse('other-bot')!;
-    for (final (site, raw) in [
-      (graph, '/v1.0/drives/abc/items/x'),
-      (graph, '/v1.0/drives/b!d_1/items/01F/children'),
-      (graph, '/v1.0/drives/b!d_1/items/01F:/a%20b.docx:/content'),
-      (docs, '/guides/a'),
-      (graph, '/v1.0/drives/other/items/x'),
-      (graph, '/v1.0/drives/b!d_1/items/01X'),
-      (teams, '/v3/conversations/x'),
-      (docs, '/v1.0/drives/abc/items/x'),
+  test('a fetch goes only as its row\'s account', () {
+    for (final (goesAs, granted) in [
+      (const GoesAsNobody(), isNull),
+      (GoesAsAccount(bot), isNotNull),
+      (GoesAsAccount(Account.parse('other-bot')!), isNull),
     ]) {
-      for (final account in [null, bot, other]) {
-        final granted = rules.fetchGrantFor(
-          site,
-          path(raw),
-          account == null ? const GoesAsNobody() : GoesAsAccount(account),
+      expect(
+        rules.fetchGrantFor(
+          graph,
+          path('/v1.0/drives/abc/items/x'),
+          goesAs,
           at: null,
-        );
-        expect(
-          rules.couldEverFetch(site, path(raw), account, at: null),
-          granted != null,
-          reason: '$site$raw as $account',
-        );
-      }
+        ),
+        granted,
+        reason: '$goesAs',
+      );
     }
-    final driveItem = path('/v1.0/drives/abc/items/x');
-    expect(rules.couldEverFetch(graph, driveItem, null, at: null), isFalse);
-    expect(rules.couldEverFetch(graph, driveItem, bot, at: null), isTrue);
-    expect(rules.couldEverFetch(graph, driveItem, other, at: null), isFalse);
   });
 
   test('a grant under no account is not a grant under an account', () {
