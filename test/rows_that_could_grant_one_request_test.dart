@@ -218,6 +218,21 @@ void main() {
       expect(b.sharesAnAddressWith(a), isTrue);
     });
 
+    test('when they differ only by a leading byte-order mark', () {
+      const mark = '%EF%BB%BF';
+      final marked = under(graph, '/r/${mark}a/');
+      final plain = under(graph, '/r/a/');
+      for (final (a, b) in [
+        (marked, plain),
+        (marked, matching(graph, '/r/a/{name}')),
+        (plain, matching(graph, '/r/${mark}a/{name}')),
+        (matching(graph, '/r/${mark}a/{name}'), matching(graph, '/r/a/{name}')),
+      ]) {
+        expect(a.sharesAnAddressWith(b), isTrue);
+        expect(b.sharesAnAddressWith(a), isTrue);
+      }
+    });
+
     test('when they differ only in case', () {
       final a = under(graph, '/r/Clients/');
       expect(a.sharesAnAddressWith(under(graph, '/r/clients/')), isTrue);

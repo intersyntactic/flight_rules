@@ -171,7 +171,8 @@ final class PathPattern {
     for (final pair in query?.split('&') ?? const <String>[]) {
       final equalsAt = pair.indexOf('=');
       if (equalsAt < 0) return false;
-      final name = _decodedQuery(pair.substring(0, equalsAt));
+      final writtenName = pair.substring(0, equalsAt);
+      final name = _decodedQuery(writtenName);
       final written = pair.substring(equalsAt + 1);
       final value = _decodedQuery(written);
       final option = name == null ? null : QueryOptionName.parse(name);
@@ -179,6 +180,7 @@ final class PathPattern {
       if (rule == null ||
           value == null ||
           !seen.add(option!) ||
+          !rule._allowsName(option, writtenName) ||
           !rule._allowsValue(value, written)) {
         return false;
       }
@@ -397,6 +399,11 @@ final class QueryOptionRule {
   /// list: set only by [pinnedExactly].
   final bool _exact;
 
+  /// Whether [option] may be spelled [written]. A pinned one is spelled only as
+  /// [option] is, but for the `@` a web path always escapes.
+  bool _allowsName(QueryOptionName option, String written) =>
+      !_exact || written == option.value.replaceFirst('@', '%40');
+
   /// Whether [value], decoded from [written], is allowed. A pinned word is
   /// letters only, so it is compared as [written]: no other spelling of it
   /// is one a site is sure to read the same way.
@@ -465,9 +472,11 @@ sealed class _Segment {
     (_Folders(), _) || (_, _Folders()) => false,
   };
 
-  /// This in lower case.
+  /// This in lower case, a literal's leading byte-order mark dropped.
   _Segment get _folded => switch (this) {
-    _Literal(:final decoded) => _Literal(decoded.toLowerCase()),
+    _Literal(:final decoded) => _Literal(
+      _withoutLeadingMark(decoded).toLowerCase(),
+    ),
     _Name(:final suffix) => _Name(suffix.toLowerCase()),
     _Folders() => this,
   };
@@ -549,11 +558,13 @@ String? _decoded(String raw) {
 }
 
 /// [prefix]'s segments, each decoded, to compare one row with another. Empty
-/// ones are left out, since some sites read `//` as `/`. Every segment of a
+/// ones are left out, since some sites read `//` as `/`, and a leading
+/// byte-order mark is dropped, since some sites drop it. Every segment of a
 /// [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
   for (final raw in prefix.value.split('/'))
-    if (raw.isNotEmpty) _keepingLeadingMark(raw, Uri.decodeComponent),
+    if (raw.isNotEmpty)
+      _withoutLeadingMark(_keepingLeadingMark(raw, Uri.decodeComponent)),
 ];
 
 /// Whether some path lies under both [a] and [b], one's segments starting
@@ -583,3 +594,7 @@ String? _decodedQuery(String raw) {
 /// nothing.
 String _keepingLeadingMark(String raw, String Function(String) decode) =>
     decode('x$raw').substring(1);
+
+/// [decoded] without the U+FEFF that starts it, if one does.
+String _withoutLeadingMark(String decoded) =>
+    decoded.startsWith('\u{FEFF}') ? decoded.substring(1) : decoded;
