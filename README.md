@@ -348,8 +348,8 @@ them.
   itself), the account, the row and the version. The flight director
   passes these to `GrantToPost.of` and records the shape's id. The reader
   refuses a table where a web-request row, a fetch row under a prefix or by a
-  pattern holding `{folders}`, or a row creating from a built file reaches where a row posts, streams or
-  shows a card as the same account, or as any account when the row is a
+  pattern with a `{name}` or `{folders}` blank, or a row creating from a built
+  file reaches where a row posts, streams or shows a card as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
 - `couldEverFetch(origin, path, account, at:)`: whether some fetch

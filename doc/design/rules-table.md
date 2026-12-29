@@ -254,15 +254,16 @@ Each kind of row is its own class, named for what it grants:
   values, such as a pinned `serviceUrl` lying under one of its `within`
   prefixes.
   A table is refused when a web-request row, a fetch row under a prefix or by
-  a pattern holding `{folders}`, or a row creating from a built file could reach where a post, card or stream
-  row sends, as the same account, or as any account when that row is a card
+  a pattern with a `{name}` or `{folders}` blank, or a row creating from a
+  built file could reach where a post, card or stream row sends, as the same account, or as any account when that row is a card
   or a post needing an okay:
   a raw request would skip the shape, the pinned conversation and any okay,
   and could forge a card. `where` doesn't matter here: it says who sends a raw
   request, not which conversation it lands in. Nor do the segments after the
   shape's base, since an API has other ways to post than the one it names. A
-  fetch by a pattern with no `{folders}` is allowed: it fixes how deep the
-  path goes and every segment but its `{name}`s, and its options take only
+  blank counts because the agent chooses its text, up to 255 characters, and
+  some sites act on a plain read. A fetch by a pattern with no blank is
+  allowed: it reads the one address the row spells, and its options take only
   listed words.
 - `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
@@ -276,8 +277,8 @@ Each kind of row is its own class, named for what it grants:
   account, that returns raw messages from a conversation where cards are
   posted: the agent would read the secret in the approve button. It approves
   nothing alone, since a press must also arrive as a listed person's. The
-  reader refuses the broad rows, as above, but not a fetch by a pattern
-  with no `{folders}`, since it can't tell which addresses return messages.
+  reader refuses the rows above, but not a fetch by a pattern with no blank,
+  since it can't tell whether the one address it spells returns messages.
 - `MayStream(goesAs, shape)`: a model call's text may stream into the
   trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). Each

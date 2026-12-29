@@ -46,7 +46,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show holdsFolders, prefixesMeet;
+import 'path_pattern.dart' show holdsABlank, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 
@@ -1412,8 +1412,8 @@ bool _wouldPostPastAShape(
 /// Whom the requests [rule] lets a tool make go as, and whether one could
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
-/// send a message by PUT. A fetch by pattern counts only where the pattern
-/// holds a `{folders}`, which reaches as far as a prefix does.
+/// send a message by PUT. A fetch by a pattern with no blank doesn't: it reads
+/// one address the row spells, and can carry nothing the tool chose.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
   Rule rule,
 ) => switch (rule) {
@@ -1448,7 +1448,7 @@ bool _wouldPostPastAShape(
       reachesUnder: (other) =>
           other.origin == origin &&
           patterns
-              .where(holdsFolders)
+              .where(holdsABlank)
               .any((path) => path.reachesUnder(other.pathPrefix)),
     ),
   // Going as nobody, so never as an account that could post.

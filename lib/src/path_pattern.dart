@@ -307,9 +307,10 @@ PathPattern? pinnedExactly(
 /// only the escaped form; a create row spells its literals plainly.
 bool spellsAnEscape(PathPattern pattern) => pattern.path.contains('%');
 
-/// Whether [pattern] holds a `{folders}`, so it reaches any depth under its
-/// fixed place, as a prefix does.
-bool holdsFolders(PathPattern pattern) => pattern._foldersAt >= 0;
+/// Whether [pattern] holds a `{name}` or a `{folders}`, text whoever makes the
+/// request chooses. One with neither spells a single path.
+bool holdsABlank(PathPattern pattern) =>
+    pattern._segments.any((segment) => segment is! _Literal);
 
 bool _sameSegments(List<_Segment> a, List<_Segment> b) {
   if (a.length != b.length) return false;
