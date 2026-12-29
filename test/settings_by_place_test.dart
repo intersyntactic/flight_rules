@@ -1,4 +1,4 @@
-// The two settings a rules table holds by place.
+// The three settings a rules table holds by place.
 import 'package:checked_json/checked_json.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
@@ -32,7 +32,8 @@ void main() {
 
   RulesTable table({
     Map<Where, RefusalsTold> refusalNotices = const {},
-    Map<Where, ReplyLength> replyLengths = const {},
+    Map<Where, MessageLimit> noticeLimits = const {},
+    Map<Where, MessageLimit> replyLengths = const {},
   }) => RulesTable.of(
     startingModel: ModelAndAccount(
       account: Account.parse('claude-team')!,
@@ -42,6 +43,7 @@ void main() {
     people: PersonAccounts.of(const {}),
     rules: const [],
     refusalNotices: refusalNotices,
+    noticeLimits: noticeLimits,
     replyLengths: replyLengths,
   )!;
   RulesVersion version(RulesTable rules) =>
@@ -54,8 +56,16 @@ void main() {
     isA<FormatException>().having((e) => e.message, 'message', message),
   );
 
-  const lists = {'refusalNotices': 'tell', 'replyLengths': 'mostMessages'};
-  const setting = {'refusalNotices': 'nothing', 'replyLengths': 5};
+  const lists = {
+    'refusalNotices': 'tell',
+    'noticeLimits': 'mostNotices',
+    'replyLengths': 'mostMessages',
+  };
+  const setting = {
+    'refusalNotices': 'nothing',
+    'noticeLimits': 5,
+    'replyLengths': 5,
+  };
 
   test('the narrowest place wins, whatever the order', () {
     final entries = [
@@ -64,13 +74,16 @@ void main() {
       (
         AtTrajectoryAddress(thread),
         RefusalsTold.everything,
-        const NoReplyLimit(),
+        const NoMessageLimit(),
       ),
     ];
     for (final ordered in [entries, entries.reversed]) {
       final rules = version(
         table(
           refusalNotices: {for (final (where, told, _) in ordered) where: told},
+          noticeLimits: {
+            for (final (where, _, length) in ordered) where: length,
+          },
           replyLengths: {
             for (final (where, _, length) in ordered) where: length,
           },
@@ -84,6 +97,7 @@ void main() {
       ]) {
         expect(rules.refusalsToldAt(at), told);
         expect(rules.replyLengthAt(at), length);
+        expect(rules.noticeLimitAt(at), length);
       }
     }
   });
@@ -96,7 +110,8 @@ void main() {
       ),
     );
     expect(rules.refusalsToldAt(elsewhere), RefusalsTold.replies);
-    expect(rules.replyLengthAt(elsewhere), const NoReplyLimit());
+    expect(rules.replyLengthAt(elsewhere), const NoMessageLimit());
+    expect(rules.noticeLimitAt(elsewhere), const NoMessageLimit());
   });
 
   test('one setting never changes the other', () {
@@ -107,9 +122,10 @@ void main() {
       ),
     );
     expect(rules.replyLengthAt(inThread), AtMostMessages.of(20));
+    expect(rules.noticeLimitAt(inThread), const NoMessageLimit());
   });
 
-  test('both lists are required, and empty ones are read', () {
+  test('every list is required, and empty ones are read', () {
     final json = table().toJson();
     expect(RulesTable.fromJson(json).toJson(), json);
     for (final key in lists.keys) {
@@ -141,9 +157,18 @@ void main() {
         'setting yet',
       ),
     );
+    expect(
+      () => RulesTable.fromJson(
+        table(noticeLimits: {const Anywhere(): AtMostMessages.of(5)!}).toJson(),
+      ),
+      refused(
+        '`noticeLimits` is not an empty list, and nothing acts on this '
+        'setting yet',
+      ),
+    );
     final limited = table(
       replyLengths: {
-        InMission(mission): const NoReplyLimit(),
+        InMission(mission): const NoMessageLimit(),
         const Anywhere(): AtMostMessages.of(5)!,
       },
     ).toJson();
@@ -200,12 +225,12 @@ void main() {
     for (final told in RefusalsTold.values) {
       expect(RefusalsTold.fromJson(value(told.name)), told);
     }
-    for (final length in [const NoReplyLimit(), AtMostMessages.of(1)!]) {
-      expect(ReplyLength.fromJson(value(length.toJson())), length);
+    for (final length in [const NoMessageLimit(), AtMostMessages.of(1)!]) {
+      expect(MessageLimit.fromJson(value(length.toJson())), length);
     }
     for (final wrong in [0, -1, 1.5, '5', 'nolimit', null, true]) {
       expect(
-        () => ReplyLength.fromJson(value(wrong)),
+        () => MessageLimit.fromJson(value(wrong)),
         throwsFormatException,
         reason: '$wrong',
       );

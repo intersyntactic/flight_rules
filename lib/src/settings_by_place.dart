@@ -22,17 +22,17 @@ enum RefusalsTold {
   );
 }
 
-/// How many messages one reply may be split into: [NoReplyLimit] or
+/// How many messages of one kind may go out: [NoMessageLimit] or
 /// [AtMostMessages].
-sealed class ReplyLength {
-  const ReplyLength();
+sealed class MessageLimit {
+  const MessageLimit();
 
   /// [json] as a rules file writes it: the bare word `noLimit`, or a whole
   /// number of messages.
-  static ReplyLength fromJson(JsonValue json) {
+  static MessageLimit fromJson(JsonValue json) {
     const wanted = WantedPhrase('"noLimit", nor a whole number from 1');
-    return switch (wordOrNull(json, _LengthWord.values, wanted)) {
-      _LengthWord.noLimit => const NoReplyLimit(),
+    return switch (wordOrNull(json, _LimitWord.values, wanted)) {
+      _LimitWord.noLimit => const NoMessageLimit(),
       null when json is JsonNumber =>
         AtMostMessages.of(json.asInteger()) ??
             (throw JsonFieldException.at(json.path, wanted)),
@@ -43,24 +43,24 @@ sealed class ReplyLength {
   Object toJson();
 }
 
-enum _LengthWord { noLimit }
+enum _LimitWord { noLimit }
 
-/// The rules set no limit. A shape's own `maxRequestsPerPost` still holds.
-final class NoReplyLimit extends ReplyLength {
-  const NoReplyLimit();
-
-  @override
-  bool operator ==(Object other) => other is NoReplyLimit;
+/// The rules set no limit.
+final class NoMessageLimit extends MessageLimit {
+  const NoMessageLimit();
 
   @override
-  int get hashCode => (NoReplyLimit).hashCode;
+  bool operator ==(Object other) => other is NoMessageLimit;
 
   @override
-  Object toJson() => _LengthWord.noLimit.name;
+  int get hashCode => (NoMessageLimit).hashCode;
+
+  @override
+  Object toJson() => _LimitWord.noLimit.name;
 }
 
-/// At most [messages]. A shape's own `maxRequestsPerPost` holds as well.
-final class AtMostMessages extends ReplyLength {
+/// At most [messages].
+final class AtMostMessages extends MessageLimit {
   const AtMostMessages._(this.messages);
 
   /// [messages] as a limit, or null below 1.
