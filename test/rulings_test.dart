@@ -1,3 +1,5 @@
+import 'package:checked_json/checked_json.dart';
+
 import 'dart:convert';
 
 import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
@@ -55,7 +57,7 @@ void main() {
   test('every denial reason reads back as written', () {
     for (final reason in reasons) {
       final json = wire(reason.toJson());
-      final back = DenialReason.fromJson(json, 'why');
+      final back = DenialReason.fromJson(JsonValue.parse(json).under('why'));
       expect(back.runtimeType, reason.runtimeType);
       expect(jsonEncode(back.toJson()), jsonEncode(json));
       expect(back.why, reason.why);
@@ -67,6 +69,44 @@ void main() {
     expect(const NoRulesEntry().by, DecidedBy.rules);
   });
 
+  test('a case that is a word alone is refused as an object, by its name', () {
+    final words = [
+      for (final reason in reasons)
+        if (wire(reason.toJson()) case final String word) word,
+    ];
+    expect(words, isNotEmpty);
+    for (final word in words) {
+      expect(
+        () => DenialReason.fromJson(JsonValue.parse({word: true}).under('why')),
+        throwsA(
+          isA<JsonFieldException>().having(
+            (e) => '${e.path}',
+            'path',
+            'why.$word',
+          ),
+        ),
+      );
+    }
+    expect(
+      () => ChoiceRefusal.fromJson(JsonValue.parse({'noRulesEntry': true})),
+      throwsA(
+        isA<JsonFieldException>().having(
+          (e) => '${e.path}',
+          'path',
+          'noRulesEntry',
+        ),
+      ),
+    );
+    for (final word in ['anyOrigin', 'anything']) {
+      expect(
+        () => WhatAnActionChanges.fromJson(JsonValue.parse({word: true})),
+        throwsA(
+          isA<JsonFieldException>().having((e) => '${e.path}', 'path', word),
+        ),
+      );
+    }
+  });
+
   test('every allowed-by reads back as written, and equal', () {
     for (final by in <AllowedBy>[
       AllowedByPerson(hart, approval: id('d'), rule: rule, rules: id('a')),
@@ -74,13 +114,21 @@ void main() {
       AllowedByStartingModel(rules: id('b')),
       AllowedByMakeup(admission: id('c')),
     ]) {
-      expect(AllowedBy.fromJson(wire(by.toJson()), 'by'), by);
+      expect(
+        AllowedBy.fromJson(JsonValue.parse(wire(by.toJson())).under('by')),
+        by,
+      );
     }
   });
 
   test('every target reads back as written, and equal', () {
     for (final target in targets) {
-      expect(WhatAnActionChanges.fromJson(wire(target.toJson()), 't'), target);
+      expect(
+        WhatAnActionChanges.fromJson(
+          JsonValue.parse(wire(target.toJson())).under('t'),
+        ),
+        target,
+      );
     }
   });
 
@@ -93,7 +141,10 @@ void main() {
     ]) {
       final json = wire(reason.toJson());
       expect(
-        jsonEncode(ChoiceRefusal.fromJson(json, 'reason').toJson()),
+        jsonEncode(
+          ChoiceRefusal.fromJson(JsonValue.parse(json).under('reason'))
+              .toJson(),
+        ),
         jsonEncode(json),
       );
     }
@@ -144,12 +195,12 @@ void main() {
     ]) {
       test(name, () {
         expect(
-          () => DenialReason.fromJson(raw, 'why'),
+          () => DenialReason.fromJson(JsonValue.parse(raw).under('why')),
           throwsA(
             isA<FormatException>().having(
               (e) => e.message,
               'message',
-              allOf(startsWith('why'), isNot(contains('secret-token'))),
+              allOf(startsWith('`why'), isNot(contains('secret-token'))),
             ),
           ),
         );

@@ -107,8 +107,8 @@ void main() {
           isA<FormatException>().having(
             (e) => e.message,
             'message',
-            'trajectoryMakeup.givenTools[1]: '
-                'runs a program not in programsItMayRun',
+            '`givenTools[1]` is not a tool running a program in '
+                'programsItMayRun',
           ),
         ),
       );
@@ -140,7 +140,7 @@ void main() {
           isA<FormatException>().having(
             (e) => e.message,
             'message',
-            'trajectoryMakeup.givenTools[0]: not a one-action tool',
+            '`givenTools[0]` is not a one-action tool',
           ),
         ),
       );
@@ -285,7 +285,7 @@ void main() {
             isA<FormatException>().having(
               (e) => e.message,
               'message',
-              contains('trajectoryMakeup.programsItMayRun'),
+              contains('`programsItMayRun`'),
             ),
           ),
           reason: word,

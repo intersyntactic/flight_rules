@@ -135,10 +135,7 @@ void main() {
               isA<FormatException>().having(
                 (e) => e.message,
                 'message',
-                allOf(
-                  contains('rulesTable.askWhetherToGoOn'),
-                  isNot(contains(words)),
-                ),
+                allOf(contains('`askWhetherToGoOn`'), isNot(contains(words))),
               ),
             ),
             reason: words,
@@ -172,15 +169,26 @@ void main() {
     });
 
     test('is the bare word anyone, or an object naming a person', () {
-      expect(Who.fromJson('anyone', 'who'), const Anyone());
-      expect(Who.fromJson({'person': 'hart'}, 'who'), Person(person('hart')));
-      expect(() => Who.fromJson('hart', 'who'), refusedNaming('who'));
       expect(
-        () => Who.fromJson({'person': 'Hart'}, 'who'),
+        Who.fromJson(JsonValue.parse('anyone').under('who')),
+        const Anyone(),
+      );
+      expect(
+        Who.fromJson(JsonValue.parse({'person': 'hart'}).under('who')),
+        Person(person('hart')),
+      );
+      expect(
+        () => Who.fromJson(JsonValue.parse('hart').under('who')),
+        refusedNaming('who'),
+      );
+      expect(
+        () => Who.fromJson(JsonValue.parse({'person': 'Hart'}).under('who')),
         refusedNaming('who.person'),
       );
       expect(
-        () => Who.fromJson({'person': 'hart', 'also': 'lee'}, 'who'),
+        () => Who.fromJson(
+          JsonValue.parse({'person': 'hart', 'also': 'lee'}).under('who'),
+        ),
         refusedNaming('who'),
       );
     });
@@ -207,7 +215,7 @@ void main() {
     test('a trajectory-address row is written atTrajectoryAddress', () {
       final row = AtTrajectoryAddress(financeThread);
       expect(row.toJson(), {'atTrajectoryAddress': financeThread.value});
-      expect(Where.fromJson(row.toJson(), 'where'), row);
+      expect(Where.fromJson(JsonValue.parse(row.toJson()).under('where')), row);
     });
 
     test('anywhere covers a trajectory with no conversation too', () {
@@ -230,10 +238,18 @@ void main() {
     });
 
     test('a limit is always an object, so no level is read as any', () {
-      expect(EffortAllowed.fromJson('any', 'effort'), const AnyEffort());
-      expect(EffortAllowed.fromJson({'upTo': 'high'}, 'effort'), upToHigh);
       expect(
-        () => EffortAllowed.fromJson('high', 'effort'),
+        EffortAllowed.fromJson(JsonValue.parse('any').under('effort')),
+        const AnyEffort(),
+      );
+      expect(
+        EffortAllowed.fromJson(
+          JsonValue.parse({'upTo': 'high'}).under('effort'),
+        ),
+        upToHigh,
+      );
+      expect(
+        () => EffortAllowed.fromJson(JsonValue.parse('high').under('effort')),
         refusedNaming('effort'),
       );
     });
@@ -242,10 +258,14 @@ void main() {
   test('a call-settings row names at least one model, or any', () {
     expect(OneOfModels.of([]), isNull);
     expect(
-      () => ModelsAllowed.fromJson(<Object?>[], 'models'),
+      () =>
+          ModelsAllowed.fromJson(JsonValue.parse(<Object?>[]).under('models')),
       refusedNaming('models'),
     );
-    expect(ModelsAllowed.fromJson('any', 'models'), const AnyModel());
+    expect(
+      ModelsAllowed.fromJson(JsonValue.parse('any').under('models')),
+      const AnyModel(),
+    );
   });
 
   group('a table', () {
@@ -309,7 +329,7 @@ void main() {
         () => RulesTable.fromJson(
           tableJson([choose('same').toJson(), choose('same').toJson()]),
         ),
-        refusedNaming('rulesTable.rules[1].name'),
+        refusedNaming('`rules[1].name`'),
       );
     });
 
@@ -439,10 +459,7 @@ void main() {
 
     test('is refused in a format this code does not know', () {
       final json = tableJson([]).withFields({'format': 'v9'});
-      expect(
-        () => RulesTable.fromJson(json),
-        refusedNaming('rulesTable.format'),
-      );
+      expect(() => RulesTable.fromJson(json), refusedNaming('`format`'));
     });
 
     test('a row carries only the columns its kind uses', () {
@@ -453,7 +470,7 @@ void main() {
             fetchRow.withFields({'who': 'anyone'}),
           ]),
         ),
-        refusedNaming('rulesTable.rules[0]: a key it does not know'),
+        refusedNaming('`rules[0]{'),
       );
       expect(
         () => RulesTable.fromJson(
@@ -461,7 +478,7 @@ void main() {
             choose('needs').toJson().withFields({'needsFirst': 'nothing'}),
           ]),
         ),
-        refusedNaming('rulesTable.rules[0]: a key it does not know'),
+        refusedNaming('`rules[0]{'),
       );
     });
   });

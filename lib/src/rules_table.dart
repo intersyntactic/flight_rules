@@ -158,28 +158,39 @@ final class GrantedOnceOkayed<G> extends GrantUnderRules<G> {
 sealed class Who {
   const Who();
 
-  /// [raw] as a rules file writes it: the bare word `anyone`, or
+  /// [json] as a rules file writes it: the bare word `anyone`, or
   /// `{person: name}`, or `{people: [name, name]}`. A person is always an
   /// object, so a person named `anyone` can't be read as the keyword.
-  static Who fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_WhoWord.values, word, field)) {
+  static Who fromJson(JsonValue json) {
+    const wanted = WantedPhrase(
+      '"anyone", {"person": name} or {"people": [name, name]}',
+    );
+    return switch (wordOrNull(json, _WhoWord.values, wanted)) {
       _WhoWord.anyone => const Anyone(),
-    },
-    _ => switch (_soleCase(raw, field, _WhoCase.values)) {
-      (_WhoCase.person, final value) => Person(_personName(value, field)),
-      (_WhoCase.people, final value) => _anyOf(value, '$field.people'),
-    },
-  };
+      null => switch (soleCase(json, _WhoCase.values, wanted)) {
+        (_WhoCase.person, final named) => Person(
+          named.parsed(
+            'person',
+            PersonName.parse,
+            const WantedPhrase("a person's name"),
+          ),
+        ),
+        (_WhoCase.people, final named) => _anyOf(named.value('people')),
+      },
+    };
+  }
 
-  static AnyOfPeople _anyOf(Object? raw, String field) {
-    final names = raw is List<Object?> ? raw : const <Object?>[];
+  static AnyOfPeople _anyOf(JsonValue json) {
+    final names = json.asList();
     final people = AnyOfPeople.of([
       for (final name in names)
-        (name is String ? PersonName.parse(name) : null) ??
-            (throw refused(field, 'holds something not a person\'s name')),
+        name.asParsed(PersonName.parse, const WantedPhrase("a person's name")),
     ]);
     if (people == null || people.names.length != names.length) {
-      throw refused(field, 'not two or more people, each once');
+      throw JsonFieldException.at(
+        json.path,
+        const WantedPhrase('two or more people, each once'),
+      );
     }
     return people;
   }
@@ -267,21 +278,25 @@ enum _WhoCase { person, people }
 sealed class Where {
   const Where();
 
-  /// [raw] as a rules file writes it: the bare word `anywhere`,
+  /// [json] as a rules file writes it: the bare word `anywhere`,
   /// `{inMission: address}` or `{atTrajectoryAddress: address}`.
-  static Where fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_WhereWord.values, word, field)) {
+  static Where fromJson(JsonValue json) {
+    const wanted = WantedPhrase(
+      '"anywhere", {"inMission": address} or '
+      '{"atTrajectoryAddress": address}',
+    );
+    return switch (wordOrNull(json, _WhereWord.values, wanted)) {
       _WhereWord.anywhere => const Anywhere(),
-    },
-    _ => switch (_soleCase(raw, field, _WhereCase.values)) {
-      (_WhereCase.inMission, final value) => InMission(
-        _address(value, '$field.${_WhereCase.inMission.name}'),
-      ),
-      (_WhereCase.atTrajectoryAddress, final value) => AtTrajectoryAddress(
-        _address(value, '$field.${_WhereCase.atTrajectoryAddress.name}'),
-      ),
-    },
-  };
+      null => switch (soleCase(json, _WhereCase.values, wanted)) {
+        (_WhereCase.inMission, final named) => InMission(
+          _address(named.value('inMission')),
+        ),
+        (_WhereCase.atTrajectoryAddress, final named) => AtTrajectoryAddress(
+          _address(named.value('atTrajectoryAddress')),
+        ),
+      },
+    };
+  }
 
   /// Whether the row covers a trajectory whose conversation is [at], or one
   /// with no conversation when it is null.
@@ -366,21 +381,24 @@ enum _WhereCase { inMission, atTrajectoryAddress }
 sealed class ModelsAllowed {
   const ModelsAllowed();
 
-  /// [raw] as a rules file writes it: the bare word `any`, or a list of at
+  /// [json] as a rules file writes it: the bare word `any`, or a list of at
   /// least one model.
-  static ModelsAllowed fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_AnyWord.values, word, field)) {
+  static ModelsAllowed fromJson(JsonValue json) {
+    const wanted = WantedPhrase('"any", nor a list of at least one model');
+    return switch (wordOrNull(json, _AnyWord.values, wanted)) {
       _AnyWord.any => const AnyModel(),
-    },
-    final List<Object?> models =>
-      OneOfModels.of([
-            for (final (i, model) in models.indexed)
-              (model is String ? ModelName.parse(model) : null) ??
-                  (throw refused('$field[$i]', 'not a model id')),
-          ]) ??
-          (throw refused(field, 'names no model')),
-    _ => throw refused(field, 'not any, nor a list of models'),
-  };
+      null when json is JsonList =>
+        OneOfModels.of([
+              for (final model in json)
+                model.asParsed(
+                  ModelName.parse,
+                  const WantedPhrase('a model id'),
+                ),
+            ]) ??
+            (throw JsonFieldException.at(json.path, wanted)),
+      null => throw JsonFieldException.at(json.path, wanted),
+    };
+  }
 
   bool covers(ModelName model);
 
@@ -436,22 +454,29 @@ final class OneOfModels extends ModelsAllowed {
 sealed class EffortAllowed {
   const EffortAllowed();
 
-  /// [raw] as a rules file writes it: the bare word `any`, or
+  /// [json] as a rules file writes it: the bare word `any`, or
   /// `{upTo: level}`. A level is a bare word too, so a limit is always an
   /// object and no level can be read as `any`.
-  static EffortAllowed fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_AnyWord.values, word, field)) {
+  static EffortAllowed fromJson(JsonValue json) {
+    const wanted = WantedPhrase('"any" or {"upTo": level}');
+    return switch (wordOrNull(json, _AnyWord.values, wanted)) {
       _AnyWord.any => const AnyEffort(),
-    },
-    _ => switch (_soleCase(raw, field, _EffortCase.values)) {
-      (_EffortCase.upTo, final value) =>
-        EffortUpTo.of(
-              Effort.parse(value) ??
-                  (throw refused('$field.upTo', 'not an effort level')),
-            ) ??
-            (throw refused('$field.upTo', 'not a level this code knows')),
-    },
-  };
+      null => switch (soleCase(json, _EffortCase.values, wanted)) {
+        (_EffortCase.upTo, final named) =>
+          EffortUpTo.of(
+                named.parsed(
+                  'upTo',
+                  Effort.parse,
+                  const WantedPhrase('an effort level'),
+                ),
+              ) ??
+              (throw JsonFieldException.at(
+                named.path.named('upTo'),
+                const WantedPhrase('an effort level this code knows'),
+              )),
+      },
+    };
+  }
 
   /// Whether a call at [effort] is covered. Every choice names a level, so
   /// there is no "provider's default" to judge.
@@ -511,18 +536,19 @@ enum _EffortCase { upTo }
 sealed class MissionsReached {
   const MissionsReached();
 
-  /// [raw] as a rules file writes it: the bare word `anyMission`, or
+  /// [json] as a rules file writes it: the bare word `anyMission`, or
   /// `{mission: address}`.
-  static MissionsReached fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_MissionWord.values, word, field)) {
+  static MissionsReached fromJson(JsonValue json) {
+    const wanted = WantedPhrase('"anyMission" or {"mission": address}');
+    return switch (wordOrNull(json, _MissionWord.values, wanted)) {
       _MissionWord.anyMission => const ToAnyMission(),
-    },
-    _ => switch (_soleCase(raw, field, _MissionCase.values)) {
-      (_MissionCase.mission, final value) => ToMission(
-        _address(value, '$field.${_MissionCase.mission.name}'),
-      ),
-    },
-  };
+      null => switch (soleCase(json, _MissionCase.values, wanted)) {
+        (_MissionCase.mission, final named) => ToMission(
+          _address(named.value('mission')),
+        ),
+      },
+    };
+  }
 
   bool reaches(AddressInExternalSystem mission);
 
@@ -573,30 +599,32 @@ enum _MissionCase { mission }
 sealed class NeedsFirst {
   const NeedsFirst();
 
-  /// [raw] as a rules file writes it: the bare word `nothing`, or
+  /// [json] as a rules file writes it: the bare word `nothing`, or
   /// `{okayFrom: {who: who, answerWithinSeconds: n}}`.
-  static NeedsFirst fromJson(Object? raw, String field) => switch (raw) {
-    final String word => switch (oneOf(_NeedsWord.values, word, field)) {
+  static NeedsFirst fromJson(JsonValue json) {
+    const wanted = WantedPhrase(
+      '"nothing" or {"okayFrom": {"who": who, "answerWithinSeconds": n}}',
+    );
+    return switch (wordOrNull(json, _NeedsWord.values, wanted)) {
       _NeedsWord.nothing => const NeedsNothingFirst(),
-    },
-    _ => switch (_soleCase(raw, field, _NeedsCase.values)) {
-      (_NeedsCase.okayFrom, final value) => _okayFrom(
-        value,
-        '$field.${_NeedsCase.okayFrom.name}',
-      ),
-    },
-  };
+      null => switch (soleCase(json, _NeedsCase.values, wanted)) {
+        (_NeedsCase.okayFrom, final named) => named.decoded(
+          'okayFrom',
+          _okayFrom,
+        ),
+      },
+    };
+  }
 
-  static NeedsOkayFrom _okayFrom(Object? raw, String at) {
-    final json = JsonObject.parse(raw) ?? (throw refused(at, 'not an object'));
-    exactly(at, json, const {'who', 'answerWithinSeconds'});
+  static NeedsOkayFrom _okayFrom(JsonObject json) {
+    exactly(json, const [.constant('who'), .constant('answerWithinSeconds')]);
     return NeedsOkayFrom(
-      Who.fromJson(json.raw('who'), '$at.who'),
+      Who.fromJson(json.value('who')),
       answerWithin:
           AnswerWithin.ofSeconds(json.integer('answerWithinSeconds')) ??
-          (throw refused(
-            '$at.answerWithinSeconds',
-            'not from 1 to ${AnswerWithin.longest.inSeconds}',
+          (throw JsonFieldException.at(
+            json.path.named('answerWithinSeconds'),
+            const WantedPhrase('from 1 to ${AnswerWithin._mostSeconds}'),
           )),
     );
   }
@@ -649,13 +677,13 @@ final class NeedsOkayFrom extends NeedsFirst {
 final class AnswerWithin {
   const AnswerWithin._(this.seconds);
 
-  static const longest = Duration(days: 30);
+  static const _mostSeconds = 30 * 24 * 60 * 60;
+
+  static const longest = Duration(seconds: _mostSeconds);
 
   /// [seconds] as a limit, or null outside one to [longest].
   static AnswerWithin? ofSeconds(int seconds) =>
-      seconds < 1 || seconds > longest.inSeconds
-      ? null
-      : AnswerWithin._(seconds);
+      seconds < 1 || seconds > _mostSeconds ? null : AnswerWithin._(seconds);
 
   final int seconds;
 
@@ -691,73 +719,99 @@ sealed class Rule {
   final Where where;
 
   /// [json] read back as a row.
-  static Rule fromJson(JsonObject json, String field) => _fromJson(json, field);
-
-  static Rule _fromJson(JsonObject json, String field) {
+  static Rule fromJson(JsonObject json) {
     final allows = json.object('allows');
     final kindName = allows.string('kind');
     if (_RemovedRuleKind.values.asNameMap()[kindName] case final removed?) {
-      throw refused(
-        '$field.allows.kind',
-        '${removed.name} was removed in 0.33.0: use ${removed.replacedBy.name}',
-      );
+      throw JsonFieldException.at(allows.path.named('kind'), removed.wanted);
     }
-    final kind = oneOf(_RuleKind.values, kindName, '$field.allows.kind');
-    exactly(field, json, switch (kind) {
-      _RuleKind.chooseCallSettings => const {'name', 'who', 'where', 'allows'},
-      _RuleKind.sendToMission => const {
-        'name',
-        'who',
-        'where',
-        'allows',
-        'needsFirst',
-      },
+    final kind = allows.oneOf('kind', _RuleKind.values, (kind) => kind.name);
+    exactly(json, switch (kind) {
+      _RuleKind.chooseCallSettings => const [
+        .constant('name'),
+        .constant('who'),
+        .constant('where'),
+        .constant('allows'),
+      ],
+      _RuleKind.sendToMission => const [
+        .constant('name'),
+        .constant('who'),
+        .constant('where'),
+        .constant('allows'),
+        .constant('needsFirst'),
+      ],
       _RuleKind.fetch ||
       _RuleKind.makeWebRequests ||
       _RuleKind.post ||
       _RuleKind.fetchFromAnyAddress ||
       _RuleKind.makeWebRequestsToAnyAddress ||
       _RuleKind.createFromBuiltFile ||
-      _RuleKind.runProgram => const {'name', 'where', 'allows', 'needsFirst'},
+      _RuleKind.runProgram => const [
+        .constant('name'),
+        .constant('where'),
+        .constant('allows'),
+        .constant('needsFirst'),
+      ],
       _RuleKind.postApprovalCard ||
       _RuleKind.stream ||
-      _RuleKind.followRedirect => const {'name', 'where', 'allows'},
+      _RuleKind.followRedirect => const [
+        .constant('name'),
+        .constant('where'),
+        .constant('allows'),
+      ],
     });
-    final name =
-        RuleName.parse(json.string('name')) ??
-        (throw refused('$field.name', 'not a row name'));
-    final where = Where.fromJson(json.raw('where'), '$field.where');
-    Who who() => Who.fromJson(json.raw('who'), '$field.who');
-    NeedsFirst needsFirst() =>
-        NeedsFirst.fromJson(json.raw('needsFirst'), '$field.needsFirst');
-    final at = '$field.allows';
-    T grant<T>(T Function(JsonObject json, String field) read) =>
-        read(allows.object('grant'), '$at.grant');
+    final name = json.parsed(
+      'name',
+      RuleName.parse,
+      const WantedPhrase('a row name'),
+    );
+    final where = Where.fromJson(json.value('where'));
+    Who who() => Who.fromJson(json.value('who'));
+    NeedsFirst needsFirst() => NeedsFirst.fromJson(json.value('needsFirst'));
+    T grant<T>(T Function(JsonObject json) read) =>
+        allows.decoded('grant', read);
+    PostShapeName shape() => allows.parsed(
+      'shape',
+      PostShapeName.parse,
+      const WantedPhrase('a post shape name'),
+    );
+    GoesAs goesAs() => allows.decoded('goesAs', GoesAs.fromJson);
+    JsonFieldException goesAsNobody() => JsonFieldException.at(
+      allows.path.named('goesAs'),
+      const WantedPhrase('an account, as it must be for what is posted'),
+    );
 
     switch (kind) {
       case _RuleKind.chooseCallSettings:
-        exactly(at, allows, const {'kind', 'account', 'models', 'effort'});
+        exactly(allows, const [
+          .constant('kind'),
+          .constant('account'),
+          .constant('models'),
+          .constant('effort'),
+        ]);
         return MayChooseCallSettings(
           name: name,
           who: who(),
           where: where,
-          account:
-              Account.parse(allows.string('account')) ??
-              (throw refused('$at.account', 'not an account')),
-          models: ModelsAllowed.fromJson(allows.raw('models'), '$at.models'),
-          effort: EffortAllowed.fromJson(allows.raw('effort'), '$at.effort'),
+          account: allows.parsed(
+            'account',
+            Account.parse,
+            const WantedPhrase('an account'),
+          ),
+          models: ModelsAllowed.fromJson(allows.value('models')),
+          effort: EffortAllowed.fromJson(allows.value('effort')),
         );
       case _RuleKind.sendToMission:
-        exactly(at, allows, const {'kind', 'to'});
+        exactly(allows, const [.constant('kind'), .constant('to')]);
         return MaySendToMission(
           name: name,
           who: who(),
           where: where,
-          to: MissionsReached.fromJson(allows.raw('to'), '$at.to'),
+          to: MissionsReached.fromJson(allows.value('to')),
           needsFirst: needsFirst(),
         );
       case _RuleKind.fetch:
-        exactly(at, allows, const {'kind', 'grant'});
+        exactly(allows, const [.constant('kind'), .constant('grant')]);
         return MayFetch(
           name: name,
           where: where,
@@ -765,7 +819,7 @@ sealed class Rule {
           needsFirst: needsFirst(),
         );
       case _RuleKind.makeWebRequests:
-        exactly(at, allows, const {'kind', 'grant'});
+        exactly(allows, const [.constant('kind'), .constant('grant')]);
         return MayMakeWebRequests(
           name: name,
           where: where,
@@ -773,55 +827,70 @@ sealed class Rule {
           needsFirst: needsFirst(),
         );
       case _RuleKind.post:
-        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
+        exactly(allows, const [
+          .constant('kind'),
+          .constant('goesAs'),
+          .constant('shape'),
+        ]);
         return MayPost.of(
               name: name,
               where: where,
-              goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
-              shape:
-                  PostShapeName.parse(allows.string('shape')) ??
-                  (throw refused('$at.shape', 'not a post shape name')),
+              goesAs: goesAs(),
+              shape: shape(),
               needsFirst: needsFirst(),
             ) ??
-            (throw refused('$at.goesAs', 'goes as no one'));
+            (throw goesAsNobody());
       case _RuleKind.postApprovalCard:
-        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
+        exactly(allows, const [
+          .constant('kind'),
+          .constant('goesAs'),
+          .constant('shape'),
+        ]);
         return MayPostApprovalCard.of(
               name: name,
               where: where,
-              goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
-              shape:
-                  PostShapeName.parse(allows.string('shape')) ??
-                  (throw refused('$at.shape', 'not a post shape name')),
+              goesAs: goesAs(),
+              shape: shape(),
             ) ??
-            (throw refused('$at.goesAs', 'goes as no one'));
+            (throw goesAsNobody());
       case _RuleKind.stream:
-        exactly(at, allows, const {'kind', 'goesAs', 'shape'});
+        exactly(allows, const [
+          .constant('kind'),
+          .constant('goesAs'),
+          .constant('shape'),
+        ]);
         return MayStream.of(
               name: name,
               where: where,
-              goesAs: GoesAs.fromJson(allows.object('goesAs'), '$at.goesAs'),
-              shape:
-                  PostShapeName.parse(allows.string('shape')) ??
-                  (throw refused('$at.shape', 'not a post shape name')),
+              goesAs: goesAs(),
+              shape: shape(),
             ) ??
-            (throw refused('$at.goesAs', 'goes as no one'));
+            (throw goesAsNobody());
       case _RuleKind.followRedirect:
-        exactly(at, allows, const {'kind', 'to'});
+        exactly(allows, const [.constant('kind'), .constant('to')]);
         final sites = allows.value('to').asList();
         final to =
             RedirectsTo.of([
               for (final site in sites)
                 HttpsOrigin.of(decodeOrigin(site)) ??
-                    (throw refused('$at.to', 'not one or more https origins')),
+                    (throw JsonFieldException.at(
+                      site.path,
+                      const WantedPhrase('an https origin'),
+                    )),
             ]) ??
-            (throw refused('$at.to', 'not one or more https origins'));
+            (throw JsonFieldException.at(
+              sites.path,
+              const WantedPhrase('one or more https origins'),
+            ));
         if (to.sites.length != sites.length) {
-          throw refused('$at.to', 'names a site twice');
+          throw JsonFieldException.at(
+            sites.path,
+            const WantedPhrase('a list naming each site once'),
+          );
         }
         return MayFollowRedirect(name: name, where: where, to: to);
       case _RuleKind.fetchFromAnyAddress:
-        exactly(at, allows, const {'kind', 'keeps'});
+        exactly(allows, const [.constant('kind'), .constant('keeps')]);
         return MayFetchFromAnyAddress(
           name: name,
           where: where,
@@ -829,7 +898,7 @@ sealed class Rule {
           needsFirst: needsFirst(),
         );
       case _RuleKind.makeWebRequestsToAnyAddress:
-        exactly(at, allows, const {'kind', 'keeps'});
+        exactly(allows, const [.constant('kind'), .constant('keeps')]);
         return MayMakeWebRequestsToAnyAddress(
           name: name,
           where: where,
@@ -837,7 +906,7 @@ sealed class Rule {
           needsFirst: needsFirst(),
         );
       case _RuleKind.createFromBuiltFile:
-        exactly(at, allows, const {'kind', 'grant'});
+        exactly(allows, const [.constant('kind'), .constant('grant')]);
         return MayCreateFromBuiltFile(
           name: name,
           where: where,
@@ -845,7 +914,7 @@ sealed class Rule {
           needsFirst: needsFirst(),
         );
       case _RuleKind.runProgram:
-        exactly(at, allows, const {'kind', 'grant'});
+        exactly(allows, const [.constant('kind'), .constant('grant')]);
         return MayRunProgram(
           name: name,
           where: where,
@@ -1540,28 +1609,38 @@ bool _nodeHoldsPosition(
 /// answer names a message each request created: every update would be another
 /// message, and none could be withdrawn. An empty text must fit, since that
 /// is how streamed words are withdrawn.
-String? _wrongWithStreamShape(PostShape shape) {
-  if (_holdsStreamPosition(shape)) {
-    return 'names a shape with a stream position';
-  }
+WantedPhrase? _wrongWithStreamShape(PostShape shape) {
+  if (_holdsStreamPosition(shape)) return _noStreamPosition;
   if (shape.textSlots.isEmpty ||
       shape.textSlots.any((slot) => slot.source != TextSource.post)) {
-    return "names a shape that doesn't take the model's text";
+    return const WantedPhrase(
+      "the name of a shape that takes the model's text",
+    );
   }
   if (shape.textSlots.any((slot) => slot.nonEmpty)) {
-    return "names a shape that doesn't take an empty text";
+    return const WantedPhrase('the name of a shape that takes an empty text');
   }
   if (shape.delivery is PostAsWebRequests) {
-    return 'names a shape sent as web requests, which replace no message';
+    return const WantedPhrase(
+      'the name of a shape sent without web requests, which replace no message',
+    );
   }
   final texts = _textsInItsBody(shape);
   if (texts == null) {
-    return 'names a shape whose body its data alone does not settle';
+    return const WantedPhrase(
+      'the name of a shape whose body its data alone settles',
+    );
   }
   return texts == 1 && shape.maxRequestsPerPost == 1
       ? null
-      : "names a shape that doesn't hold the text once, in one body";
+      : const WantedPhrase(
+          'the name of a shape that holds the text once, in one body',
+        );
 }
+
+const _noStreamPosition = WantedPhrase(
+  'the name of a shape with no stream position',
+);
 
 /// How many times the body of [shape] holds the text, 2 standing for more;
 /// null when it isn't one object its data alone settles: a list's items are a
@@ -1736,11 +1815,16 @@ enum _RuleKind {
 /// Row kinds no longer read, refused by name with the kind that replaced
 /// each, so an operator reading the refusal sees what to write instead.
 enum _RemovedRuleKind {
-  createFromBuiltBody(_RuleKind.createFromBuiltFile);
+  createFromBuiltBody(
+    WantedPhrase(
+      'a kind since 0.33.0, which removed createFromBuiltBody: use '
+      'createFromBuiltFile',
+    ),
+  );
 
-  const _RemovedRuleKind(this.replacedBy);
+  const _RemovedRuleKind(this.wanted);
 
-  final _RuleKind replacedBy;
+  final WantedPhrase wanted;
 }
 
 /// The format a rules table is written in, named on every table. A reader
@@ -1811,191 +1895,183 @@ final class RulesTable {
     (_, _?) => null,
   };
 
-  /// [rules] by name, in the order given, and what breaks the rules [of]
-  /// holds them to, with the row's place in [rules], or null when nothing
+  /// [rules] by name, in the order given, and the refusal of what breaks the
+  /// rules [of] holds them to, given where the rows are, or null when nothing
   /// does.
-  static (Map<RuleName, Rule>, ({String part, String what})?) _indexRows(
+  static (Map<RuleName, Rule>, FormatException Function(FieldPath rows)?)
+  _indexRows(
     PersonAccounts people,
     Map<PostShapeName, PostShape> postShapes,
     Iterable<Rule> rules,
   ) {
     final byName = <RuleName, Rule>{};
     for (final (i, rule) in rules.indexed) {
-      if (byName.containsKey(rule.name)) {
-        return (
-          const {},
-          (part: '[$i].name', what: 'an earlier row has this name'),
-        );
-      }
-      for (final person in rule.peopleNamed) {
-        if (people.accountsOf(person) == null) {
-          return (
-            const {},
-            (part: '[$i]', what: 'names someone not on the people list'),
-          );
-        }
-      }
-      if (rule case RuleThatMayNeedOkay(needsFirst: NeedsOkayFrom(:final who))
-          when !people.people.any(who.covers)) {
-        return (
-          const {},
-          (part: '[$i].needsFirst', what: 'needs an okay no one could give'),
-        );
-      }
-      if (rule
-          case MayPost(:final shape) || MayPostApprovalCard(:final shape)) {
-        final drawnIn = postShapes[shape];
-        if (drawnIn == null) {
-          return (
-            const {},
-            (
-              part: '[$i].allows.shape',
-              what: 'names no post shape in the table',
-            ),
-          );
-        }
-        // A card shape draws an approval card from texts the flight
-        // director writes, never an agent's post.
-        final isCard = drawnIn.textSlots.any(
-          (slot) => slot.source != TextSource.post,
-        );
-        if (isCard != (rule is MayPostApprovalCard)) {
-          return (
-            const {},
-            (
-              part: '[$i].allows.shape',
-              what: isCard ? 'names a card shape' : 'names no card shape',
-            ),
-          );
-        }
-      }
-      if (rule case MayStream(:final shape)) {
-        final drawnIn = postShapes[shape];
-        final wrong = drawnIn == null
-            ? 'names no post shape in the table'
-            : _wrongWithStreamShape(drawnIn);
-        if (wrong != null) {
-          return (const {}, (part: '[$i].allows.shape', what: wrong));
-        }
-      }
-      if (rule case MayPost(:final shape) || MayPostApprovalCard(:final shape)
-          when _holdsStreamPosition(postShapes[shape]!)) {
-        return (
-          const {},
-          (
-            part: '[$i].allows.shape',
-            what: 'names a shape with a stream position',
-          ),
-        );
-      }
-      for (final earlier in byName.values) {
-        if (_wouldPostPastAShape(earlier, rule, postShapes)) {
-          return (
-            const {},
-            (
-              part: '[$i]',
-              what:
-                  'with row ${earlier.name.value}, would let raw requests '
-                  "past a post's shape",
-            ),
-          );
-        }
-        if (_wouldStreamPastAnOkay(earlier, rule, postShapes)) {
-          return (
-            const {},
-            (
-              part: '[$i]',
-              what:
-                  'with row ${earlier.name.value}, would stream words out '
-                  'before the okay a post needs',
-            ),
-          );
-        }
-        if (_postsInAStreamShape(earlier, rule, postShapes)) {
-          return (
-            const {},
-            (
-              part: '[$i]',
-              what:
-                  'with row ${earlier.name.value}, would post in the shape '
-                  'words stream in',
-            ),
-          );
-        }
-        if (_couldGrantOnePost(earlier, rule, postShapes)) {
-          return (
-            const {},
-            (
-              part: '[$i]',
-              what: 'could grant the same post as row ${earlier.name.value}',
-            ),
-          );
-        }
-        if (_clashBetween(earlier, rule) case final clash?) {
-          return (
-            const {},
-            (part: '[$i]', what: '$clash as row ${earlier.name.value}'),
-          );
-        }
+      if (_wrongWithRow(rule, byName, people, postShapes) case final wrong?) {
+        return (const {}, (rows) => wrong(rows.element(i)));
       }
       byName[rule.name] = rule;
     }
     return (Map.unmodifiable(byName), null);
   }
 
+  /// The refusal of [rule] in a table with [people], [postShapes] and the
+  /// rows [earlier] than it, given where the row is, or null when it fits.
+  static FormatException Function(FieldPath row)? _wrongWithRow(
+    Rule rule,
+    Map<RuleName, Rule> earlier,
+    PersonAccounts people,
+    Map<PostShapeName, PostShape> postShapes,
+  ) {
+    if (earlier.containsKey(rule.name)) {
+      return (row) => JsonFieldException.at(
+        row.named('name'),
+        const WantedPhrase('a name no earlier row has'),
+      );
+    }
+    if (rule.peopleNamed.any((person) => people.accountsOf(person) == null)) {
+      return (row) => JsonFieldException.at(
+        row,
+        const WantedPhrase('a row naming only people on the people list'),
+      );
+    }
+    if (rule case RuleThatMayNeedOkay(needsFirst: NeedsOkayFrom(:final who))
+        when !people.people.any(who.covers)) {
+      return (row) => JsonFieldException.at(
+        row.named('needsFirst'),
+        const WantedPhrase('an okay someone on the people list could give'),
+      );
+    }
+    if (_wrongWithShape(rule, postShapes) case final wanted?) {
+      return (row) =>
+          JsonFieldException.at(row.named('allows').named('shape'), wanted);
+    }
+    for (final other in earlier.values) {
+      if (_wrongBeside(other, rule, postShapes) case final what?) {
+        // refusal-ok: a WantedPhrase can't name the other row, and an operator
+        // needs both. A row's name is a RuleName, never free text.
+        return (row) => FormatException('`$row` $what ${other.name.value}');
+      }
+    }
+    return null;
+  }
+
+  /// What the shape [rule] names should have been, or null when it names
+  /// none or one it may.
+  static WantedPhrase? _wrongWithShape(
+    Rule rule,
+    Map<PostShapeName, PostShape> postShapes,
+  ) {
+    const notInTable = WantedPhrase('the name of a post shape in the table');
+    switch (rule) {
+      case MayPost(:final shape) || MayPostApprovalCard(:final shape):
+        final drawnIn = postShapes[shape];
+        if (drawnIn == null) return notInTable;
+        // A card shape draws an approval card from texts the flight
+        // director writes, never an agent's post.
+        final isCard = drawnIn.textSlots.any(
+          (slot) => slot.source != TextSource.post,
+        );
+        if (isCard != (rule is MayPostApprovalCard)) {
+          return isCard
+              ? const WantedPhrase('the name of a shape that draws no card')
+              : const WantedPhrase('the name of a card shape');
+        }
+        return _holdsStreamPosition(drawnIn) ? _noStreamPosition : null;
+      case MayStream(:final shape):
+        final drawnIn = postShapes[shape];
+        return drawnIn == null ? notInTable : _wrongWithStreamShape(drawnIn);
+      case MayChooseCallSettings() ||
+          MaySendToMission() ||
+          MayFetch() ||
+          MayFetchFromAnyAddress() ||
+          MayMakeWebRequests() ||
+          MayMakeWebRequestsToAnyAddress() ||
+          MayCreateFromBuiltFile() ||
+          MayRunProgram() ||
+          MayFollowRedirect():
+        return null;
+    }
+  }
+
+  /// What [rule] would do beside [other], up to that row's name, or null when
+  /// the two may stand together.
+  static String? _wrongBeside(
+    Rule other,
+    Rule rule,
+    Map<PostShapeName, PostShape> postShapes,
+  ) {
+    if (_wouldPostPastAShape(other, rule, postShapes)) {
+      return "would let raw requests past a post's shape beside row";
+    }
+    if (_wouldStreamPastAnOkay(other, rule, postShapes)) {
+      return 'would stream words out before the okay a post needs beside row';
+    }
+    if (_postsInAStreamShape(other, rule, postShapes)) {
+      return 'would post in the shape words stream in beside row';
+    }
+    if (_couldGrantOnePost(other, rule, postShapes)) {
+      return 'could grant the same post as row';
+    }
+    return switch (_clashBetween(other, rule)) {
+      final clash? => '$clash as row',
+      null => null,
+    };
+  }
+
   /// [json] read back, strictly: a key it does not know, or a part that is
   /// not what it names, throws a [FormatException] naming the part. A key
   /// it does not know is never skipped, since a reader that skipped one
   /// would skip whatever it restricts.
-  static RulesTable fromJson(JsonObject json, [String field = 'rulesTable']) =>
-      _fromJson(json, field);
-
-  static RulesTable _fromJson(JsonObject json, String field) {
-    exactly(field, json, const {
-      'format',
-      'startingModel',
-      'askWhetherToGoOn',
-      'people',
-      'postShapes',
-      'rules',
-    });
-    oneOf(RulesTableFormat.values, json.string('format'), '$field.format');
-    exactly('$field.startingModel', json.object('startingModel'), const {
-      'account',
-      'model',
-    });
+  static RulesTable fromJson(JsonObject json) {
+    exactly(json, const [
+      .constant('format'),
+      .constant('startingModel'),
+      .constant('askWhetherToGoOn'),
+      .constant('people'),
+      .constant('postShapes'),
+      .constant('rules'),
+    ]);
+    json.oneOf('format', RulesTableFormat.values, (format) => format.name);
+    exactly(json.object('startingModel'), const [
+      .constant('account'),
+      .constant('model'),
+    ]);
     final ModelAndAccount startingModel;
     try {
       startingModel = ModelAndAccount.fromJson(json.raw('startingModel'));
     } on FormatException {
       // Its message comes from another package and may repeat what it read.
-      throw refused('$field.startingModel', 'not a model and account');
+      throw JsonFieldException.at(
+        json.path.named('startingModel'),
+        const WantedPhrase('a model and account'),
+      );
     }
     final askWhetherToGoOn =
         AskWhetherToGoOnText.parse(json.string('askWhetherToGoOn')) ??
-        (throw refused(
-          '$field.askWhetherToGoOn',
-          'not plain text holding ${AskWhetherToGoOnText.placeholder} once, '
-              'at most ${AskWhetherToGoOnText.maxLength} long',
+        (throw JsonFieldException.at(
+          json.path.named('askWhetherToGoOn'),
+          const WantedPhrase(
+            'plain text holding ${AskWhetherToGoOnText.placeholder} once, '
+            'at most ${AskWhetherToGoOnText.maxLength} long',
+          ),
         ));
     final people = PersonAccounts.fromJson(json.object('people'));
     final postShapes = {
       for (final (:where, :key, :value)
           in json.object('postShapes').decodedFields(PostShape.fromJson))
         PostShapeName.parse(key) ??
-                (throw refused(
-                  '$field.postShapes$where',
-                  'not a post shape name',
+                (throw JsonFieldException.at(
+                  where,
+                  const WantedPhrase('a post shape name'),
                 )):
             value,
     };
-    final (rows, why) = _indexRows(people, postShapes, [
-      for (final (i, row) in json.objects('rules').indexed)
-        Rule.fromJson(row, '$field.rules[$i]'),
-    ]);
-    if (why case (:final part, :final what)?) {
-      throw refused('$field.rules$part', what);
-    }
+    final (rows, refusal) = _indexRows(
+      people,
+      postShapes,
+      json.decodedList('rules', Rule.fromJson),
+    );
+    if (refusal != null) throw refusal(json.path.named('rules'));
     return RulesTable._(
       startingModel,
       askWhetherToGoOn,
@@ -2808,27 +2884,7 @@ Iterable<PersonName> _peopleNeeded(NeedsFirst needs) => switch (needs) {
   NeedsOkayFrom(:final who) => _peopleIn(who),
 };
 
-/// The one case [raw] names, an object with exactly one key from [cases],
-/// and that key's value; a [FormatException] naming [field] otherwise.
-(K, Object?) _soleCase<K extends Enum>(
-  Object? raw,
-  String field,
-  List<K> cases,
-) {
-  final object =
-      JsonObject.parse(raw) ??
-      (throw refused(field, 'not a word, nor an object'));
-  if (object.keys.length != 1) {
-    throw refused(field, 'not one of ${cases.map((c) => c.name).join(', ')}');
-  }
-  final key = object.keys.single;
-  return (oneOf(cases, key, field), object.raw(key));
-}
-
-PersonName _personName(Object? raw, String field) =>
-    (raw is String ? PersonName.parse(raw) : null) ??
-    (throw refused('$field.person', 'not a person\'s name'));
-
-AddressInExternalSystem _address(Object? raw, String field) =>
-    (raw is String ? AddressInExternalSystem.parse(raw) : null) ??
-    (throw refused(field, 'not an address'));
+AddressInExternalSystem _address(JsonValue json) => json.asParsed(
+  AddressInExternalSystem.parse,
+  const WantedPhrase('an address'),
+);

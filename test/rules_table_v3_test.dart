@@ -315,7 +315,7 @@ void main() {
               'https://CONTOSO.sharepoint.com',
             ]),
           ),
-          refusedNaming('names a site twice'),
+          refusedNaming('naming each site once'),
         );
       });
 
@@ -555,7 +555,7 @@ void main() {
               },
             ]),
           ),
-          refusedNaming('rulesTable.rules[0].allows: a key it does not know'),
+          refusedNaming('`rules[0].allows{'),
           reason: kind,
         );
         expect(

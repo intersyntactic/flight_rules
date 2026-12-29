@@ -128,6 +128,15 @@ Whether a refusal is a withdrawal is the same lookup against an older
 version: if the version the trajectory's last allowed request relied on would
 have let this one through, the grant was withdrawn.
 
+Every `fromJson` here refuses with checked_json's `JsonFieldException`, which
+says where the fault is and what belonged there, and repeats nothing it read:
+`` `rules[1].allows.grant.from.patterns[0].path` is not a path pattern ``. The
+place starts where the value was read from, so pass a value on with
+`json.value('by')`, not `json.raw('by')`, to keep the way to it. An unknown key
+is named by its place among its object's keys in alphabetical order, counting
+from 0: `rules[0]{2}` is the third. One refusal is a plain `FormatException`:
+two rows that can't stand together, since it names the earlier row.
+
 `RulesTable.fromJson` is strict, and reads the wire form shown in the
 design doc. It names its `format`, so a reader can refuse one it doesn't
 know rather than misread it. A faulty part of the people list is named

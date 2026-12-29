@@ -273,16 +273,16 @@ void main() {
       for (final (row, names) in [
         (
           reading,
-          'rules[0].allows.grant.readsText: readsText was removed in 0.33.0',
+          '`rules[0].allows.grant.readsText` is not a key since 0.33.0',
         ),
         (
           readingWord,
-          'rules[0].allows.grant.readsWordText: readsWordText was removed',
+          '`rules[0].allows.grant.readsWordText` is not a key since 0.33.0',
         ),
         (
           building,
-          'rules[0].allows.kind: createFromBuiltBody was removed in 0.33.0: '
-              'use createFromBuiltFile',
+          '`rules[0].allows.kind` is not a kind since 0.33.0, which removed '
+              'createFromBuiltBody: use createFromBuiltFile',
         ),
       ]) {
         expect(
