@@ -86,6 +86,7 @@ void main() {
       'people': <String, Object?>{},
       'postShapes': <String, Object?>{},
       'refusalNotices': <Object?>[],
+      'noticeLimits': <Object?>[],
       'replyLengths': <Object?>[],
       'rules': rules,
     }),

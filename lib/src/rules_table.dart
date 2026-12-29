@@ -1837,7 +1837,8 @@ enum RulesTableFormat {
   /// the table holds the words posted when a trajectory's hops run out. A
   /// grant going as one account names it under `account`. The table holds
   /// its post shapes, and each post row names the one a post is drawn in. It
-  /// holds two settings by place: refusal notices and reply lengths.
+  /// holds three settings by place: refusal notices, their limits, and reply
+  /// lengths.
   v6,
 }
 
@@ -1870,9 +1871,11 @@ final class RulesTable {
     Map<PostShapeName, PostShape> postShapes,
     this._rowsByName,
     Map<Where, RefusalsTold> refusalNotices,
-    Map<Where, ReplyLength> replyLengths,
+    Map<Where, MessageLimit> noticeLimits,
+    Map<Where, MessageLimit> replyLengths,
   ) : postShapes = Map.unmodifiable(postShapes),
       refusalNotices = Map.unmodifiable(refusalNotices),
+      noticeLimits = Map.unmodifiable(noticeLimits),
       replyLengths = Map.unmodifiable(replyLengths);
 
   /// The table, or null when two of [rules] share a name, one names a person
@@ -1892,7 +1895,8 @@ final class RulesTable {
     Map<PostShapeName, PostShape> postShapes = const {},
     required Iterable<Rule> rules,
     Map<Where, RefusalsTold> refusalNotices = const {},
-    Map<Where, ReplyLength> replyLengths = const {},
+    Map<Where, MessageLimit> noticeLimits = const {},
+    Map<Where, MessageLimit> replyLengths = const {},
   }) => switch (_indexRows(people, postShapes, rules)) {
     (final rows, null) => RulesTable._(
       startingModel,
@@ -1901,6 +1905,7 @@ final class RulesTable {
       postShapes,
       rows,
       refusalNotices,
+      noticeLimits,
       replyLengths,
     ),
     (_, _?) => null,
@@ -2042,6 +2047,7 @@ final class RulesTable {
       .constant('postShapes'),
       .constant('rules'),
       .constant('refusalNotices'),
+      .constant('noticeLimits'),
       .constant('replyLengths'),
     ]);
     json.oneOf('format', RulesTableFormat.values, (format) => format.name);
@@ -2090,10 +2096,15 @@ final class RulesTable {
       key: const .constant('tell'),
       read: (entry) => RefusalsTold.fromJson(entry.value('tell')),
     );
+    final noticeLimits = settingsByPlace(
+      json.objects('noticeLimits'),
+      key: const .constant('mostNotices'),
+      read: (entry) => MessageLimit.fromJson(entry.value('mostNotices')),
+    );
     final replyLengths = settingsByPlace(
       json.objects('replyLengths'),
       key: const .constant('mostMessages'),
-      read: (entry) => ReplyLength.fromJson(entry.value('mostMessages')),
+      read: (entry) => MessageLimit.fromJson(entry.value('mostMessages')),
     );
     const notActedOn = WantedPhrase(
       'an empty list, and nothing acts on this setting yet',
@@ -2103,6 +2114,9 @@ final class RulesTable {
         json.path.named('refusalNotices'),
         notActedOn,
       );
+    }
+    if (noticeLimits.isNotEmpty) {
+      throw JsonFieldException.at(json.path.named('noticeLimits'), notActedOn);
     }
     if (replyLengths.isNotEmpty) {
       throw JsonFieldException.at(json.path.named('replyLengths'), notActedOn);
@@ -2114,6 +2128,7 @@ final class RulesTable {
       postShapes,
       rows,
       refusalNotices,
+      noticeLimits,
       replyLengths,
     );
   }
@@ -2135,8 +2150,11 @@ final class RulesTable {
   /// Which refusals a conversation is told about, by place.
   final Map<Where, RefusalsTold> refusalNotices;
 
+  /// How many refusal notices may go out since a person last wrote, by place.
+  final Map<Where, MessageLimit> noticeLimits;
+
   /// How many messages one reply may be split into, by place.
-  final Map<Where, ReplyLength> replyLengths;
+  final Map<Where, MessageLimit> replyLengths;
 
   final Map<RuleName, Rule> _rowsByName;
 
@@ -2172,6 +2190,10 @@ final class RulesTable {
       for (final MapEntry(key: where, value: told) in refusalNotices.entries)
         {'where': where.toJson(), 'tell': told.name},
     ],
+    'noticeLimits': [
+      for (final MapEntry(key: where, value: limit) in noticeLimits.entries)
+        {'where': where.toJson(), 'mostNotices': limit.toJson()},
+    ],
     'replyLengths': [
       for (final MapEntry(key: where, value: length) in replyLengths.entries)
         {'where': where.toJson(), 'mostMessages': length.toJson()},
@@ -2197,11 +2219,17 @@ final class RulesVersion {
   RefusalsTold refusalsToldAt(TrajectoryAddress? at) =>
       settingAt(rules.refusalNotices, at) ?? RefusalsTold.replies;
 
+  /// How many refusal notices may go out in the conversation of a trajectory
+  /// at [at] since a person last wrote there, from the narrowest place covering
+  /// it; no limit when none does.
+  MessageLimit noticeLimitAt(TrajectoryAddress? at) =>
+      settingAt(rules.noticeLimits, at) ?? const NoMessageLimit();
+
   /// How many messages one reply may be split into in the conversation of a
   /// trajectory at [at], from the narrowest place covering it; no limit when
   /// none does. It never lifts a shape's own `maxRequestsPerPost`.
-  ReplyLength replyLengthAt(TrajectoryAddress? at) =>
-      settingAt(rules.replyLengths, at) ?? const NoReplyLimit();
+  MessageLimit replyLengthAt(TrajectoryAddress? at) =>
+      settingAt(rules.replyLengths, at) ?? const NoMessageLimit();
 
   /// What this version says about [chooser] choosing [settings] at
   /// [effortChosen] in a trajectory at [at]: [ChoiceAllowed] under
