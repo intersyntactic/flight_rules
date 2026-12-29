@@ -412,11 +412,13 @@ void main() {
   });
 
   group('an approval card', () {
-    PostGrant? cardFor(Iterable<Rule> rows, {TrajectoryAddress? from}) =>
-        RulesVersion(
-          entry,
-          tableOf(rows)!,
-        ).approvalCardGrantFor(at: from ?? at);
+    PostGrant<ApprovalCardShape>? cardFor(
+      Iterable<Rule> rows, {
+      TrajectoryAddress? from,
+    }) => RulesVersion(
+      entry,
+      tableOf(rows)!,
+    ).approvalCardGrantFor(at: from ?? at);
 
     test('may be posted beside a post row that needs an okay', () {
       final grant = cardFor([posts(hartOrMaya), cards()])!;

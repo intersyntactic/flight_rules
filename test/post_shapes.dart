@@ -33,33 +33,25 @@ Map<String, Object?> slackShapeJson({
       createdAt: _pathOf(['ts']),
     )!.toJson(),
   },
-  'escapeTables': {
-    'slack': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
-  },
-  'templates': {
-    'message': {
+  'post': {
+    'body': {
       'object': {
         for (final pin in pins) pin: {'pinned': pin},
-        'text': {
-          'text': {
-            'source': 'post',
-            'escape': 'slack',
-            'maxLength': 4000,
-            'nonEmpty': true,
-          },
-        },
-        'unfurl_links': {'literal': unfurlLinks},
+        'text': _textPlace,
+        'unfurl_links': {'fixed': unfurlLinks},
       },
     },
+    'maxRequestsPerPost': 3,
   },
-  'body': 'message',
-  'maxRequestsPerPost': 3,
+};
+
+const _textPlace = {
+  'place': {'name': 'text', 'takes': 'text', 'mayBeLeftOut': false},
 };
 
 /// The WhatsApp Cloud shape whatsapp_business_connector declares (its
 /// `whatsAppCloudShapeJson`, link previews off), in conversation 0.17.0's
-/// form: a `driver`, the address and response under `webRequests`, and a
-/// `source` on the text.
+/// form.
 Map<String, Object?> whatsAppShapeJson() => {
   'platform': 'whatsapp-business',
   'driver': 'web-driver',
@@ -80,33 +72,23 @@ Map<String, Object?> whatsAppShapeJson() => {
       createdAt: _pathOf(['messages', 0, 'id']),
     )!.toJson(),
   },
-  'escapeTables': {'none': <String, Object?>{}},
-  'templates': {
-    'message': {
+  'post': {
+    'body': {
       'object': {
-        'messaging_product': {'literal': 'whatsapp'},
+        'messaging_product': {'fixed': 'whatsapp'},
         'recipient_type': {'pinned': 'recipient_type'},
         'to': {'pinned': 'to'},
-        'type': {'literal': 'text'},
+        'type': {'fixed': 'text'},
         'text': {
           'object': {
-            'body': {
-              'text': {
-                'source': 'post',
-                'escape': 'none',
-                'maxLength': 4096,
-                'nonEmpty': true,
-              },
-            },
-            'preview_url': {'literal': false},
+            'body': _textPlace,
+            'preview_url': {'fixed': false},
           },
         },
       },
     },
+    'maxRequestsPerPost': 10,
   },
-  'body': 'message',
-  'maxRequestsPerPost': 10,
-  'footerJoin': '\n\n',
 };
 
 /// An approval card for Slack: three slots, each one of the card's own
@@ -121,51 +103,49 @@ Map<String, Object?> slackCardShapeJson() {
     },
   };
   return {
-    ...slackShapeJson(),
-    'templates': {
-      'card': {
-        'object': {
-          'channel': {'pinned': 'channel'},
-          'thread_ts': {'pinned': 'thread_ts'},
-          'why': slot('why'),
-          'whatItDoes': slot('whatItDoes'),
-          'change': slot('change'),
-          'approve': {'cardSecret': 'approve'},
-          'refuse': {'cardSecret': 'refuse'},
+    ...slackShapeJson()..remove('post'),
+    'approvalCard': {
+      'escapeTables': {
+        'slack': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
+      },
+      'templates': {
+        'card': {
+          'object': {
+            'channel': {'pinned': 'channel'},
+            'thread_ts': {'pinned': 'thread_ts'},
+            'why': slot('why'),
+            'whatItDoes': slot('whatItDoes'),
+            'change': slot('change'),
+            'approve': {'cardSecret': 'approve'},
+            'refuse': {'cardSecret': 'refuse'},
+          },
         },
       },
+      'body': 'card',
     },
-    'body': 'card',
-    'maxRequestsPerPost': 1,
   };
 }
 
 /// A shape like the ones xflow_connector declares: `live`, which takes the
-/// whole text of a model call so far and may be empty, or `posted`.
-Map<String, Object?> xflowShapeJson(String kind) => {
-  'platform': 'xflow',
-  'driver': 'xflow-driver',
-  'toConversation': {'pinned': 'conversation'},
-  'escapeTables': {'plain': <String, Object?>{}},
-  'templates': {
-    'event': {
-      'object': {
-        'kind': {'literal': kind},
-        if (kind == 'posted') 'trajectory': {'trajectory': <String, Object?>{}},
-        'text': {
-          'text': {
-            'source': 'post',
-            'escape': 'plain',
-            'maxLength': 100000,
-            'nonEmpty': kind == 'posted',
-          },
-        },
-      },
+/// whole text of a model call so far, or `posted`.
+Map<String, Object?> xflowShapeJson(String kind) {
+  final body = {
+    'object': {
+      'kind': {'fixed': kind},
+      if (kind == 'posted') 'trajectory': {'trajectory': <String, Object?>{}},
+      'text': _textPlace,
     },
-  },
-  'body': 'event',
-  'maxRequestsPerPost': 1,
-};
+  };
+  return {
+    'platform': 'xflow',
+    'driver': 'xflow-driver',
+    'toConversation': {'pinned': 'conversation'},
+    if (kind == 'live')
+      'liveText': {'body': body}
+    else
+      'post': {'body': body, 'maxRequestsPerPost': 1},
+  };
+}
 
 PostShape shapeOf(Map<String, Object?> json) =>
     PostShape.fromJson(JsonValue.parse(json));

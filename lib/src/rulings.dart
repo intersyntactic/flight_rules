@@ -269,8 +269,8 @@ final class HopsSpent extends DenialReason {
 /// The rules allowed it, but what they granted can't be bound to it or
 /// sent, so nothing is. Each case's [why] is fixed text that names nothing
 /// from the grant, since the model is told it, except
-/// [PostTooLongForShape]'s, which names the shape's limits so the agent
-/// can write a post that fits.
+/// [PostTakesTooManyMessages]'s and [PostTooLong]'s, which name the limit so
+/// the agent can write a post that fits.
 sealed class GrantDoesNotFit extends DenialReason {
   const GrantDoesNotFit();
 }
@@ -312,39 +312,60 @@ final class DrawingDoesNotFitShape extends GrantDoesNotFit {
   String get why => 'the post as drawn does not fit its granted shape';
 }
 
-/// The connector refused to draw the post because it is too long for its
-/// granted shape: at most [maxMessages] messages, each holding at most
-/// [maxUnitsPerMessage] units of text. Units are counted after the shape's
-/// escape table has run, so one character it escapes counts as the length
-/// of its replacement.
-final class PostTooLongForShape extends GrantDoesNotFit {
-  const PostTooLongForShape._(this.maxMessages, this.maxUnitsPerMessage);
+/// The post would take [wouldTake] messages, and [limit] is the most it may
+/// take where it was going.
+final class PostTakesTooManyMessages extends GrantDoesNotFit {
+  const PostTakesTooManyMessages._(this.wouldTake, this.limit);
 
-  /// The refusal; null unless both limits are at least 1.
-  static PostTooLongForShape? of({
-    required int maxMessages,
-    required int maxUnitsPerMessage,
-  }) => maxMessages < 1 || maxUnitsPerMessage < 1
+  /// The refusal; null unless [limit] is at least 1 and [wouldTake] over it.
+  static PostTakesTooManyMessages? of({
+    required int wouldTake,
+    required int limit,
+  }) => limit < 1 || wouldTake <= limit
       ? null
-      : PostTooLongForShape._(maxMessages, maxUnitsPerMessage);
+      : PostTakesTooManyMessages._(wouldTake, limit);
 
-  final int maxMessages;
-  final int maxUnitsPerMessage;
+  final int wouldTake;
+  final int limit;
 
   @override
   String get why =>
-      'the post is too long: it may be at most $maxMessages messages of '
-      'at most $maxUnitsPerMessage units each, counted after the platform '
-      'escapes the text, so a character such as & can count as several';
+      'the post is too long: it would take $wouldTake messages, and the '
+      'limit is $limit';
 
   @override
   bool operator ==(Object other) =>
-      other is PostTooLongForShape &&
-      other.maxMessages == maxMessages &&
-      other.maxUnitsPerMessage == maxUnitsPerMessage;
+      other is PostTakesTooManyMessages &&
+      other.wouldTake == wouldTake &&
+      other.limit == limit;
 
   @override
-  int get hashCode => Object.hash(maxMessages, maxUnitsPerMessage);
+  int get hashCode => Object.hash(wouldTake, limit);
+}
+
+/// The post is [length] long and its platform takes at most [limit], both in
+/// the connector's own units, where a longer text can't become more messages.
+final class PostTooLong extends GrantDoesNotFit {
+  const PostTooLong._(this.length, this.limit);
+
+  /// The refusal; null unless [limit] is 0 or more and [length] over it.
+  static PostTooLong? of({required int length, required int limit}) =>
+      limit < 0 || length <= limit ? null : PostTooLong._(length, limit);
+
+  final int length;
+  final int limit;
+
+  @override
+  String get why =>
+      'the post is too long: its length is $length, and the limit is $limit, '
+      'as its platform counts them';
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostTooLong && other.length == length && other.limit == limit;
+
+  @override
+  int get hashCode => Object.hash(length, limit);
 }
 
 /// The connector refused to draw the post because it can't draw [shape],
@@ -685,11 +706,11 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
   KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
   DrawingDoesNotFitShape() => 'drawingDoesNotFitShape',
-  PostTooLongForShape(:final maxMessages, :final maxUnitsPerMessage) => {
-    'postTooLongForShape': {
-      'maxMessages': maxMessages,
-      'maxUnitsPerMessage': maxUnitsPerMessage,
-    },
+  PostTakesTooManyMessages(:final wouldTake, :final limit) => {
+    'postTakesTooManyMessages': {'wouldTake': wouldTake, 'limit': limit},
+  },
+  PostTooLong(:final length, :final limit) => {
+    'postTooLong': {'length': length, 'limit': limit},
   },
   ShapeNotDrawnByConnector(:final shape) => {
     'shapeNotDrawnByConnector': {'shape': shape.hex},
@@ -840,23 +861,33 @@ DenialReason _denialFromJson(JsonValue json) => switch (wireCase(
   (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
   (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
   (_DenialCase.drawingDoesNotFitShape, _) => const DrawingDoesNotFitShape(),
-  (_DenialCase.postTooLongForShape, final named) => named.decoded(
-    'postTooLongForShape',
+  (_DenialCase.postTakesTooManyMessages, final named) => named.decoded(
+    'postTakesTooManyMessages',
     (body) {
-      exactly(body, const [
-        .constant('maxMessages'),
-        .constant('maxUnitsPerMessage'),
-      ]);
-      return PostTooLongForShape.of(
-            maxMessages: body.integer('maxMessages'),
-            maxUnitsPerMessage: body.integer('maxUnitsPerMessage'),
+      exactly(body, const [.constant('wouldTake'), .constant('limit')]);
+      return PostTakesTooManyMessages.of(
+            wouldTake: body.integer('wouldTake'),
+            limit: body.integer('limit'),
           ) ??
           (throw JsonFieldException.at(
             body.path,
-            const WantedPhrase('two limits of at least 1'),
+            const WantedPhrase('a limit of at least 1 and a count over it'),
           ));
     },
   ),
+  (_DenialCase.postTooLong, final named) => named.decoded('postTooLong', (
+    body,
+  ) {
+    exactly(body, const [.constant('length'), .constant('limit')]);
+    return PostTooLong.of(
+          length: body.integer('length'),
+          limit: body.integer('limit'),
+        ) ??
+        (throw JsonFieldException.at(
+          body.path,
+          const WantedPhrase('a limit of 0 or more and a length over it'),
+        ));
+  }),
   (_DenialCase.shapeNotDrawnByConnector, final named) => named.decoded(
     'shapeNotDrawnByConnector',
     (body) {
@@ -992,7 +1023,8 @@ enum _DenialCase implements WireCase {
   redirectRuleDoesNotFit(.constant('redirectRuleDoesNotFit')),
   keepRuleDoesNotFit(.constant('keepRuleDoesNotFit')),
   drawingDoesNotFitShape(.constant('drawingDoesNotFitShape')),
-  postTooLongForShape(),
+  postTakesTooManyMessages(),
+  postTooLong(),
   shapeNotDrawnByConnector(),
   noModelDriverForAccount(),
   noRowCovers(),

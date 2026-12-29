@@ -265,6 +265,13 @@ Each kind of row is its own class, named for what it grants:
   some sites act on a plain read. A fetch by a pattern with no blank is
   allowed: it reads the one address the row spells, and its options take only
   listed words.
+- What holds a post to its conversation is who writes the message (Nick, 29 Dec
+  2026). The connector hands back only what goes in the places a shape names;
+  the flight director fills in the address, the conversation and the fixed
+  settings. Nothing checks what a place holds, so an okay covers the words on
+  the approval card, and the connector is trusted to post those words. Whoever
+  signs a shape checks that every field saying where a message goes, who it is
+  from or what kind it is, is fixed or pinned, never a place.
 - `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
   `shape` names a card shape, which a `MayPost` row can't, and this row
@@ -283,13 +290,11 @@ Each kind of row is its own class, named for what it grants:
   trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). Each
   message is the whole text so far, drawn in `shape`, and replaces the one
-  before. An empty one withdraws the text. So `shape` holds the text once,
-  empty or not, in one body that needs no connector to draw it. It is handed to the pinned conversation, never sent as web requests: each
-  request would create a message, and none could be withdrawn. A post row
-  can't post in that shape, or the agent's post would read as text about to
-  be replaced. The reader catches that only when a stream row names the very
-  same shape, since nothing in a shape says it is for streaming. No row can name a shape with a stream position: a message that holds
-  all the text needs no place in an order. Text goes out before anyone sees
+  before. An empty one withdraws the text. `shape` names a live text shape, a
+  kind of its own that no other row may name: it has one place, for the text,
+  and is handed to the pinned conversation, never sent as web requests, since
+  each request would create a message and none could be withdrawn.
+  Text goes out before anyone sees
   the whole answer and can't wait for a person, so a table is refused when a
   stream row and a `MayPost` row needing an okay could cover one trajectory
   on one platform: the words would be out before the okay. "Stream a
