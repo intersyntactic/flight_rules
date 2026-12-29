@@ -157,6 +157,10 @@ void main() {
       );
     });
 
+    test('when the prefix has a doubled slash', () {
+      expect(pattern('/a/b/{name}').reachesUnder(prefix('/a//b/')), isTrue);
+    });
+
     test('never when it ends at or before the prefix', () {
       expect(
         pattern('/v1.0/drives/{name}').reachesUnder(prefix('/v1.0/drives/d/')),

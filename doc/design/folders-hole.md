@@ -68,7 +68,8 @@ drive's root. Nothing broader is offered, and nothing broader is needed.
   reads what follows as folder names only after that colon. Without it the hole
   takes Graph's own words and other items' ids: `/items/{folders}/{name}`
   matches `/items/X/permissions`, and `/items/ROOT/{folders}/{name}` matches
-  `/items/ROOT/permissions/abc`. The reader accepts such a pattern, since this
+  `/items/ROOT/permissions/abc`. In a create row it is worse: a PUT to
+  `/items/X/content` replaces the file X. The reader accepts such a pattern, since this
   package knows no site's words, so it is the operator's sign-off.
 - Each segment it matches gets exactly `{name}`'s check, with no suffix:
   - `PathSegment.parse` on the decoded form;

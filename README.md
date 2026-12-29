@@ -186,7 +186,8 @@ them.
   Graph, the literal before `{folders}` must end in `:`**, as `ROOT:` does:
   Graph reads what follows as folder names only after that colon. Without it,
   `/items/{folders}/{name}` also matches `/items/X/permissions` and every other
-  item in the drive. This package can't tell, so it is the operator's sign-off.
+  item in the drive, and in a create row `/items/X/content`, which replaces the
+  file X. This package can't tell, so it is the operator's sign-off.
   There is
   no other wildcard; a literal can't hold a `*`, so no pattern reads as one. A pattern names at least two segments and starts with a
   literal. Its query may carry only the options it lists, each once and

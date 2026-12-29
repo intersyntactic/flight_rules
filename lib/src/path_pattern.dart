@@ -547,16 +547,13 @@ String? _decoded(String raw) {
   }
 }
 
-/// [prefix]'s segments, each decoded, as [PathPrefix.covers] compares
-/// them. Every segment of a [PathPrefix] decodes. A prefix starts and ends
-/// with `/`, so splitting it leaves an empty piece at each end.
-List<String> decodedSegments(PathPrefix prefix) {
-  final pieces = prefix.value.split('/');
-  return [
-    for (final raw in pieces.sublist(1, pieces.length - 1))
-      _keepingLeadingMark(raw, Uri.decodeComponent),
-  ];
-}
+/// [prefix]'s segments, each decoded, to compare one row with another. Empty
+/// ones are left out, since some sites read `//` as `/`. Every segment of a
+/// [PathPrefix] decodes.
+List<String> decodedSegments(PathPrefix prefix) => [
+  for (final raw in prefix.value.split('/'))
+    if (raw.isNotEmpty) _keepingLeadingMark(raw, Uri.decodeComponent),
+];
 
 /// Whether some path lies under both [a] and [b], one's segments starting
 /// the other's, taking what differs only in case as one, since some sites do.

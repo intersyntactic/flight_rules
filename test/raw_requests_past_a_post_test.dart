@@ -19,8 +19,8 @@ void main() {
   final channel = AddressInExternalSystem.parse('slack:C1')!;
   final otherChannel = AddressInExternalSystem.parse('slack:C2')!;
 
-  /// Slack's shape with its base pinned within `https://slack.com/api/`.
-  final pinnedBase = shapeOf({
+  /// Slack's shape with its base pinned within [prefix].
+  PostShape pinnedWithin(String prefix) => shapeOf({
     ...slackShapeJson(),
     'webRequests': {
       ...slackShapeJson()['webRequests']!
@@ -28,7 +28,7 @@ void main() {
       'address': {
         'base': {
           'pinned': 'serviceUrl',
-          'within': ['https://slack.com/api/'],
+          'within': [prefix],
         },
         'segments': [
           {'literal': 'chat.postMessage'},
@@ -38,7 +38,8 @@ void main() {
   });
   final shapes = {
     shapeNamed('slack'): slackShape,
-    shapeNamed('pinned'): pinnedBase,
+    shapeNamed('pinned'): pinnedWithin('https://slack.com/api/'),
+    shapeNamed('deeper'): pinnedWithin('https://slack.com/api/v2/'),
     shapeNamed('card'): slackCardShape,
     shapeNamed('whatsapp'): whatsAppShape,
     for (final kind in ['live', 'posted'])
@@ -165,6 +166,14 @@ void main() {
       requests(under('https://slack.com', '/API/')),
       posts('slack'),
       'upper case',
+    );
+  });
+
+  test('refused under the same path with a doubled slash', () {
+    refusedEitherWay(
+      requests(under('https://slack.com', '/api//v2/')),
+      posts('deeper'),
+      'doubled slash',
     );
   });
 
