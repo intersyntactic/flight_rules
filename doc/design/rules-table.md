@@ -563,11 +563,6 @@ that carries a value, so no value can be read as a keyword:
     {"name": "everyone-sonnet", "who": "anyone", "where": "anywhere",
      "allows": {"kind": "chooseCallSettings", "account": "claude-team",
                 "models": ["claude-sonnet-5-5"], "effort": {"upTo": "high"}}},
-    {"name": "legal-to-finance", "who": "anyone",
-     "where": {"inMission": "teams:19:legal@thread.v2"},
-     "allows": {"kind": "sendToMission",
-                "to": {"mission": "teams:19:finance@thread.v2"}},
-     "needsFirst": {"okayFrom": {"who": {"person": "hart"}, "answerWithinSeconds": 3600}}},
     {"name": "finance-reads-ledger",
      "where": {"inMission": "teams:19:finance@thread.v2"},
      "allows": {"kind": "fetch", "grant": {"from": {"…": "…"},
@@ -577,6 +572,14 @@ that carries a value, so no value can be read as a keyword:
   ]
 }
 ```
+
+**A file holds only rows something acts on.** `RulesTable.fromJson` refuses
+three kinds: `postApprovalCard`, `postRefusalNotice` and `sendToMission`, such
+as `legal-to-finance` above. Each would be believed and not obeyed. The release
+that accepts one says so in the changelog, and every program that reads the
+table moves to it before a file uses the row. Until then its form can change
+without a new format, since no accepted file holds one. A new kind of row never
+needs a new format either: old files still read, and an older reader refuses it.
 
 A `RulesVersion` pairs a table with the `EntryId` of the entry that wrote
 it, and every lookup is on it, so each answer carries its row and version.

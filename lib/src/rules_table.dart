@@ -1640,6 +1640,25 @@ Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
       BodiesToPinnedConversation() => const [],
     };
 
+/// Whether some program acts on [rule]. A rules file holding a row nothing
+/// acts on is refused, since it would be believed and not obeyed. Every kind is
+/// named, so a new one can't be added without deciding.
+bool _isActedOn(Rule rule) => switch (rule) {
+  MayPostApprovalCard() ||
+  MayPostRefusalNotice() ||
+  MaySendToMission() => false,
+  MayChooseCallSettings() ||
+  MayFetch() ||
+  MayFetchFromAnyAddress() ||
+  MayMakeWebRequests() ||
+  MayMakeWebRequestsToAnyAddress() ||
+  MayPost() ||
+  MayStream() ||
+  MayFollowRedirect() ||
+  MayCreateFromBuiltFile() ||
+  MayRunProgram() => true,
+};
+
 /// The live text shape whose message is [post]'s, or null when none is: one
 /// of the same platform, driver, conversation and body.
 LiveTextShape? _asLiveText(OrdinaryPostShape post) => switch (post.delivery) {
@@ -2072,7 +2091,7 @@ final class RulesTable {
     );
     if (refusal != null) throw refusal(json.path.named('rules'));
     for (final (i, rule) in rows.values.indexed) {
-      if (rule is MayPostRefusalNotice) {
+      if (!_isActedOn(rule)) {
         throw JsonFieldException.at(
           json.path.named('rules').element(i).named('allows').named('kind'),
           const WantedPhrase('a kind of row anything acts on yet'),

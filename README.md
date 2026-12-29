@@ -125,8 +125,10 @@ it and the version, so the logbook can say why something was allowed:
   private from them either.
 - `refusalNoticeGrantFor`: the notice shape and account to say in that
   something was refused, or null. It never needs an okay, since the words are the
-  flight director's. `RulesTable.fromJson` refuses a file with a
-  `MayPostRefusalNotice` row until something acts on one.
+  flight director's.
+- `RulesTable.fromJson` refuses a file holding a row nothing acts on yet: a
+  `MayPostApprovalCard`, a `MayPostRefusalNotice` or a `MaySendToMission`.
+  `RulesTable.of`, for tables built in Dart, takes them.
 - `approvalCardGrantFor`: the card shape and account to ask in, or null
   when no card can be posted to this trajectory's conversation.
 - `streamGrantFor`: the shape and account a model call's text may stream
