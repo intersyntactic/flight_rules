@@ -15,4 +15,5 @@ export 'src/path_pattern.dart'
 export 'src/program_grants.dart';
 export 'src/rulings.dart';
 export 'src/rules_table.dart';
+export 'src/settings_by_place.dart' hide settingAt, settingsByPlace;
 export 'src/trajectory_makeup.dart';

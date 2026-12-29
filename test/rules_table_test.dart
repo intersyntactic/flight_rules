@@ -84,6 +84,9 @@ void main() {
           'startingModel': starting.toJson(),
           'people': people ?? {},
           'postShapes': <String, Object?>{},
+          'refusalNotices': <Object?>[],
+          'noticeLimits': <Object?>[],
+          'replyLengths': <Object?>[],
           'rules': rules,
         }),
       );
@@ -110,6 +113,9 @@ void main() {
           'startingModel': starting.toJson(),
           'people': <String, Object?>{},
           'postShapes': <String, Object?>{},
+          'refusalNotices': <Object?>[],
+          'noticeLimits': <Object?>[],
+          'replyLengths': <Object?>[],
           'rules': <Object?>[],
         }),
       );
