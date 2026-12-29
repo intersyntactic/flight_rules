@@ -6,6 +6,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         BodiesToPinnedConversation,
         LiteralBase,
         LiveTextShape,
+        NoticeShape,
         OrdinaryPostShape,
         PinName,
         PinnedBase,
@@ -742,6 +743,7 @@ sealed class Rule {
         .constant('needsFirst'),
       ],
       _RuleKind.postApprovalCard ||
+      _RuleKind.postRefusalNotice ||
       _RuleKind.stream ||
       _RuleKind.followRedirect => const [
         .constant('name'),
@@ -836,6 +838,19 @@ sealed class Rule {
           .constant('shape'),
         ]);
         return MayPostApprovalCard.of(
+              name: name,
+              where: where,
+              goesAs: goesAs(),
+              shape: shape(),
+            ) ??
+            (throw goesAsNobody());
+      case _RuleKind.postRefusalNotice:
+        exactly(allows, const [
+          .constant('kind'),
+          .constant('goesAs'),
+          .constant('shape'),
+        ]);
+        return MayPostRefusalNotice.of(
               name: name,
               where: where,
               goesAs: goesAs(),
@@ -1173,6 +1188,60 @@ final class MayPostApprovalCard extends Rule {
   });
 }
 
+/// A trajectory's own conversation may be told that something was refused, as
+/// [goesAs], drawn in the table's notice shape named [shape]. The sentence is
+/// one of the flight director's own, never the agent's words.
+///
+/// The row has no `needsFirst`, so a notice goes out even where the agent's
+/// posts need an okay. [RulesVersion.refusalsToldAt] says which refusals it is
+/// used for.
+final class MayPostRefusalNotice extends Rule {
+  const MayPostRefusalNotice._({
+    required RuleName name,
+    required Where where,
+    required this.goesAs,
+    required this.shape,
+  }) : super(name, where);
+
+  /// The row; null when [goesAs] is [GoesAsNobody], since a notice is always
+  /// sent as someone.
+  static MayPostRefusalNotice? of({
+    required RuleName name,
+    required Where where,
+    required GoesAs goesAs,
+    required PostShapeName shape,
+  }) => goesAs is GoesAsNobody
+      ? null
+      : MayPostRefusalNotice._(
+          name: name,
+          where: where,
+          goesAs: goesAs,
+          shape: shape,
+        );
+
+  _RuleKind get _kind => _RuleKind.postRefusalNotice;
+
+  /// Whom the notice is sent as, as [MayPost.goesAs].
+  final GoesAs goesAs;
+
+  /// The name, in the table's post shapes, of the notice shape.
+  final PostShapeName shape;
+
+  @override
+  Iterable<PersonName> get peopleNamed => const [];
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'name': name.toJson(),
+    'where': where.toJson(),
+    'allows': {
+      'kind': _kind.name,
+      'goesAs': goesAs.toJson(),
+      'shape': shape.value,
+    },
+  });
+}
+
 /// A model call's text may stream into the trajectory's own conversation as
 /// [goesAs] while the call runs, before anyone has seen the whole answer.
 /// Each message is the whole text so far, drawn in the table's shape named
@@ -1413,6 +1482,10 @@ bool _couldGrantOnePost(Rule a, Rule b, Map<PostShapeName, PostShape> shapes) {
             MayPostApprovalCard(shape: final x),
             MayPostApprovalCard(shape: final y),
           ) ||
+          (
+            MayPostRefusalNotice(shape: final x),
+            MayPostRefusalNotice(shape: final y),
+          ) ||
           (MayStream(shape: final x), MayStream(shape: final y))) {
     if ((shapes[x], shapes[y]) case (final mine?, final theirs?)) {
       return _couldCoverOneTrajectory(a.where, b.where) &&
@@ -1517,6 +1590,7 @@ bool _wouldPostPastAShape(
   MayFollowRedirect() ||
   MayPost() ||
   MayPostApprovalCard() ||
+  MayPostRefusalNotice() ||
   MayStream() ||
   MayChooseCallSettings() ||
   MaySendToMission() => null,
@@ -1537,11 +1611,11 @@ bool _wouldPostPastAShape(
     drawnIn: shape,
     guardsAnOkay: true,
   ),
-  MayStream(:final goesAs, :final shape) => (
-    goesAs: goesAs,
-    drawnIn: shape,
-    guardsAnOkay: false,
-  ),
+  MayPostRefusalNotice(:final goesAs, :final shape) ||
+  MayStream(
+    :final goesAs,
+    :final shape,
+  ) => (goesAs: goesAs, drawnIn: shape, guardsAnOkay: false),
   MayFetch() ||
   MayFetchFromAnyAddress() ||
   MayMakeWebRequests() ||
@@ -1588,6 +1662,7 @@ _RequestGrant? _requestGrantOf(Rule rule) => switch (rule) {
   MaySendToMission() ||
   MayPost() ||
   MayPostApprovalCard() ||
+  MayPostRefusalNotice() ||
   MayStream() ||
   MayFollowRedirect() ||
   MayRunProgram() => null,
@@ -1664,6 +1739,7 @@ enum _RuleKind {
   makeWebRequests,
   post,
   postApprovalCard,
+  postRefusalNotice,
   stream,
   followRedirect,
   fetchFromAnyAddress,
@@ -1709,8 +1785,8 @@ enum RulesTableFormat {
 /// built file, could grant one request, and no two program rows name one
 /// program for one trajectory. Someone on [people] could give every okay a
 /// row needs before its action goes. Every post row names a shape in
-/// [postShapes] for an agent's posts, every approval-card row a card shape, and
-/// every stream row a live text shape. No stream row could cover a
+/// [postShapes] for an agent's posts, every approval-card row a card shape,
+/// every notice row a notice shape and every stream row a live text shape. No stream row could cover a
 /// trajectory whose posts need an okay, and no fetch or web-request row
 /// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
@@ -1740,7 +1816,7 @@ final class RulesTable {
   /// than its own, a row needs an okay no one on [people] could give, a stream
   /// row could cover a trajectory whose posts need an okay, or a fetch or
   /// web-request row could post past a shape; or when two post rows, two card
-  /// rows or two stream rows could cover one trajectory with shapes that fit
+  /// rows, two notice rows or two stream rows could cover one trajectory with shapes that fit
   /// the same endpoints.
   static RulesTable? of({
     required ModelAndAccount startingModel,
@@ -1837,24 +1913,32 @@ final class RulesTable {
         return switch (postShapes[shape]) {
           null => notInTable,
           OrdinaryPostShape() => null,
-          ApprovalCardShape() || LiveTextShape() => const WantedPhrase(
-            "the name of a shape for an agent's posts",
-          ),
+          ApprovalCardShape() || NoticeShape() || LiveTextShape() =>
+            const WantedPhrase("the name of a shape for an agent's posts"),
         };
       case MayPostApprovalCard(:final shape):
         return switch (postShapes[shape]) {
           null => notInTable,
           ApprovalCardShape() => null,
           OrdinaryPostShape() ||
+          NoticeShape() ||
           LiveTextShape() => const WantedPhrase('the name of a card shape'),
+        };
+      case MayPostRefusalNotice(:final shape):
+        return switch (postShapes[shape]) {
+          null => notInTable,
+          NoticeShape() => null,
+          OrdinaryPostShape() ||
+          ApprovalCardShape() ||
+          LiveTextShape() => const WantedPhrase('the name of a notice shape'),
         };
       case MayStream(:final shape):
         return switch (postShapes[shape]) {
           null => notInTable,
           LiveTextShape() => null,
-          OrdinaryPostShape() || ApprovalCardShape() => const WantedPhrase(
-            'the name of a live text shape',
-          ),
+          OrdinaryPostShape() ||
+          ApprovalCardShape() ||
+          NoticeShape() => const WantedPhrase('the name of a live text shape'),
         };
       case MayChooseCallSettings() ||
           MaySendToMission() ||
@@ -1948,6 +2032,14 @@ final class RulesTable {
       json.decodedList('rules', Rule.fromJson),
     );
     if (refusal != null) throw refusal(json.path.named('rules'));
+    for (final (i, rule) in rows.values.indexed) {
+      if (rule is MayPostRefusalNotice) {
+        throw JsonFieldException.at(
+          json.path.named('rules').element(i).named('allows').named('kind'),
+          const WantedPhrase('a kind of row anything acts on yet'),
+        );
+      }
+    }
     final refusalNotices = settingsByPlace(
       json.objects('refusalNotices'),
       key: const .constant('tell'),
@@ -2160,6 +2252,7 @@ final class RulesVersion {
       MayMakeWebRequests() ||
       MayPost() ||
       MayPostApprovalCard() ||
+      MayPostRefusalNotice() ||
       MayStream() ||
       MayFollowRedirect() ||
       MayFetchFromAnyAddress() ||
@@ -2531,6 +2624,24 @@ final class RulesVersion {
     for (final rule in rules.rules) {
       if (rule case MayPostApprovalCard(:final shape, :final goesAs)) {
         if (_fitting<ApprovalCardShape>(rule, shape, at) case final drawnIn?) {
+          return _postGrant(rule, drawnIn, goesAs, at);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The notice shape and account a refusal notice may go in and as, into the
+  /// conversation of the trajectory at [at]; null when none may. The one
+  /// [MayPostRefusalNotice] row covering [at] whose shape fits the endpoint
+  /// answers, by the rules [postGrantFor] picks a post row by. Whether the
+  /// conversation is told of a refusal at all is [refusalsToldAt]'s to say.
+  PostGrant<NoticeShape>? refusalNoticeGrantFor({
+    required TrajectoryAddress? at,
+  }) {
+    for (final rule in rules.rules) {
+      if (rule case MayPostRefusalNotice(:final shape, :final goesAs)) {
+        if (_fitting<NoticeShape>(rule, shape, at) case final drawnIn?) {
           return _postGrant(rule, drawnIn, goesAs, at);
         }
       }
