@@ -294,13 +294,14 @@ void main() {
     ]) {
       test('$kind: refused with needsFirst, read without', () {
         expect(rule, isNot(isA<RuleThatMayNeedOkay>()));
-        expect(read(changed(rule, (_) {})).rules, hasLength(1));
+        final json = rule.toJson();
+        expect(Rule.fromJson(json).toJson(), json);
         for (final needs in [const NeedsNothingFirst(), hartOrMaya]) {
           expect(
-            () => read(
-              changed(rule, (json) => json['needsFirst'] = needs.toJson()),
+            () => Rule.fromJson(
+              JsonObject.of({...json, 'needsFirst': needs.toJson()}),
             ),
-            refusedAt('`rules[0]{'),
+            refusedAt('is not one of "name"'),
           );
         }
       });
@@ -485,8 +486,15 @@ void main() {
         ),
         isNull,
       );
-      final back = read(plain(tableOf([cards()])!)).rules.single;
-      expect(jsonEncode(back.toJson()), jsonEncode(cards().toJson()));
+    });
+
+    test('row in a rules file is refused, since nothing acts on it yet', () {
+      expect(
+        () => read(plain(tableOf([posts(hartOrMaya), cards()])!)),
+        refusedAt(
+          '`rules[1].allows.kind` is not a kind of row anything acts on yet',
+        ),
+      );
     });
   });
 

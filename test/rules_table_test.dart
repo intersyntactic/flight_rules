@@ -275,6 +275,16 @@ void main() {
   });
 
   group('a table', () {
+    final crossing = MaySendToMission(
+      name: row('legal-to-finance'),
+      who: const Anyone(),
+      where: InMission(legal),
+      to: ToMission(finance),
+      needsFirst: NeedsOkayFrom(
+        Person(person('hart')),
+        answerWithin: AnswerWithin.ofSeconds(3600)!,
+      ),
+    );
     // The design doc's examples, as rows.
     final examples = table([
       choose(
@@ -283,16 +293,6 @@ void main() {
         effort: EffortUpTo.of(Effort.high)!,
       ),
       choose('hart-claude-anything', who: Person(person('hart'))),
-      MaySendToMission(
-        name: row('legal-to-finance'),
-        who: const Anyone(),
-        where: InMission(legal),
-        to: ToMission(finance),
-        needsFirst: NeedsOkayFrom(
-          Person(person('hart')),
-          answerWithin: AnswerWithin.ofSeconds(3600)!,
-        ),
-      ),
       MayFetch(
         name: row('finance-reads-ledger'),
         where: InMission(finance),
@@ -319,6 +319,17 @@ void main() {
         [for (final r in examples.rules) r.name],
       );
       expect(jsonEncode(back.toJson()), jsonEncode(examples.toJson()));
+    });
+
+    test('read from a file has no crossing row, since nothing acts on one '
+        'yet', () {
+      expect(Rule.fromJson(crossing.toJson()).toJson(), crossing.toJson());
+      expect(
+        () => readBack(table([crossing])),
+        refusedNaming(
+          '`rules[0].allows.kind` is not a kind of row anything acts on yet',
+        ),
+      );
     });
 
     test('never has two rows of one name', () {
