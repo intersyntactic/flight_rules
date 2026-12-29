@@ -340,6 +340,19 @@ them.
   most 1000 UTF-16 code units, so a character outside the Basic
   Multilingual Plane, such as most emoji, counts as two; no other brace, no
   control character but newline). Its refusal names the field, never the words.
+- Settings by place: `refusalNotices`, a list of `{"where": …, "tell":
+  "everything" | "replies" | "nothing"}`, says which refusals a conversation is
+  told about, `replies` where no entry covers it. `replyLengths`, a list of
+  `{"where": …, "mostMessages": <whole number from 1> | "noLimit"}`, says how
+  many messages one reply may be split into, no limit where no entry covers
+  it. Each permits nothing: a post still needs its row, and a shape's own
+  `maxRequestsPerPost` still holds. The narrowest place wins, the
+  trajectory's own address, then its mission, then `anywhere`, and a place
+  listed twice is refused, so the order of a list decides nothing.
+  `refusalsToldAt(at)` and `replyLengthAt(at)` answer from them.
+  **Nothing acts on either yet, so `fromJson` requires both lists and refuses
+  one that isn't empty.** Every program that reads the table must move to the
+  release that accepts a setting before a rules file uses it.
 - Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
   `PostShape` that an agency signed, by a name its rows use. A `MayPost`
   row names one shape and whom the post goes as: an account,

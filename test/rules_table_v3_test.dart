@@ -85,6 +85,8 @@ void main() {
       'startingModel': startingModel.toJson(),
       'people': <String, Object?>{},
       'postShapes': <String, Object?>{},
+      'refusalNotices': <Object?>[],
+      'replyLengths': <Object?>[],
       'rules': rules,
     }),
   );

@@ -494,6 +494,27 @@ rules:
             keeping the whole body
 ```
 
+## Settings by place
+
+Rows only ever permit. Two settings can also turn something down, so each is a
+list of its own beside `rules`, and permits nothing (Nick, 29 Dec 2026):
+
+- `refusalNotices`: which refusals a conversation is told about, `everything`,
+  `replies` (refused posts and model calls) or `nothing`. Unset is `replies`.
+- `replyLengths`: how many messages one reply may be split into, a whole number
+  or `noLimit`. Unset is no limit.
+
+They are two lists so that a narrow entry for one never drops a wider entry
+for the other. The narrowest place wins: one trajectory's address, then its
+mission, then anywhere. At most one entry of each kind covers a trajectory, so
+the order of a list decides nothing.
+
+Nothing acts on either yet. A file that used one would be believed and not
+obeyed, so the reader refuses any list that isn't empty. The format holds them
+already, so accepting one later is a release, not a new format. Every program
+that reads the table, among them docking_station, deck_chief and the flight
+director, moves to that release before a file uses it.
+
 ## As the logbook entry holds it
 
 `RulesTable.toJson`, read back strictly by `RulesTable.fromJson`. A closed
@@ -507,6 +528,8 @@ that carries a value, so no value can be read as a keyword:
   "startingModel": {"account": "claude-team", "model": "claude-sonnet-5-5"},
   "people": {"hart": ["slack:T01/U9", "teams:acme/4f2"]},
   "postShapes": {"slack_no_previews": {"platform": "slack", "…": "…"}},
+  "refusalNotices": [],
+  "replyLengths": [],
   "rules": [
     {"name": "posts-on-slack", "where": "anywhere",
      "allows": {"kind": "post", "goesAs": {"kind": "account", "account": "hart-bot"},
