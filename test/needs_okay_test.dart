@@ -571,32 +571,53 @@ void main() {
         isNull,
         reason: 'a fixed site for a card that went to a pinned one',
       );
-      expect(
-        having(
-          pinnedCard,
-          shapeOf(
-            pinnedAt(
-              slackAnsweredCardShapeJson(
-                pinsNotUsed: const ['thread_ts', 'serviceUrl'],
+      // The card pins both names, one of them as its site.
+      final json = pinnedAt(slackCardShapeJson(), 'serviceUrl');
+      final kind =
+          json['approvalCard']!
+              as Map<String, Object?>; // cast-ok: a shape's own JSON
+      final body = kind['body']! as Map<String, Object?>; // cast-ok: as above
+      final cardOfBoth = shapeOf({
+        ...json,
+        'approvalCard': {
+          ...kind,
+          'body': {
+            'object': {
+              ...body['object']! as Map<String, Object?>, // cast-ok: as above
+              'other': {'pinned': 'otherUrl'},
+            },
+          },
+        },
+      });
+      for (final (site, unused, taken) in [
+        ('serviceUrl', 'otherUrl', true),
+        ('otherUrl', 'serviceUrl', false),
+      ]) {
+        expect(
+          having(
+            cardOfBoth,
+            shapeOf(
+              pinnedAt(
+                slackAnsweredCardShapeJson(pinsNotUsed: ['thread_ts', unused]),
+                site,
               ),
-              'otherUrl',
             ),
           ),
-        ),
-        isNull,
-        reason: 'another pinned site',
-      );
+          taken ? isNotNull : isNull,
+          reason: 'its site is $site',
+        );
+      }
     });
 
     test('is refused beside a post row that posts where cards are changed', () {
       final odd = PostShapeName.parse('odd')!;
-      PostShape posting(String base, List<String> segments) => shapeOf({
+      PostShape posting(Object base, List<String> segments) => shapeOf({
         ...slackShapeJson(),
         'webRequests': {
           ...slackShapeJson()['webRequests']!
               as Map<String, Object?>, // cast-ok: a shape's own JSON
           'address': {
-            'base': {'literal': base},
+            'base': base is String ? {'literal': base} : base,
             'segments': [
               for (final segment in segments) {'literal': segment},
             ],
@@ -617,6 +638,22 @@ void main() {
         ('https://slack.com/api/', ['chat.postMessage'], true),
         ('https://slack.com/api/', ['chat.update', 'x'], true),
         ('https://slack.example/api/', ['chat.update'], true),
+        (
+          {
+            'pinned': 'serviceUrl',
+            'within': ['https://slack.com/'],
+          },
+          ['chat.update'],
+          false,
+        ),
+        (
+          {
+            'pinned': 'serviceUrl',
+            'within': ['https://slack.example/'],
+          },
+          ['chat.update'],
+          true,
+        ),
       ]) {
         for (final rows in [
           [cards(), post],
