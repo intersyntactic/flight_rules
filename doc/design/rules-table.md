@@ -291,10 +291,14 @@ Each kind of row is its own class, named for what it grants:
   (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
   that could never be finished: its buttons would stay. It names an
   answered-card shape, a kind no other field may name, of the card's own
-  platform and driver, that accounts for every pin the card has.
+  platform, driver and site, that accounts for every pin the card has.
   `approvalCardGrantFor` answers with both shapes, and only where both admit the
-  conversation. A raw request may reach neither address, or it could change a
-  card before anyone answers it.
+  conversation. **It doesn't judge the words:** whoever posts the card first
+  checks that the answered shape holds its content with the longest result it
+  could end in, or the buttons could never be taken away.
+  A raw request may reach neither address, and no post row may post, as any
+  account, where cards are changed: either could rewrite a card before anyone
+  answers it. The change goes out under this same row and never needs an okay.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
   its own that no other row may name, or an agent's post could pass for a

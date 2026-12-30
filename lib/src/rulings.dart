@@ -3,6 +3,7 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show
         Action,
         AskTheModelAction,
+        ChangeClosedApprovalCardAction,
         FetchAction,
         MakeWebRequestsAction,
         PostAction,
@@ -403,13 +404,15 @@ sealed class WhatAnActionChanges {
   /// model call change nothing. A run changes its program and, since a
   /// program can change any file, [ChangesAnything]. A post or a card changes
   /// nothing to block on: a post is never sealed, so one that posted
-  /// partway never stops the next.
+  /// partway never stops the next. Changing an answered card twice changes
+  /// nothing more.
   static Set<WhatAnActionChanges> of(Action<Object> action) => switch (action) {
     ReadAction() ||
     ReadBytesAction() ||
     AskTheModelAction() ||
     PostAction() ||
-    PostApprovalCardAction() => const {},
+    PostApprovalCardAction() ||
+    ChangeClosedApprovalCardAction() => const {},
     WriteAction(:final file) => {ChangesFileAt(file.path)},
     RunAction(:final program) => {
       ChangesThroughProgram(program),

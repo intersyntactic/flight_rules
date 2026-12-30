@@ -7,11 +7,13 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         BodiesToPinnedConversation,
         FixedPart,
         LiteralBase,
+        LiteralSegment,
         LiveTextShape,
         NoticeShape,
         OrdinaryPostShape,
         PinName,
         PinnedBase,
+        PostAddress,
         PostAsWebRequests,
         PostEndpoint,
         PostShape,
@@ -37,7 +39,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show holdsABlank, prefixesMeet;
+import 'path_pattern.dart' show decodedSegments, holdsABlank, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 import 'settings_by_place.dart';
@@ -1185,7 +1187,7 @@ final class MayPostApprovalCard extends Rule {
   final PostShapeName shape;
 
   /// The name of the shape that replaces the card once it is answered, for
-  /// everyone. Required, so no card can go out that could never be finished.
+  /// everyone. Required, so no card can go out with nothing to replace it.
   final PostShapeName answeredShape;
 
   @override
@@ -1692,6 +1694,77 @@ bool _couldReadAsLive(OrdinaryPostShape post, LiveTextShape live) =>
       },
     );
 
+/// The address messages drawn in [shape] are sent to; null when its driver
+/// makes no web request.
+PostAddress? _addressOf(PostShape shape) => switch (shape.delivery) {
+  PostAsWebRequests(:final address) => address,
+  BodiesToPinnedConversation() => null,
+};
+
+/// Whether an answered card sent to [answered] goes to the site its card,
+/// sent to [card], went to: one origin, or one pinned by the same name.
+bool _onOneSite(PostAddress? card, PostAddress? answered) =>
+    switch ((card?.base, answered?.base)) {
+      (LiteralBase(prefix: final a), LiteralBase(prefix: final b)) =>
+        a.origin == b.origin,
+      (PinnedBase(name: final a), PinnedBase(name: final b)) => a == b,
+      _ => false,
+    };
+
+/// Whether one of [a] and [b] lets an agent post where the other changes its
+/// cards, as any account: such a post could name a waiting card and rewrite it
+/// before anyone answers.
+bool _wouldPostWhereCardsChange(
+  Rule a,
+  Rule b,
+  Map<PostShapeName, PostShape> shapes,
+) => switch ((a, b)) {
+  (MayPost(shape: final post), MayPostApprovalCard(:final answeredShape)) ||
+  (
+    MayPostApprovalCard(:final answeredShape),
+    MayPost(shape: final post),
+  ) => switch ((shapes[post], shapes[answeredShape])) {
+    (final posted?, final answered?) => _couldBeOneAddress(
+      _addressOf(posted),
+      _addressOf(answered),
+    ),
+    _ => false,
+  },
+  _ => false,
+};
+
+/// Whether [a] and [b] could be filled in as one address, taking what differs
+/// only in case as one. Whatever isn't fixed could be anything.
+bool _couldBeOneAddress(PostAddress? a, PostAddress? b) {
+  if (a == null || b == null) return false;
+  List<String?> filled(PostAddress address) => [
+    for (final segment in address.segments)
+      segment is LiteralSegment ? segment.text.toLowerCase() : null,
+  ];
+  bool match(List<String?> x, List<String?> y) =>
+      x.length == y.length &&
+      Iterable<int>.generate(x.length)
+          .every((i) => x[i] == null || y[i] == null || x[i] == y[i]);
+  List<String> under(AddressPrefix prefix) => [
+    for (final segment in decodedSegments(prefix.pathPrefix))
+      segment.toLowerCase(),
+  ];
+  List<AddressPrefix> prefixes(PostAddress address) => switch (address.base) {
+    LiteralBase(:final prefix) => [prefix],
+    PinnedBase(:final within) => within,
+  };
+  return switch ((a.base, b.base)) {
+    (LiteralBase(prefix: final x), LiteralBase(prefix: final y)) =>
+      x.origin == y.origin &&
+          match([...under(x), ...filled(a)], [...under(y), ...filled(b)]),
+    // A pinned base may be any depth under its prefixes, so only what follows
+    // it is compared.
+    _ =>
+      match(filled(a), filled(b)) &&
+          prefixes(a).any((x) => prefixes(b).any((y) => x.origin == y.origin)),
+  };
+}
+
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
   final other = b.toSet();
@@ -2062,14 +2135,15 @@ final class RulesTable {
         card != null &&
                 answered.platform == card.platform &&
                 answered.driver == card.driver &&
+                _onOneSite(_addressOf(card), _addressOf(answered)) &&
                 _samePins(card.pinNames, [
                   ...answered.pinNames,
                   ...answered.pinsNotUsed,
                 ])
             ? null
             : const WantedPhrase(
-                "the name of a shape for the card's own platform, driver and "
-                'pins',
+                "the name of a shape for the card's own platform, driver, site "
+                'and pins',
               ),
       OrdinaryPostShape() ||
       ApprovalCardShape() ||
@@ -2092,6 +2166,9 @@ final class RulesTable {
     }
     if (_wouldStreamPastAnOkay(other, rule, postShapes)) {
       return 'would stream words out before the okay a post needs beside row';
+    }
+    if (_wouldPostWhereCardsChange(other, rule, postShapes)) {
+      return 'would post where approval cards are changed beside row';
     }
     if (_couldGrantOnePost(other, rule, postShapes)) {
       return 'could grant the same post as row';
@@ -2742,8 +2819,10 @@ final class RulesVersion {
   /// replaces it once it is answered; null when none may. The one
   /// [MayPostApprovalCard] row covering [at] whose card shape fits the
   /// endpoint answers, by the rules [postGrantFor] picks a post row by, and
-  /// only when both shapes admit the endpoint's values: a card that could
-  /// never be finished doesn't go out.
+  /// only when both shapes admit the endpoint's values. It judges the
+  /// conversation, not the words: whoever posts the card first checks that
+  /// `answered` holds its content with the longest result it could end in, or
+  /// its buttons could never be taken away.
   ///
   /// It never says a card needs an okay, whatever the row of the action the
   /// card is about needs. A null means no one can be asked here, so an

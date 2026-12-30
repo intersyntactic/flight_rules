@@ -455,6 +455,12 @@ void main() {
         ('another platform', shapeOf({...json, 'platform': 'teams'})),
         ('another driver', shapeOf({...json, 'driver': 'other-driver'})),
         (
+          'another site',
+          shapeOf(
+            slackAnsweredCardShapeJson(base: 'https://eu.slack.com/api/'),
+          ),
+        ),
+        (
           'a pin it forgets',
           shapeOf(slackAnsweredCardShapeJson(pinsNotUsed: const [])),
         ),
@@ -514,6 +520,115 @@ void main() {
         ]),
         isNull,
       );
+    });
+
+    test('is refused when only one of its shapes goes to a pinned site, or '
+        'they pin it by other names', () {
+      final wide = PostShapeName.parse('wide')!;
+      final odd = PostShapeName.parse('odd')!;
+      Map<String, Object?> pinnedAt(Map<String, Object?> json, String name) {
+        final web =
+            json['webRequests']!
+                as Map<String, Object?>; // cast-ok: a shape's own JSON
+        final address =
+            web['address']! as Map<String, Object?>; // cast-ok: as above
+        return {
+          ...json,
+          'webRequests': {
+            ...web,
+            'address': {
+              ...address,
+              'base': {
+                'pinned': name,
+                'within': ['https://slack.com/'],
+              },
+            },
+          },
+        };
+      }
+
+      RulesTable? having(PostShape cardShape, PostShape answered) => tableOf(
+        [cards(shape: wide, answeredShape: odd)],
+        also: {wide: cardShape, odd: answered},
+      );
+      final pinnedCard = shapeOf(pinnedAt(slackCardShapeJson(), 'serviceUrl'));
+      expect(
+        having(
+          pinnedCard,
+          shapeOf(pinnedAt(slackAnsweredCardShapeJson(), 'serviceUrl')),
+        ),
+        isNotNull,
+      );
+      expect(
+        having(
+          pinnedCard,
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pinsNotUsed: const ['thread_ts', 'serviceUrl'],
+            ),
+          ),
+        ),
+        isNull,
+        reason: 'a fixed site for a card that went to a pinned one',
+      );
+      expect(
+        having(
+          pinnedCard,
+          shapeOf(
+            pinnedAt(
+              slackAnsweredCardShapeJson(
+                pinsNotUsed: const ['thread_ts', 'serviceUrl'],
+              ),
+              'otherUrl',
+            ),
+          ),
+        ),
+        isNull,
+        reason: 'another pinned site',
+      );
+    });
+
+    test('is refused beside a post row that posts where cards are changed', () {
+      final odd = PostShapeName.parse('odd')!;
+      PostShape posting(String base, List<String> segments) => shapeOf({
+        ...slackShapeJson(),
+        'webRequests': {
+          ...slackShapeJson()['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': {'literal': base},
+            'segments': [
+              for (final segment in segments) {'literal': segment},
+            ],
+          },
+        },
+      });
+      final post = MayPost.of(
+        name: named('posts'),
+        where: const Anywhere(),
+        goesAs: GoesAsAccount(Account.parse('another-bot')!),
+        shape: odd,
+        needsFirst: const NeedsNothingFirst(),
+      )!;
+      for (final (base, segments, taken) in [
+        ('https://slack.com/api/', ['chat.update'], false),
+        ('https://slack.com/', ['api', 'chat.update'], false),
+        ('https://slack.com/API/', ['Chat.Update'], false),
+        ('https://slack.com/api/', ['chat.postMessage'], true),
+        ('https://slack.com/api/', ['chat.update', 'x'], true),
+        ('https://slack.example/api/', ['chat.update'], true),
+      ]) {
+        for (final rows in [
+          [cards(), post],
+          [post, cards()],
+        ]) {
+          expect(
+            tableOf(rows, also: {odd: posting(base, segments)}),
+            taken ? isNotNull : isNull,
+            reason: '$base $segments',
+          );
+        }
+      }
     });
 
     test('is not granted where its answered shape can not follow', () {
