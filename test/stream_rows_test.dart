@@ -194,7 +194,7 @@ void main() {
     }
   });
 
-  test("no post row may draw the message a stream row's words are in", () {
+  test("a fixed field tells every post from a stream row's words", () {
     final live = xflowShapeJson('live');
     Map<String, Object?> asPost(Map<String, Object?> json, Object? body) => {
       ...json,
@@ -203,7 +203,67 @@ void main() {
     final liveBody =
         (live['liveText']! as Map<String, Object?>)['body']; // cast-ok: ours
     final twin = shapeNamed('twin');
+    Map<String, Object?> place(
+      String name, {
+      String takes = 'text',
+      bool mayBeLeftOut = false,
+    }) => {
+      'place': {'name': name, 'takes': takes, 'mayBeLeftOut': mayBeLeftOut},
+    };
+    Map<String, Object?> having(Map<String, Object?> fields) =>
+        asPost(live, {'object': fields});
+    const kind = {'fixed': 'live'};
     for (final (why, shape, taken) in [
+      (
+        'the same message, its place renamed',
+        having({'kind': kind, 'text': place('words')}),
+        false,
+      ),
+      (
+        'the same message, when a connector writes text',
+        having({'kind': kind, 'text': place('text', takes: 'json')}),
+        false,
+      ),
+      (
+        'the same message, when its place is filled',
+        having({'kind': kind, 'text': place('text', mayBeLeftOut: true)}),
+        false,
+      ),
+      (
+        'the same message, but for the last',
+        having({
+          'kind': kind,
+          'text': place('text'),
+          'end': {
+            'onLastMessageOnly': {'fixed': true},
+          },
+        }),
+        false,
+      ),
+      (
+        'a kind only the last message has',
+        having({
+          'kind': {
+            'onLastMessageOnly': {'fixed': 'posted'},
+          },
+          'text': place('text'),
+        }),
+        false,
+      ),
+      (
+        'a kind the connector writes',
+        having({'kind': place('kind'), 'text': place('text')}),
+        false,
+      ),
+      ('no kind', having({'text': place('text')}), false),
+      (
+        'its own kind, and all else the same',
+        having({
+          'kind': {'fixed': 'posted'},
+          'text': place('text'),
+        }),
+        true,
+      ),
       ('the same message', asPost(live, liveBody), false),
       ('a message of another kind', xflowShapeJson('posted'), true),
       (

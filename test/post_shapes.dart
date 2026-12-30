@@ -91,15 +91,18 @@ Map<String, Object?> whatsAppShapeJson() => {
   },
 };
 
-/// An approval card for Slack: three slots, each one of the card's own
-/// texts, and a secret in each button, as conversation_vocabulary's tests draw one.
+/// An approval card for Slack, as conversation_vocabulary's tests write one:
+/// each field of what the action does and of the change, the agent's reason,
+/// and a secret in each button.
 Map<String, Object?> slackCardShapeJson() {
-  Map<String, Object?> slot(String source) => {
-    'text': {
-      'source': source,
-      'escape': 'slack',
-      'maxLength': 4000,
-      'nonEmpty': true,
+  const style = {'escape': 'slack', 'maxLength': 4000};
+  Map<String, Object?> eachField(String of) => {
+    'eachField': {
+      'of': of,
+      'show': [
+        {'fieldLabel': <String, Object?>{}},
+        {'fieldValue': style},
+      ],
     },
   };
   return {
@@ -108,20 +111,21 @@ Map<String, Object?> slackCardShapeJson() {
       'escapeTables': {
         'slack': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
       },
-      'templates': {
-        'card': {
-          'object': {
-            'channel': {'pinned': 'channel'},
-            'thread_ts': {'pinned': 'thread_ts'},
-            'why': slot('why'),
-            'whatItDoes': slot('whatItDoes'),
-            'change': slot('change'),
-            'approve': {'cardSecret': 'approve'},
-            'refuse': {'cardSecret': 'refuse'},
+      'body': {
+        'object': {
+          'channel': {'pinned': 'channel'},
+          'thread_ts': {'pinned': 'thread_ts'},
+          'blocks': {
+            'list': [
+              eachField('whatItDoes'),
+              eachField('change'),
+              {'why': style},
+            ],
           },
+          'approve': {'cardSecret': 'approve'},
+          'refuse': {'cardSecret': 'refuse'},
         },
       },
-      'body': 'card',
     },
   };
 }
