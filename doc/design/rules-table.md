@@ -303,10 +303,11 @@ Each kind of row is its own class, named for what it grants:
   before. An empty one withdraws the text. `shape` names a live text shape, a
   kind of its own that no other row may name: it has one place, for the text,
   and is handed to the pinned conversation, never sent as web requests, since
-  each request would create a message and none could be withdrawn. A post row
-  may not draw that very message either, or the agent's post would read as text
-  about to be replaced; one that differs at all is for whoever signs the shape
-  to catch.
+  each request would create a message and none could be withdrawn. A post must be told from streamed
+  words too, or it would read as text about to be replaced. So beside a stream
+  row, a post shape of the same platform and driver needs a fixed field whose
+  value differs from the live shape's, as xflow's `kind` is `posted` or
+  `liveText`. It must be at the top of the body and in every message.
   Text goes out before anyone sees
   the whole answer and can't wait for a person, so a table is refused when a
   stream row and a `MayPost` row needing an okay could cover one trajectory

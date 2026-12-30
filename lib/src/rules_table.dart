@@ -4,6 +4,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AddressInExternalSystem,
         ApprovalCardShape,
         BodiesToPinnedConversation,
+        FixedPart,
         LiteralBase,
         LiveTextShape,
         NoticeShape,
@@ -1659,17 +1660,20 @@ bool _isActedOn(Rule rule) => switch (rule) {
   MayRunProgram() => true,
 };
 
-/// The live text shape whose message is [post]'s, or null when none is: one
-/// of the same platform, driver, conversation and body.
-LiveTextShape? _asLiveText(OrdinaryPostShape post) => switch (post.delivery) {
-  final BodiesToPinnedConversation delivery => LiveTextShape.of(
-    platform: post.platform,
-    driver: post.driver,
-    delivery: delivery,
-    body: post.body,
-  ),
-  PostAsWebRequests() => null,
-};
+/// Whether [post] could draw a message that [live] could too: both go to a
+/// conversation of one platform by one driver, and no field has one fixed
+/// value in every message of [post] and another in every message of [live].
+bool _couldReadAsLive(OrdinaryPostShape post, LiveTextShape live) =>
+    post.platform == live.platform &&
+    post.driver == live.driver &&
+    post.delivery is BodiesToPinnedConversation &&
+    !live.body.fields.entries.any(
+      (field) => switch ((field.value, post.body.fields[field.key])) {
+        (FixedPart(value: final streamed), FixedPart(value: final posted)) =>
+          streamed != posted,
+        _ => false,
+      },
+    );
 
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
@@ -1888,19 +1892,17 @@ final class RulesTable {
       }
       byName[rule.name] = rule;
     }
-    // A post in the message words stream in would read as live text, which the
-    // next message replaces.
+    // A post that could be the message words stream in would read as live text,
+    // which the next message replaces.
     final streamedIn = {
       for (final rule in byName.values)
-        if (rule is MayStream) postShapes[rule.shape]?.id,
-    };
+        if (rule is MayStream) ?postShapes[rule.shape],
+    }.whereType<LiveTextShape>().toList();
     final readAsLive = {
-      if (streamedIn.isNotEmpty)
-        for (final MapEntry(key: name, value: shape) in postShapes.entries)
-          if (shape is OrdinaryPostShape)
-            if (_asLiveText(shape)?.id case final id?
-                when streamedIn.contains(id))
-              name,
+      for (final MapEntry(key: name, value: shape) in postShapes.entries)
+        if (shape is OrdinaryPostShape &&
+            streamedIn.any((live) => _couldReadAsLive(shape, live)))
+          name,
     };
     for (final (i, rule) in byName.values.indexed) {
       if (rule is MayPost && readAsLive.contains(rule.shape)) {
@@ -1909,7 +1911,8 @@ final class RulesTable {
           (rows) => JsonFieldException.at(
             rows.element(i).named('allows').named('shape'),
             const WantedPhrase(
-              'the name of a shape that differs from the ones words stream in',
+              'the name of a shape with a fixed field that tells its posts '
+              'from streamed words',
             ),
           ),
         );
