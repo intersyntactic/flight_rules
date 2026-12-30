@@ -41,6 +41,9 @@ void main() {
     shapeNamed('pinned'): pinnedWithin('https://slack.com/api/'),
     shapeNamed('deeper'): pinnedWithin('https://slack.com/api/v2/'),
     shapeNamed('card'): slackCardShape,
+    shapeNamed('answered'): shapeOf(
+      slackAnsweredCardShapeJson(base: 'https://slack.com/changes/'),
+    ),
     shapeNamed('whatsapp'): whatsAppShape,
     for (final kind in ['live', 'posted'])
       shapeNamed(kind): shapeOf(xflowShapeJson(kind)),
@@ -97,6 +100,7 @@ void main() {
     where: const Anywhere(),
     goesAs: bot,
     shape: shapeNamed('card'),
+    answeredShape: shapeNamed('answered'),
   )!;
   final streams = MayStream.of(
     name: named('streams'),
@@ -127,6 +131,15 @@ void main() {
       );
       refusedEitherWay(fetches(FromAddressesUnder(slackApi)), row, '$why, GET');
     }
+  });
+
+  test('refused where it could change a card, as any account', () {
+    final changes = under('https://slack.com', '/changes/');
+    for (final goesAs in [bot, other]) {
+      refusedEitherWay(requests(changes, goesAs: goesAs), cards, '$goesAs');
+    }
+    refusedEitherWay(fetches(FromAddressesUnder(changes)), cards, 'a fetch');
+    expect(tableOf([requests(changes), posts('slack')]), isNotNull);
   });
 
   test('refused whichever mission each covers, since a raw request picks '

@@ -273,7 +273,7 @@ Each kind of row is its own class, named for what it grants:
   the approval card, and the connector is trusted to post those words. Whoever
   signs a shape checks that every field saying where a message goes, who it is
   from or what kind it is, is fixed or pinned, never a place.
-- `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
+- `MayPostApprovalCard(goesAs, shape, answeredShape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
   `shape` names a card shape, which a `MayPost` row can't, and this row
   can't name any other. It is its own kind so that it has no `needsFirst`
@@ -287,6 +287,14 @@ Each kind of row is its own class, named for what it grants:
   nothing alone, since a press must also arrive as a listed person's. The
   reader refuses the rows above, but not a fetch by a pattern with no blank,
   since it can't tell whether the one address it spells returns messages.
+  `answeredShape` names what replaces the card once it is answered, for everyone
+  (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
+  that could never be finished: its buttons would stay. It names an
+  answered-card shape, a kind no other field may name, of the card's own
+  platform and driver, that accounts for every pin the card has.
+  `approvalCardGrantFor` answers with both shapes, and only where both admit the
+  conversation. A raw request may reach neither address, or it could change a
+  card before anyone answers it.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
   its own that no other row may name, or an agent's post could pass for a

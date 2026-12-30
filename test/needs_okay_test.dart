@@ -33,6 +33,7 @@ void main() {
   });
   final slack = PostShapeName.parse('slack')!;
   final card = PostShapeName.parse('slack_card')!;
+  final answeredCard = PostShapeName.parse('answered_card')!;
   final graph = Origin.parse('https://graph.example')!;
   final underApi = AddressPrefix.of(graph, PathPrefix.parse('/api/')!);
   final inApi = WebPath.parse('/api/x')!;
@@ -63,12 +64,14 @@ void main() {
   MayPostApprovalCard cards({
     String name = 'cards',
     PostShapeName? shape,
+    PostShapeName? answeredShape,
     Where where = const Anywhere(),
   }) => MayPostApprovalCard.of(
     name: named(name),
     where: where,
     goesAs: GoesAsAccount(bot),
     shape: shape ?? card,
+    answeredShape: answeredShape ?? answeredCard,
   )!;
 
   /// One row of each kind that may need an okay, needing [needs], and the
@@ -196,17 +199,25 @@ void main() {
         ),
       };
 
-  RulesTable? tableOf(Iterable<Rule> rows, {PersonAccounts? people}) =>
-      RulesTable.of(
-        startingModel: ModelAndAccount(
-          account: Account.parse('claude-team')!,
-          model: ModelName.parse('claude-opus-5-5')!,
-        ),
-        askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
-        people: people ?? threePeople,
-        postShapes: {slack: slackShape, card: slackCardShape},
-        rules: rows,
-      );
+  RulesTable? tableOf(
+    Iterable<Rule> rows, {
+    PersonAccounts? people,
+    Map<PostShapeName, PostShape> also = const {},
+  }) => RulesTable.of(
+    startingModel: ModelAndAccount(
+      account: Account.parse('claude-team')!,
+      model: ModelName.parse('claude-opus-5-5')!,
+    ),
+    askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
+    people: people ?? threePeople,
+    postShapes: {
+      slack: slackShape,
+      card: slackCardShape,
+      answeredCard: slackAnsweredCardShape,
+      ...also,
+    },
+    rules: rows,
+  );
   RulesTable read(Map<String, Object?> json) =>
       RulesTable.fromJson(JsonObject.decode(jsonEncode(json)));
   Map<String, Object?> plain(RulesTable table) =>
@@ -419,7 +430,143 @@ void main() {
     }) => RulesVersion(
       entry,
       tableOf(rows)!,
-    ).approvalCardGrantFor(at: from ?? at);
+    ).approvalCardGrantFor(at: from ?? at)?.card;
+
+    test('comes with the shape that replaces it once it is answered', () {
+      final answer = RulesVersion(
+        entry,
+        tableOf([cards()])!,
+      ).approvalCardGrantFor(at: at)!;
+      expect(answer.answered, slackAnsweredCardShape);
+    });
+
+    test('is refused beside any shape but an answered card of its own '
+        'conversation', () {
+      final odd = PostShapeName.parse('odd')!;
+      RulesTable? having(PostShape shape) =>
+          tableOf([cards(answeredShape: odd)], also: {odd: shape});
+      final json = slackAnsweredCardShapeJson();
+      expect(having(shapeOf(json)), isNotNull);
+      for (final (why, shape) in [
+        ('a post', slackShape),
+        ('the card itself', slackCardShape),
+        ('a notice', slackNoticeShape),
+        ('live text', shapeOf(xflowShapeJson('live'))),
+        ('another platform', shapeOf({...json, 'platform': 'teams'})),
+        ('another driver', shapeOf({...json, 'driver': 'other-driver'})),
+        (
+          'a pin it forgets',
+          shapeOf(slackAnsweredCardShapeJson(pinsNotUsed: const [])),
+        ),
+        (
+          'a pin the card has none of',
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pinsNotUsed: const ['thread_ts', 'team'],
+            ),
+          ),
+        ),
+      ]) {
+        expect(having(shape), isNull, reason: why);
+      }
+      expect(tableOf([cards(answeredShape: odd)]), isNull, reason: 'not held');
+      expect(
+        having(
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pins: const ['channel', 'thread_ts'],
+              pinsNotUsed: const [],
+            ),
+          ),
+        ),
+        isNotNull,
+        reason: 'uses every pin',
+      );
+    });
+
+    test('names its answered shape in the file, which no other row may', () {
+      final json = cards().toJson();
+      expect(json.object('allows'), {
+        'kind': 'postApprovalCard',
+        'goesAs': {'kind': 'account', 'account': bot.name},
+        'shape': card.value,
+        'answeredShape': answeredCard.value,
+      });
+      expect(
+        () => Rule.fromJson(
+          JsonObject.of({
+            ...json,
+            'allows': {...json.object('allows')}..remove('answeredShape'),
+          }),
+        ),
+        refusedAt('answeredShape'),
+      );
+      expect(tableOf([cards(shape: answeredCard)]), isNull);
+      expect(
+        tableOf([
+          MayPost.of(
+            name: named('posts'),
+            where: const Anywhere(),
+            goesAs: GoesAsAccount(bot),
+            shape: answeredCard,
+            needsFirst: const NeedsNothingFirst(),
+          )!,
+        ]),
+        isNull,
+      );
+    });
+
+    test('is not granted where its answered shape can not follow', () {
+      // Both pin a service address; the answered shape takes only one of the
+      // two places the card may go.
+      Map<String, Object?> within(
+        Map<String, Object?> json,
+        List<String> prefixes,
+      ) {
+        final web =
+            json['webRequests']!
+                as Map<String, Object?>; // cast-ok: a shape's own JSON
+        final address =
+            web['address']! as Map<String, Object?>; // cast-ok: as above
+        return {
+          ...json,
+          'webRequests': {
+            ...web,
+            'address': {
+              ...address,
+              'base': {'pinned': 'serviceUrl', 'within': prefixes},
+            },
+          },
+        };
+      }
+
+      final wide = PostShapeName.parse('wide')!;
+      final narrow = PostShapeName.parse('narrow')!;
+      final rules = RulesVersion(
+        entry,
+        tableOf(
+          [cards(shape: wide, answeredShape: narrow)],
+          also: {
+            wide: shapeOf(within(slackCardShapeJson(), ['https://slack.com/'])),
+            narrow: shapeOf(
+              within(slackAnsweredCardShapeJson(), ['https://slack.com/a/']),
+            ),
+          },
+        )!,
+      );
+      Object? granted(String serviceUrl) => rules.approvalCardGrantFor(
+        at: (
+          address: at.address,
+          containingAddress: null,
+          postEndpoint: PostEndpoint.of(slackEndpoint.platform, {
+            ...slackEndpoint.pinMap,
+            pin('serviceUrl'): serviceUrl,
+          }),
+        ),
+      );
+      expect(granted('https://slack.com/a/'), isNotNull);
+      expect(granted('https://slack.com/b/'), isNull);
+    });
 
     test('may be posted beside a post row that needs an okay', () {
       final grant = cardFor([posts(hartOrMaya), cards()])!;
@@ -483,6 +630,7 @@ void main() {
           where: const Anywhere(),
           goesAs: nobody,
           shape: card,
+          answeredShape: answeredCard,
         ),
         isNull,
       );

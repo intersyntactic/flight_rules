@@ -2,6 +2,7 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        AnsweredCardShape,
         ApprovalCardShape,
         BodiesToPinnedConversation,
         FixedPart,
@@ -837,12 +838,18 @@ sealed class Rule {
           .constant('kind'),
           .constant('goesAs'),
           .constant('shape'),
+          .constant('answeredShape'),
         ]);
         return MayPostApprovalCard.of(
               name: name,
               where: where,
               goesAs: goesAs(),
               shape: shape(),
+              answeredShape: allows.parsed(
+                'answeredShape',
+                PostShapeName.parse,
+                const WantedPhrase('a post shape name'),
+              ),
             ) ??
             (throw goesAsNobody());
       case _RuleKind.postRefusalNotice:
@@ -1148,6 +1155,7 @@ final class MayPostApprovalCard extends Rule {
     required Where where,
     required this.goesAs,
     required this.shape,
+    required this.answeredShape,
   }) : super(name, where);
 
   /// The row; null when [goesAs] is [GoesAsNobody], since a card is always
@@ -1157,6 +1165,7 @@ final class MayPostApprovalCard extends Rule {
     required Where where,
     required GoesAs goesAs,
     required PostShapeName shape,
+    required PostShapeName answeredShape,
   }) => goesAs is GoesAsNobody
       ? null
       : MayPostApprovalCard._(
@@ -1164,6 +1173,7 @@ final class MayPostApprovalCard extends Rule {
           where: where,
           goesAs: goesAs,
           shape: shape,
+          answeredShape: answeredShape,
         );
 
   _RuleKind get _kind => _RuleKind.postApprovalCard;
@@ -1173,6 +1183,10 @@ final class MayPostApprovalCard extends Rule {
 
   /// The name, in the table's post shapes, of the card shape.
   final PostShapeName shape;
+
+  /// The name of the shape that replaces the card once it is answered, for
+  /// everyone. Required, so no card can go out that could never be finished.
+  final PostShapeName answeredShape;
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -1185,6 +1199,7 @@ final class MayPostApprovalCard extends Rule {
       'kind': _kind.name,
       'goesAs': goesAs.toJson(),
       'shape': shape.value,
+      'answeredShape': answeredShape.value,
     },
   });
 }
@@ -1535,7 +1550,9 @@ bool _wouldPostPastAShape(
       (goesAs: final postAs, :final drawnIn, :final guardsAnOkay)?,
     ) =>
       (rawAs == postAs || (guardsAnOkay && rawAs is! GoesAsNobody)) &&
-          _webAddressesOf(shapes[drawnIn]!).any(reachesUnder),
+          drawnIn
+              .expand((name) => _webAddressesOf(shapes[name]!))
+              .any(reachesUnder),
     _ => false,
   };
   return past(a, b) || past(b, a);
@@ -1599,24 +1616,24 @@ bool _wouldPostPastAShape(
 
 /// Whom what [rule] posts goes as, the shape it is drawn in, and whether a
 /// post past it would get around an okay; null when it posts nothing.
-({GoesAs goesAs, PostShapeName drawnIn, bool guardsAnOkay})? _drawnIn(
+({GoesAs goesAs, List<PostShapeName> drawnIn, bool guardsAnOkay})? _drawnIn(
   Rule rule,
 ) => switch (rule) {
   MayPost(:final goesAs, :final shape, :final needsFirst) => (
     goesAs: goesAs,
-    drawnIn: shape,
+    drawnIn: [shape],
     guardsAnOkay: needsFirst is NeedsOkayFrom,
   ),
-  MayPostApprovalCard(:final goesAs, :final shape) => (
+  MayPostApprovalCard(:final goesAs, :final shape, :final answeredShape) => (
     goesAs: goesAs,
-    drawnIn: shape,
+    drawnIn: [shape, answeredShape],
     guardsAnOkay: true,
   ),
   MayPostRefusalNotice(:final goesAs, :final shape) ||
   MayStream(
     :final goesAs,
     :final shape,
-  ) => (goesAs: goesAs, drawnIn: shape, guardsAnOkay: false),
+  ) => (goesAs: goesAs, drawnIn: [shape], guardsAnOkay: false),
   MayFetch() ||
   MayFetchFromAnyAddress() ||
   MayMakeWebRequests() ||
@@ -1955,6 +1972,12 @@ final class RulesTable {
       return (row) =>
           JsonFieldException.at(row.named('allows').named('shape'), wanted);
     }
+    if (_wrongWithAnsweredShape(rule, postShapes) case final wanted?) {
+      return (row) => JsonFieldException.at(
+        row.named('allows').named('answeredShape'),
+        wanted,
+      );
+    }
     for (final other in earlier.values) {
       if (_wrongBeside(other, rule, postShapes) case final what?) {
         // refusal-ok: a WantedPhrase can't name the other row, and an operator
@@ -1977,14 +2000,19 @@ final class RulesTable {
         return switch (postShapes[shape]) {
           null => notInTable,
           OrdinaryPostShape() => null,
-          ApprovalCardShape() || NoticeShape() || LiveTextShape() =>
-            const WantedPhrase("the name of a shape for an agent's posts"),
+          ApprovalCardShape() ||
+          AnsweredCardShape() ||
+          NoticeShape() ||
+          LiveTextShape() => const WantedPhrase(
+            "the name of a shape for an agent's posts",
+          ),
         };
       case MayPostApprovalCard(:final shape):
         return switch (postShapes[shape]) {
           null => notInTable,
           ApprovalCardShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           NoticeShape() ||
           LiveTextShape() => const WantedPhrase('the name of a card shape'),
         };
@@ -1993,6 +2021,7 @@ final class RulesTable {
           null => notInTable,
           NoticeShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           ApprovalCardShape() ||
           LiveTextShape() => const WantedPhrase('the name of a notice shape'),
         };
@@ -2001,6 +2030,7 @@ final class RulesTable {
           null => notInTable,
           LiveTextShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           ApprovalCardShape() ||
           NoticeShape() => const WantedPhrase('the name of a live text shape'),
         };
@@ -2015,6 +2045,39 @@ final class RulesTable {
           MayFollowRedirect():
         return null;
     }
+  }
+
+  /// What the shape a card row names for an answered card should have been, or
+  /// null when it is right or [rule] is no card row. Its card must already be
+  /// known to be one.
+  static WantedPhrase? _wrongWithAnsweredShape(
+    Rule rule,
+    Map<PostShapeName, PostShape> postShapes,
+  ) {
+    if (rule is! MayPostApprovalCard) return null;
+    final card = postShapes[rule.shape];
+    return switch (postShapes[rule.answeredShape]) {
+      null => const WantedPhrase('the name of a post shape in the table'),
+      final AnsweredCardShape answered =>
+        card != null &&
+                answered.platform == card.platform &&
+                answered.driver == card.driver &&
+                _samePins(card.pinNames, [
+                  ...answered.pinNames,
+                  ...answered.pinsNotUsed,
+                ])
+            ? null
+            : const WantedPhrase(
+                "the name of a shape for the card's own platform, driver and "
+                'pins',
+              ),
+      OrdinaryPostShape() ||
+      ApprovalCardShape() ||
+      NoticeShape() ||
+      LiveTextShape() => const WantedPhrase(
+        'the name of an answered-card shape',
+      ),
+    };
   }
 
   /// What [rule] would do beside [other], up to that row's name, or null when
@@ -2675,20 +2738,32 @@ final class RulesVersion {
   }
 
   /// The card shape and account an approval card may be posted in and as,
-  /// into the conversation of the trajectory at [at]; null when none may.
-  /// The one [MayPostApprovalCard] row covering [at] whose shape fits the
-  /// endpoint answers, by the rules [postGrantFor] picks a post row by.
+  /// into the conversation of the trajectory at [at], and the shape that
+  /// replaces it once it is answered; null when none may. The one
+  /// [MayPostApprovalCard] row covering [at] whose card shape fits the
+  /// endpoint answers, by the rules [postGrantFor] picks a post row by, and
+  /// only when both shapes admit the endpoint's values: a card that could
+  /// never be finished doesn't go out.
   ///
   /// It never says a card needs an okay, whatever the row of the action the
   /// card is about needs. A null means no one can be asked here, so an
   /// action needing an okay has no way to get one.
-  PostGrant<ApprovalCardShape>? approvalCardGrantFor({
-    required TrajectoryAddress? at,
-  }) {
+  ({PostGrant<ApprovalCardShape> card, AnsweredCardShape answered})?
+  approvalCardGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
-      if (rule case MayPostApprovalCard(:final shape, :final goesAs)) {
+      if (rule case MayPostApprovalCard(
+        :final shape,
+        :final goesAs,
+        :final answeredShape,
+      )) {
         if (_fitting<ApprovalCardShape>(rule, shape, at) case final drawnIn?) {
-          return _postGrant(rule, drawnIn, goesAs, at);
+          final card = _postGrant(rule, drawnIn, goesAs, at);
+          final answered = rules.postShapes[answeredShape];
+          return card != null &&
+                  answered is AnsweredCardShape &&
+                  answered.admits(card.to)
+              ? (card: card, answered: answered)
+              : null;
         }
       }
     }
