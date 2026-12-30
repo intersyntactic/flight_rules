@@ -24,6 +24,7 @@ dependencies:
   is_web_request_vocabulary: ^0.15.0
 
 dev_dependencies:
+  is_media_type: ^0.1.0
   is_tool_expression_vocabulary: ^0.4.0
   lints: ^6.1.0
   test: ^1.25.0
@@ -36,7 +37,7 @@ dependency_overrides:
   is_action_vocabulary:
     git:
       url: https://github.com/intersyntactic/action_vocabulary
-      ref: 3766eb6006c1bf4e04630a24f73881ed994e28cc
+      ref: a5dd90c3b990c562e63b7bc71624b6e564e90cdc
   is_conversation_vocabulary:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary
@@ -50,6 +51,10 @@ dependency_overrides:
       url: https://github.com/intersyntactic/logbook
       ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
       path: packages/vocabulary
+  is_media_type:
+    git:
+      url: https://github.com/intersyntactic/media_type
+      ref: 9e8fa845f57ae1046d7dda0b38cc75186a2bb973
   is_model_vocabulary:
     git:
       url: https://github.com/intersyntactic/model_vocabulary
@@ -61,7 +66,7 @@ dependency_overrides:
   is_program_request_vocabulary:
     git:
       url: https://github.com/intersyntactic/program_request_vocabulary
-      ref: a653fad0d32d97e63645ae5ef9a388680579984e
+      ref: 6dc1993c2fab2ce0b7f67065b100f1efcee93290
   is_tool_definition_vocabulary:
     git:
       url: https://github.com/intersyntactic/tool_definition_vocabulary
@@ -69,4 +74,4 @@ dependency_overrides:
   is_web_request_vocabulary:
     git:
       url: https://github.com/intersyntactic/web_request_vocabulary
-      ref: 7bc5b3f0d671f054c30616e818ca04ebcf83d338
+      ref: b7a6b73ce229a7365d24bedfc968180cd7258157
