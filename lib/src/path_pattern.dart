@@ -538,13 +538,13 @@ final class _Name extends _Segment {
 /// path could carry it as one segment exactly: not empty or only byte-order
 /// marks, and as [WebPath] would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
 /// `}`, `?` or `*`, so no pattern reads as a wildcard it isn't, however
-/// spelled.
+/// spelled, and no `\`, which some sites read as `/`.
 String? _literal(String raw) {
   if (raw.isEmpty || WebPath.parse('/$raw') == null) return null;
   final decoded = _decoded(raw);
   return decoded == null ||
           _withoutLeadingMarks(decoded).isEmpty ||
-          decoded.contains(RegExp('[/{}?*]'))
+          decoded.contains(RegExp(r'[/\\{}?*]'))
       ? null
       : decoded;
 }

@@ -868,6 +868,8 @@ void main() {
         ('a/b', false),
         ('a\\b', false),
         ('\u{FEFF}a', false),
+        ('a?b', false),
+        ('a#b', false),
       ]) {
         expect(
           rules.postGrantFor(

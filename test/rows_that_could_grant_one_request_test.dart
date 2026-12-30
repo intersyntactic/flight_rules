@@ -233,6 +233,12 @@ void main() {
       }
     });
 
+    test('and no pattern holds a backslash, which a prefix is split at', () {
+      for (final raw in ['/r/a%5Cb/{name}', '/r/{name}%5Cb/{name}']) {
+        expect(PathPattern.parse(raw), isNull, reason: raw);
+      }
+    });
+
     test('when one escapes a slash the other writes', () {
       for (final escaped in ['/r/a%2Fb/', '/r/a%5Cb/']) {
         expect(

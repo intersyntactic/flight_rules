@@ -1737,7 +1737,7 @@ typedef _AddressForm = ({
 List<_AddressForm>? _formsOf(PostAddress address) {
   final (prefixes, mayGoDeeper) = switch (address.base) {
     LiteralBase(:final prefix) => ([prefix], false),
-    PinnedBase(:final within) => (within, true),
+    PinnedBase(:final within) => (within.toSet().toList(), true),
   };
   if (prefixes.length > _mostPrefixes ||
       address.segments.length > _mostSegments) {
@@ -2994,7 +2994,7 @@ final class RulesVersion {
   }
 
   /// Whether each of [to]'s values that fills a segment of [shape]'s address
-  /// is one segment however a site reads it. With a `/` or `\` in it, a site
+  /// is one segment however a site reads it. With a `/`, `\`, `?` or `#` in it, a site
   /// that decodes before it routes would see another address than the one the
   /// table was judged by.
   static bool _fillsOneSegmentEach(PostShape shape, PostEndpoint to) =>
@@ -3002,7 +3002,7 @@ final class RulesVersion {
         (segment) =>
             segment is! PinnedSegment ||
             !(to.pinMap[segment.name] ?? '').contains(
-              RegExp(r'[/\\]|^\u{FEFF}', unicode: true),
+              RegExp(r'[/\\?#]|^\u{FEFF}', unicode: true),
             ),
       ) ??
       true;
