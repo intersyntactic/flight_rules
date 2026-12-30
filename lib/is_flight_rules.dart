@@ -11,6 +11,7 @@ export 'src/path_pattern.dart'
         holdsABlank,
         pinnedExactly,
         prefixesMeet,
+        segmentsReadFrom,
         spellsAnEscape;
 export 'src/program_grants.dart';
 export 'src/rulings.dart';

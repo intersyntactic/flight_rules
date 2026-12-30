@@ -570,6 +570,14 @@ List<String> decodedSegments(PathPrefix prefix) => [
       segment,
 ];
 
+/// The segments [text], one an address spells as fixed, could be read as by
+/// some site: split at each `/` and `\`, with no leading byte-order mark.
+List<String> segmentsReadFrom(String text) => [
+  for (final piece in text.split(RegExp(r'[/\\]')))
+    if (_withoutLeadingMarks(piece) case final segment when segment.isNotEmpty)
+      segment,
+];
+
 /// Whether some path lies under both [a] and [b], one's segments starting
 /// the other's, taking what differs only in case as one, since some sites do.
 bool prefixesMeet(PathPrefix a, PathPrefix b) {

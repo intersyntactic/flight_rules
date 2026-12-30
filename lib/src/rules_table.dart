@@ -5,6 +5,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         AnsweredCardShape,
         ApprovalCardShape,
         BodiesToPinnedConversation,
+        ChangedMessageSegment,
         FixedPart,
         LiteralBase,
         LiteralSegment,
@@ -39,7 +40,8 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show decodedSegments, holdsABlank, prefixesMeet;
+import 'path_pattern.dart'
+    show decodedSegments, holdsABlank, prefixesMeet, segmentsReadFrom;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 import 'settings_by_place.dart';
@@ -1733,36 +1735,81 @@ bool _wouldPostWhereCardsChange(
   _ => false,
 };
 
-/// Whether [a] and [b] could be filled in as one address, taking what differs
-/// only in case as one. Whatever isn't fixed could be anything.
-bool _couldBeOneAddress(PostAddress? a, PostAddress? b) {
-  if (a == null || b == null) return false;
-  List<String?> filled(PostAddress address) => [
+/// One segment an address may have: [fixed] text in lower case, or null for
+/// one filled in later, which [namesChangedMessage] when that is the id of the
+/// message being changed.
+typedef _AddressSegment = ({String? fixed, bool namesChangedMessage});
+
+/// An address as segments: [start], then any number of others when it
+/// [mayGoDeeper], then [end].
+typedef _AddressForm = ({
+  Origin origin,
+  List<_AddressSegment> start,
+  bool mayGoDeeper,
+  List<_AddressSegment> end,
+});
+
+/// Every form [address] may take: one for a literal base, and for a pinned one
+/// a form for each prefix it may lie under, at any depth.
+List<_AddressForm> _formsOf(PostAddress address) {
+  _AddressSegment fixed(String text) =>
+      (fixed: text.toLowerCase(), namesChangedMessage: false);
+  final end = [
     for (final segment in address.segments)
-      segment is LiteralSegment ? segment.text.toLowerCase() : null,
+      if (segment is LiteralSegment)
+        ...segmentsReadFrom(segment.text).map(fixed)
+      else
+        (fixed: null, namesChangedMessage: segment is ChangedMessageSegment),
   ];
-  bool match(List<String?> x, List<String?> y) =>
-      x.length == y.length &&
-      Iterable<int>.generate(x.length)
-          .every((i) => x[i] == null || y[i] == null || x[i] == y[i]);
-  List<String> under(AddressPrefix prefix) => [
-    for (final segment in decodedSegments(prefix.pathPrefix))
-      segment.toLowerCase(),
-  ];
-  List<AddressPrefix> prefixes(PostAddress address) => switch (address.base) {
-    LiteralBase(:final prefix) => [prefix],
-    PinnedBase(:final within) => within,
+  _AddressForm under(AddressPrefix prefix, {required bool mayGoDeeper}) => (
+    origin: prefix.origin,
+    start: decodedSegments(prefix.pathPrefix).map(fixed).toList(),
+    mayGoDeeper: mayGoDeeper,
+    end: end,
+  );
+  return switch (address.base) {
+    LiteralBase(:final prefix) => [under(prefix, mayGoDeeper: false)],
+    PinnedBase(:final within) => [
+      for (final prefix in within) under(prefix, mayGoDeeper: true),
+    ],
   };
-  return switch ((a.base, b.base)) {
-    (LiteralBase(prefix: final x), LiteralBase(prefix: final y)) =>
-      x.origin == y.origin &&
-          match([...under(x), ...filled(a)], [...under(y), ...filled(b)]),
-    // A pinned base may be any depth under its prefixes, so only what follows
-    // it is compared.
-    _ =>
-      match(filled(a), filled(b)) &&
-          prefixes(a).any((x) => prefixes(b).any((y) => x.origin == y.origin)),
-  };
+}
+
+/// Whether [a] and [b] could be filled in as one address, taking what differs
+/// only in case as one. A segment filled in later could be any text, but the
+/// id of a changed message is never the same as a fixed one.
+bool _couldBeOneAddress(PostAddress? a, PostAddress? b) =>
+    a != null &&
+    b != null &&
+    _formsOf(a).any((x) => _formsOf(b).any((y) => _formsMeet(x, y)));
+
+bool _formsMeet(_AddressForm a, _AddressForm b) {
+  if (a.origin != b.origin) return false;
+  int fewest(_AddressForm form) => form.start.length + form.end.length;
+  _AddressSegment? at(_AddressForm form, int i, int length) =>
+      i < form.start.length
+      ? form.start[i]
+      : i >= length - form.end.length
+      ? form.end[i - (length - form.end.length)]
+      : null; // between them, anything
+  bool fit(_AddressSegment? x, _AddressSegment? y) =>
+      x == null ||
+      y == null ||
+      (x.fixed != null && y.fixed != null
+          ? x.fixed == y.fixed
+          : !(x.fixed != null && y.namesChangedMessage) &&
+                !(y.fixed != null && x.namesChangedMessage));
+  // Past both at once, a longer address only adds segments either may have.
+  return Iterable<int>.generate(fewest(a) + fewest(b) + 1).any(
+    (length) =>
+        [a, b].every(
+          (form) => form.mayGoDeeper
+              ? length >= fewest(form)
+              : length == fewest(form),
+        ) &&
+        Iterable<int>.generate(length)
+            .every((i) => fit(at(a, i, length), at(b, i, length))),
+  );
 }
 
 /// Whether [a] and [b] hold the same names.

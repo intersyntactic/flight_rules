@@ -668,6 +668,136 @@ void main() {
       }
     });
 
+    test('a post reaches where cards are changed however its address is '
+        'split', () {
+      final post = PostShapeName.parse('odd_post')!;
+      final wide = PostShapeName.parse('wide')!;
+      final odd = PostShapeName.parse('odd')!;
+      Map<String, Object?> literal(String base) => {'literal': base};
+      Map<String, Object?> pinned(String within) => {
+        'pinned': 'serviceUrl',
+        'within': [within],
+      };
+      const changed = {'changedMessage': <String, Object?>{}};
+      Map<String, Object?> sentTo(
+        Map<String, Object?> json,
+        Map<String, Object?> base,
+        List<Object> segments,
+      ) => {
+        ...json,
+        'webRequests': {
+          ...json['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': base,
+            'segments': [
+              for (final segment in segments)
+                segment is String ? {'literal': segment} : segment,
+            ],
+          },
+        },
+      };
+      const channel = {'pinned': 'channel'};
+      for (final (why, postTo, changeAt, taken) in [
+        (
+          'a pinned base that holds less',
+          (pinned('https://slack.com/'), <Object>['api', 'chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'a pinned base that holds more',
+          (literal('https://slack.com/'), <Object>['api', 'chat.update']),
+          (pinned('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'both pinned, one holding more',
+          (pinned('https://slack.com/'), <Object>['api', 'chat.update']),
+          (pinned('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'both pinned, under places that never meet',
+          (pinned('https://slack.com/v1/'), <Object>['chat.update']),
+          (pinned('https://slack.com/v2/'), <Object>['chat.update']),
+          true,
+        ),
+        (
+          'a slash inside one segment',
+          (literal('https://slack.com/'), <Object>['api/chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'a byte-order mark before a segment',
+          (literal('https://slack.com/api/'), <Object>['\u{FEFF}chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          "Teams' own two addresses",
+          (
+            pinned('https://slack.com/'),
+            <Object>['v3', 'conversations', channel, 'activities'],
+          ),
+          (
+            pinned('https://slack.com/'),
+            <Object>['v3', 'conversations', channel, 'activities', changed],
+          ),
+          true,
+        ),
+        (
+          'a fixed word where the changed message is named',
+          (
+            literal('https://slack.com/'),
+            <Object>['issues', channel, 'comments'],
+          ),
+          (
+            literal('https://slack.com/'),
+            <Object>['issues', 'comments', changed],
+          ),
+          true,
+        ),
+        (
+          'a pinned value where the changed message is named',
+          (literal('https://slack.com/'), <Object>['comments', channel]),
+          (literal('https://slack.com/'), <Object>['comments', changed]),
+          false,
+        ),
+      ]) {
+        final also = {
+          post: shapeOf(sentTo(slackShapeJson(), postTo.$1, postTo.$2)),
+          // The card's own site, as its replacement's.
+          wide: shapeOf(
+            sentTo(slackCardShapeJson(), changeAt.$1, ['chat.postMessage']),
+          ),
+          odd: shapeOf(
+            sentTo(slackAnsweredCardShapeJson(), changeAt.$1, changeAt.$2),
+          ),
+        };
+        final card = cards(shape: wide, answeredShape: odd);
+        final posting = MayPost.of(
+          name: named('posts'),
+          where: const Anywhere(),
+          goesAs: GoesAsAccount(bot),
+          shape: post,
+          needsFirst: const NeedsNothingFirst(),
+        )!;
+        expect(tableOf([card], also: also), isNotNull, reason: why);
+        for (final rows in [
+          [card, posting],
+          [posting, card],
+        ]) {
+          expect(
+            tableOf(rows, also: also),
+            taken ? isNotNull : isNull,
+            reason: why,
+          );
+        }
+      }
+    });
+
     test('is not granted where its answered shape can not follow', () {
       // Both pin a service address; the answered shape takes only one of the
       // two places the card may go.
