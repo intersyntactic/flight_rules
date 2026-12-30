@@ -559,23 +559,19 @@ String? _decoded(String raw) {
   }
 }
 
-/// [prefix]'s segments, each decoded, to compare one row with another. Empty
-/// ones are left out, since some sites read `//` as `/`, and any leading
-/// byte-order mark is dropped, since some sites drop it. Every segment of a
-/// [PathPrefix] decodes.
+/// [prefix]'s segments, each decoded, to compare one row with another. An
+/// escaped `/` or `\` splits one, empty ones are left out and any leading
+/// byte-order mark is dropped, since some sites read them so. Every segment of
+/// a [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
   for (final raw in prefix.value.split('/'))
-    if (_withoutLeadingMarks(_keepingLeadingMark(raw, Uri.decodeComponent))
-        case final segment when segment.isNotEmpty)
-      segment,
-];
-
-/// The segments [text], one an address spells as fixed, could be read as by
-/// some site: split at each `/` and `\`, with no leading byte-order mark.
-List<String> segmentsReadFrom(String text) => [
-  for (final piece in text.split(RegExp(r'[/\\]')))
-    if (_withoutLeadingMarks(piece) case final segment when segment.isNotEmpty)
-      segment,
+    for (final piece in _keepingLeadingMark(
+      raw,
+      Uri.decodeComponent,
+    ).split(RegExp(r'[/\\]')))
+      if (_withoutLeadingMarks(piece) case final segment
+          when segment.isNotEmpty)
+        segment,
 ];
 
 /// Whether some path lies under both [a] and [b], one's segments starting

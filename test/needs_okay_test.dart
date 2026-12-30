@@ -736,6 +736,39 @@ void main() {
           false,
         ),
         (
+          'a slash that a pinned value could hold too',
+          (literal('https://slack.com/x/'), <Object>['a/b', 'm']),
+          (literal('https://slack.com/x/'), <Object>[channel, 'm']),
+          false,
+        ),
+        (
+          'an escaped slash in a base',
+          (literal('https://slack.com/api%2Fv1/'), <Object>['chat.update']),
+          (literal('https://slack.com/api/v1/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'an escaped backslash in a base',
+          (literal('https://slack.com/api%5Cv1/'), <Object>['chat.update']),
+          (literal('https://slack.com/api/v1/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'letters outside ASCII, which sites fold in more than one way',
+          (literal('https://slack.com/'), <Object>['\u{17F}end']),
+          (literal('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'more segments than any address needs',
+          (
+            literal('https://slack.com/'),
+            <Object>[for (var i = 0; i < 17; i++) 'a'],
+          ),
+          (literal('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
           "Teams' own two addresses",
           (
             pinned('https://slack.com/'),
@@ -795,6 +828,61 @@ void main() {
             reason: why,
           );
         }
+      }
+    });
+
+    test('no value holding a slash fills a segment of an address', () {
+      final odd = PostShapeName.parse('odd')!;
+      final json = slackShapeJson();
+      final shape = shapeOf({
+        ...json,
+        'webRequests': {
+          ...json['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': {'literal': 'https://slack.com/api/'},
+            'segments': [
+              {'pinned': 'channel'},
+              {'literal': 'messages'},
+            ],
+          },
+        },
+      });
+      final rules = RulesVersion(
+        entry,
+        tableOf(
+          [
+            MayPost.of(
+              name: named('posts'),
+              where: const Anywhere(),
+              goesAs: GoesAsAccount(bot),
+              shape: odd,
+              needsFirst: const NeedsNothingFirst(),
+            )!,
+          ],
+          also: {odd: shape},
+        )!,
+      );
+      for (final (channel, granted) in [
+        ('19:x@thread.tacv2;messageid=1', true),
+        ('a/b', false),
+        ('a\\b', false),
+        ('\u{FEFF}a', false),
+      ]) {
+        expect(
+          rules.postGrantFor(
+            at: (
+              address: at.address,
+              containingAddress: null,
+              postEndpoint: PostEndpoint.of(slackEndpoint.platform, {
+                ...slackEndpoint.pinMap,
+                pin('channel'): channel,
+              }),
+            ),
+          ),
+          granted ? isNotNull : isNull,
+          reason: channel,
+        );
       }
     });
 

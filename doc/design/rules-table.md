@@ -296,9 +296,13 @@ Each kind of row is its own class, named for what it grants:
   conversation. **It doesn't judge the words:** whoever posts the card first
   checks that the answered shape holds its content with the longest result it
   could end in, or the buttons could never be taken away.
-  A raw request may reach neither address, and no post row may post, as any
-  account, where cards are changed: either could rewrite a card before anyone
-  answers it. The change goes out under this same row and never needs an okay.
+  A raw request may reach neither address, and no post row may
+  post, as any account, where cards are changed: either could rewrite a card
+  before anyone answers it. For that check both addresses must be written
+  plainly, or the table is refused: fixed segments in printable ASCII with no
+  `/` or `\`, at most 16 segments, and at most 8 prefixes for a pinned base.
+  Nothing is granted, card or post, where a value that fills a segment of the
+  address holds a `/` or `\`. The change goes out under this same row and never needs an okay.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
   its own that no other row may name, or an agent's post could pass for a

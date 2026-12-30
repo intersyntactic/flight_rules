@@ -233,6 +233,24 @@ void main() {
       }
     });
 
+    test('when one escapes a slash the other writes', () {
+      for (final escaped in ['/r/a%2Fb/', '/r/a%5Cb/']) {
+        expect(
+          under(graph, escaped).sharesAnAddressWith(under(graph, '/r/a/b/c/')),
+          isTrue,
+          reason: escaped,
+        );
+        expect(
+          under(
+            graph,
+            escaped,
+          ).sharesAnAddressWith(matching(graph, '/r/a/b/{name}')),
+          isTrue,
+          reason: escaped,
+        );
+      }
+    });
+
     test('however many byte-order marks start a segment', () {
       const mark = '%EF%BB%BF';
       for (final a in ['', mark, '$mark$mark', '$mark$mark$mark']) {

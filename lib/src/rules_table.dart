@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
@@ -14,6 +16,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         OrdinaryPostShape,
         PinName,
         PinnedBase,
+        PinnedSegment,
         PostAddress,
         PostAsWebRequests,
         PostEndpoint,
@@ -40,8 +43,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart'
-    show decodedSegments, holdsABlank, prefixesMeet, segmentsReadFrom;
+import 'path_pattern.dart' show decodedSegments, holdsABlank, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 import 'settings_by_place.dart';
@@ -1713,28 +1715,6 @@ bool _onOneSite(PostAddress? card, PostAddress? answered) =>
       _ => false,
     };
 
-/// Whether one of [a] and [b] lets an agent post where the other changes its
-/// cards, as any account: such a post could name a waiting card and rewrite it
-/// before anyone answers.
-bool _wouldPostWhereCardsChange(
-  Rule a,
-  Rule b,
-  Map<PostShapeName, PostShape> shapes,
-) => switch ((a, b)) {
-  (MayPost(shape: final post), MayPostApprovalCard(:final answeredShape)) ||
-  (
-    MayPostApprovalCard(:final answeredShape),
-    MayPost(shape: final post),
-  ) => switch ((shapes[post], shapes[answeredShape])) {
-    (final posted?, final answered?) => _couldBeOneAddress(
-      _addressOf(posted),
-      _addressOf(answered),
-    ),
-    _ => false,
-  },
-  _ => false,
-};
-
 /// One segment an address may have: [fixed] text in lower case, or null for
 /// one filled in later, which [namesChangedMessage] when that is the id of the
 /// message being changed.
@@ -1750,38 +1730,61 @@ typedef _AddressForm = ({
 });
 
 /// Every form [address] may take: one for a literal base, and for a pinned one
-/// a form for each prefix it may lie under, at any depth.
-List<_AddressForm> _formsOf(PostAddress address) {
+/// a form for each prefix it may lie under, at any depth. Null when it isn't
+/// written plainly: a fixed segment that isn't printable ASCII or holds a `/`
+/// or `\`, which sites read in more than one way, or more segments or prefixes
+/// than any address needs.
+List<_AddressForm>? _formsOf(PostAddress address) {
+  final (prefixes, mayGoDeeper) = switch (address.base) {
+    LiteralBase(:final prefix) => ([prefix], false),
+    PinnedBase(:final within) => (within, true),
+  };
+  if (prefixes.length > _mostPrefixes ||
+      address.segments.length > _mostSegments) {
+    return null;
+  }
+  final starts = [
+    for (final prefix in prefixes) decodedSegments(prefix.pathPrefix),
+  ];
+  final plain = RegExp(r'^[ -.0-\[\]-~]+$'); // no `/`, `\` or non-ASCII
+  if (starts.any((start) => start.length > _mostSegments) ||
+      !starts.expand((start) => start).every(plain.hasMatch) ||
+      !address.segments.every(
+        (segment) => segment is! LiteralSegment || plain.hasMatch(segment.text),
+      )) {
+    return null;
+  }
   _AddressSegment fixed(String text) =>
       (fixed: text.toLowerCase(), namesChangedMessage: false);
   final end = [
     for (final segment in address.segments)
-      if (segment is LiteralSegment)
-        ...segmentsReadFrom(segment.text).map(fixed)
-      else
-        (fixed: null, namesChangedMessage: segment is ChangedMessageSegment),
+      segment is LiteralSegment
+          ? fixed(segment.text)
+          : (
+              fixed: null,
+              namesChangedMessage: segment is ChangedMessageSegment,
+            ),
   ];
-  _AddressForm under(AddressPrefix prefix, {required bool mayGoDeeper}) => (
-    origin: prefix.origin,
-    start: decodedSegments(prefix.pathPrefix).map(fixed).toList(),
-    mayGoDeeper: mayGoDeeper,
-    end: end,
-  );
-  return switch (address.base) {
-    LiteralBase(:final prefix) => [under(prefix, mayGoDeeper: false)],
-    PinnedBase(:final within) => [
-      for (final prefix in within) under(prefix, mayGoDeeper: true),
-    ],
-  };
+  return [
+    for (final (i, prefix) in prefixes.indexed)
+      (
+        origin: prefix.origin,
+        start: starts[i].map(fixed).toList(),
+        mayGoDeeper: mayGoDeeper,
+        end: end,
+      ),
+  ];
 }
 
-/// Whether [a] and [b] could be filled in as one address, taking what differs
-/// only in case as one. A segment filled in later could be any text, but the
+const _mostPrefixes = 8;
+const _mostSegments = 16;
+
+/// Whether two addresses, given as their [_formsOf], could be filled in as one,
+/// taking what differs only in case as one; true too when either isn't written
+/// plainly enough to tell. A segment filled in later could be any text, but the
 /// id of a changed message is never the same as a fixed one.
-bool _couldBeOneAddress(PostAddress? a, PostAddress? b) =>
-    a != null &&
-    b != null &&
-    _formsOf(a).any((x) => _formsOf(b).any((y) => _formsMeet(x, y)));
+bool _couldBeOneAddress(List<_AddressForm>? a, List<_AddressForm>? b) =>
+    a == null || b == null || a.any((x) => b.any((y) => _formsMeet(x, y)));
 
 bool _formsMeet(_AddressForm a, _AddressForm b) {
   if (a.origin != b.origin) return false;
@@ -1799,8 +1802,14 @@ bool _formsMeet(_AddressForm a, _AddressForm b) {
           ? x.fixed == y.fixed
           : !(x.fixed != null && y.namesChangedMessage) &&
                 !(y.fixed != null && x.namesChangedMessage));
-  // Past both at once, a longer address only adds segments either may have.
-  return Iterable<int>.generate(fewest(a) + fewest(b) + 1).any(
+  // Past the longer start and the longer end side by side, a longer address
+  // only adds segments either may have.
+  final int most = math.max(
+    math.max(fewest(a), fewest(b)),
+    math.max(a.start.length, b.start.length) +
+        math.max(a.end.length, b.end.length),
+  );
+  return Iterable<int>.generate(most + 1).any(
     (length) =>
         [a, b].every(
           (form) => form.mayGoDeeper
@@ -2044,7 +2053,43 @@ final class RulesTable {
             streamedIn.any((live) => _couldReadAsLive(shape, live)))
           name,
     };
+    // A post to the address that changes cards could rewrite a waiting one before
+    // anyone answers it, as any account.
+    final whereCardsChange = [
+      for (final name in {
+        for (final rule in byName.values)
+          if (rule is MayPostApprovalCard) rule.answeredShape,
+      })
+        if (postShapes[name] case final shape?)
+          if (_addressOf(shape) case final address?) _formsOf(address),
+    ];
+    final couldChangeCards = {
+      if (whereCardsChange.isNotEmpty)
+        for (final name in {
+          for (final rule in byName.values)
+            if (rule is MayPost) rule.shape,
+        })
+          if (postShapes[name] case final shape?)
+            if (_addressOf(shape) case final address?)
+              if (_formsOf(address) case final forms
+                  when whereCardsChange.any(
+                    (changed) => _couldBeOneAddress(forms, changed),
+                  ))
+                name,
+    };
     for (final (i, rule) in byName.values.indexed) {
+      if (rule is MayPost && couldChangeCards.contains(rule.shape)) {
+        return (
+          const {},
+          (rows) => JsonFieldException.at(
+            rows.element(i).named('allows').named('shape'),
+            const WantedPhrase(
+              'the name of a shape sent, by an address written plainly, to '
+              'where no approval card is changed',
+            ),
+          ),
+        );
+      }
       if (rule is MayPost && readAsLive.contains(rule.shape)) {
         return (
           const {},
@@ -2213,9 +2258,6 @@ final class RulesTable {
     }
     if (_wouldStreamPastAnOkay(other, rule, postShapes)) {
       return 'would stream words out before the okay a post needs beside row';
-    }
-    if (_wouldPostWhereCardsChange(other, rule, postShapes)) {
-      return 'would post where approval cards are changed beside row';
     }
     if (_couldGrantOnePost(other, rule, postShapes)) {
       return 'could grant the same post as row';
@@ -2887,7 +2929,8 @@ final class RulesVersion {
           final answered = rules.postShapes[answeredShape];
           return card != null &&
                   answered is AnsweredCardShape &&
-                  answered.admits(card.to)
+                  answered.admits(card.to) &&
+                  _fillsOneSegmentEach(answered, card.to)
               ? (card: card, answered: answered)
               : null;
         }
@@ -2950,6 +2993,20 @@ final class RulesVersion {
         : null;
   }
 
+  /// Whether each of [to]'s values that fills a segment of [shape]'s address
+  /// is one segment however a site reads it. With a `/` or `\` in it, a site
+  /// that decodes before it routes would see another address than the one the
+  /// table was judged by.
+  static bool _fillsOneSegmentEach(PostShape shape, PostEndpoint to) =>
+      _addressOf(shape)?.segments.every(
+        (segment) =>
+            segment is! PinnedSegment ||
+            !(to.pinMap[segment.name] ?? '').contains(
+              RegExp(r'[/\\]|^\u{FEFF}', unicode: true),
+            ),
+      ) ??
+      true;
+
   /// The grant of a [rule] whose shape is [_fitting], or null when [drawnIn]
   /// doesn't admit the endpoint's values or it has no account to go as.
   PostGrant<S>? _postGrant<S extends PostShape>(
@@ -2959,7 +3016,11 @@ final class RulesVersion {
     TrajectoryAddress? at,
   ) {
     final to = at?.postEndpoint;
-    if (to == null || !drawnIn.admitsPins(to.pinMap)) return null;
+    if (to == null ||
+        !drawnIn.admitsPins(to.pinMap) ||
+        !_fillsOneSegmentEach(drawnIn, to)) {
+      return null;
+    }
     final account = switch (goesAs) {
       GoesAsAccount(:final account) => account,
       GoesAsNobody() => null,
