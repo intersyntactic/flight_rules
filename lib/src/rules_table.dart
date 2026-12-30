@@ -1821,7 +1821,9 @@ enum RulesTableFormat {
 /// program for one trajectory. Someone on [people] could give every okay a
 /// row needs before its action goes. Every post row names a shape in
 /// [postShapes] for an agent's posts, every approval-card row a card shape,
-/// every notice row a notice shape and every stream row a live text shape. No stream row could cover a
+/// every notice row a notice shape and every stream row a live text shape.
+/// Beside a stream row, a post row's shape has a fixed field that tells its
+/// posts from the streamed words. No stream row could cover a
 /// trajectory whose posts need an okay, and no fetch or web-request row
 /// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
@@ -1848,11 +1850,12 @@ final class RulesTable {
   /// The table, or null when two of [rules] share a name, one names a person
   /// not on [people], two could grant one fetch, web request or creation from a
   /// built file, a row names a shape not in [postShapes] or of another kind
-  /// than its own, a row needs an okay no one on [people] could give, a stream
-  /// row could cover a trajectory whose posts need an okay, or a fetch or
-  /// web-request row could post past a shape; or when two post rows, two card
-  /// rows, two notice rows or two stream rows could cover one trajectory with shapes that fit
-  /// the same endpoints.
+  /// than its own, a post row names one with no fixed field that tells its
+  /// posts from a stream row's words, a row needs an okay no one on [people]
+  /// could give, a stream row could cover a trajectory whose posts need an
+  /// okay, or a fetch or web-request row could post past a shape; or when two
+  /// post rows, two card rows, two notice rows or two stream rows could cover
+  /// one trajectory with shapes that fit the same endpoints.
   static RulesTable? of({
     required ModelAndAccount startingModel,
     required AskWhetherToGoOnText askWhetherToGoOn,

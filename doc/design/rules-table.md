@@ -304,10 +304,12 @@ Each kind of row is its own class, named for what it grants:
   kind of its own that no other row may name: it has one place, for the text,
   and is handed to the pinned conversation, never sent as web requests, since
   each request would create a message and none could be withdrawn. A post must be told from streamed
-  words too, or it would read as text about to be replaced. So beside a stream
-  row, a post shape of the same platform and driver needs a fixed field whose
-  value differs from the live shape's, as xflow's `kind` is `posted` or
-  `liveText`. It must be at the top of the body and in every message.
+  words too, or it would read as text about to be replaced. So beside any stream
+  row, wherever each row applies, a shape that a post row names needs a field
+  that is fixed in both shapes, to different values, as xflow's `kind` is
+  `posted` or `liveText`. The field is at the top of both bodies. This holds
+  for shapes of the same platform and driver, both sent to a pinned
+  conversation.
   Text goes out before anyone sees
   the whole answer and can't wait for a person, so a table is refused when a
   stream row and a `MayPost` row needing an okay could cover one trajectory
