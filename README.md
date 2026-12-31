@@ -389,6 +389,8 @@ them.
   card or a notice, as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
+  Beside a card row a fetch by any pattern counts, blank or not, since it could
+  return the card with its buttons' secrets.
 
 ## The makeup
 

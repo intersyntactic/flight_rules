@@ -1550,7 +1550,10 @@ bool _wouldPostPastAShape(
   Rule b,
   Map<PostShapeName, PostShape> shapes,
 ) {
-  bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
+  bool past(Rule raw, Rule post) => switch ((
+    _rawReach(raw, exactToo: post is MayPostApprovalCard),
+    _drawnIn(post),
+  )) {
     (
       (goesAs: final rawAs, :final reachesUnder)?,
       (goesAs: final postAs, :final drawnIn, :final guardsAnOkay)?,
@@ -1567,12 +1570,14 @@ bool _wouldPostPastAShape(
 /// Whom the requests [rule] lets a tool make go as, and whether one could
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
-/// send a message by PUT. A fetch by a pattern with no blank doesn't: it reads
-/// one address the row spells, and a tool chooses only among the words the row
-/// lists for a query option.
+/// send a message by PUT. A fetch by a pattern with no blank counts only when
+/// [exactToo]: it reads one address the row spells, where a tool can say nothing
+/// but the words the row lists, yet that address may return a card with its
+/// buttons' secrets.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
-  Rule rule,
-) => switch (rule) {
+  Rule rule, {
+  required bool exactToo,
+}) => switch (rule) {
   MayMakeWebRequests(
     grant: GrantToMakeWebRequests(
       to: ToAddressesUnder(:final prefix),
@@ -1604,7 +1609,7 @@ bool _wouldPostPastAShape(
       reachesUnder: (other) =>
           other.origin == origin &&
           patterns
-              .where(holdsABlank)
+              .where((path) => exactToo || holdsABlank(path))
               .any((path) => path.reachesUnder(other.pathPrefix)),
     ),
   // Going as nobody, so never as an account that could post.

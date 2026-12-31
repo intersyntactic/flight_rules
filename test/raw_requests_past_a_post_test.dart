@@ -293,23 +293,51 @@ void main() {
     }
   });
 
-  test('a fetch by a pattern with no blank is allowed: it reads one address '
-      'the row spells', () {
-    for (final row in [posts('slack'), cards, gated]) {
-      expect(
-        tableOf([
-          fetchesMatching(['/api/rooms/C1/history']),
-          row,
-        ]),
-        isNotNull,
-      );
+  test('beside a card row a fetch by a pattern with no blank counts too, since '
+      'it may return the card with its secrets', () {
+    for (final goesAs in [bot, other]) {
+      for (final path in ['/api/rooms/C1/history', '/changes/C1']) {
+        refusedEitherWay(
+          fetchesMatching([path], goesAs: goesAs),
+          cards,
+          '$path as $goesAs',
+        );
+      }
     }
     refusedEitherWay(
-      fetchesMatching(['/api/rooms/C1/history', '/api/{name}']),
-      gated,
-      'beside a pattern with one',
+      fetchesMatching(['/files/a', '/api/rooms/C1/history']),
+      cards,
+      'one pattern of two',
+    );
+    expect(
+      tableOf([
+        fetchesMatching(['/files/a']),
+        cards,
+      ]),
+      isNotNull,
+      reason: 'elsewhere on the site',
     );
   });
+
+  test(
+    'beside a post row it is allowed: it reads one address the row spells',
+    () {
+      for (final row in [posts('slack'), gated]) {
+        expect(
+          tableOf([
+            fetchesMatching(['/api/rooms/C1/history']),
+            row,
+          ]),
+          isNotNull,
+        );
+      }
+      refusedEitherWay(
+        fetchesMatching(['/api/rooms/C1/history', '/api/{name}']),
+        gated,
+        'beside a pattern with one',
+      );
+    },
+  );
 
   test('allowed as another account beside an ungated post, or elsewhere', () {
     for (final (why, rows) in [

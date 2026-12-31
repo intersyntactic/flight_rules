@@ -264,7 +264,7 @@ Each kind of row is its own class, named for what it grants:
   shape's base, since an API has other ways to post than the one it names. A
   blank counts because the agent chooses its text, up to 255 characters, and
   some sites act on a plain read. A fetch by a pattern with no blank is
-  allowed: it reads the one address the row spells, and its options take only
+  allowed, except beside a card row: it reads the one address the row spells, and its options take only
   listed words.
 - What holds a post to its conversation is who writes the message (Nick, 29 Dec
   2026). The connector hands back only what goes in the places a shape names;
@@ -285,8 +285,10 @@ Each kind of row is its own class, named for what it grants:
   account, that returns raw messages from a conversation where cards are
   posted: the agent would read the secret in the approve button. It approves
   nothing alone, since a press must also arrive as a listed person's. The
-  reader refuses the rows above, but not a fetch by a pattern with no blank,
-  since it can't tell whether the one address it spells returns messages.
+  reader refuses the rows above, and here a fetch by a pattern with no blank
+  too, whatever account it goes as, when it reaches the API the card is posted
+  or changed through. It can't see another host that returns the same messages,
+  as Microsoft Graph may for Teams, so whoever signs the table checks for one.
   `answeredShape` names what replaces the card once it is answered, for everyone
   (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
   that could never be finished: its buttons would stay. It names an
