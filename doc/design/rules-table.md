@@ -299,8 +299,8 @@ Each kind of row is its own class, named for what it grants:
   A raw request may reach neither address, and no post row may
   post, as any account, where cards are changed: either could rewrite a card
   before anyone answers it. For that check both addresses must be written
-  plainly, or the table is refused: fixed segments in printable ASCII with no
-  `/` or `\`, at most 16 segments, and at most 8 prefixes for a pinned base.
+  plainly, or the table is refused: fixed segments in printable ASCII with no `/`,
+  `\`, `?` or `#`, at most 16 segments, and at most 8 prefixes for a pinned base.
   Nothing is granted, card or post, where a value that fills a segment of the
   address holds a `/`, `\`, `?` or `#`. The change goes out under this same row and never needs an okay.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
@@ -433,7 +433,10 @@ the agent quoting it.
 
 A name is at most 64 characters. An answered approval card says who answered
 it, so a layout with room for 64 can finish a card whoever answers. Without a
-limit, one long name could leave a card with its buttons for good.
+limit, one long name could leave a card with its buttons for good. A layout's
+own limit counts what escaping and wrapping add, and each hyphen is shown as a
+space, a place to wrap. So test a layout with 64 characters that are mostly
+hyphens, not with 64 letters.
 
 ```
 people:

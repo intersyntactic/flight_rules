@@ -635,6 +635,9 @@ void main() {
         ('https://slack.com/api/', ['chat.update'], false),
         ('https://slack.com/', ['api', 'chat.update'], false),
         ('https://slack.com/API/', ['Chat.Update'], false),
+        ('https://slack.com/api/', ['chat.update?x'], false),
+        ('https://slack.com/api/', ['chat.update#x'], false),
+        ('https://slack.com/api/chat.update%3Fx/', ['y'], false),
         ('https://slack.com/api/', ['chat.postMessage'], true),
         ('https://slack.com/api/', ['chat.update', 'x'], true),
         ('https://slack.example/api/', ['chat.update'], true),
@@ -938,6 +941,10 @@ void main() {
       );
       expect(granted('https://slack.com/a/'), isNotNull);
       expect(granted('https://slack.com/b/'), isNull);
+      expect(granted('https://slack.com/a/b/'), isNotNull);
+      for (final cut in ['%3F', '%23']) {
+        expect(granted('https://slack.com/a/b${cut}x/'), isNull, reason: cut);
+      }
     });
 
     test('may be posted beside a post row that needs an okay', () {

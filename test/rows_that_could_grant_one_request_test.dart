@@ -240,7 +240,7 @@ void main() {
     });
 
     test('when one escapes a slash the other writes', () {
-      for (final escaped in ['/r/a%2Fb/', '/r/a%5Cb/']) {
+      for (final escaped in ['/r/a%2Fb/', '/r/a%5Cb/', '/r/a%5C.%5Cb/']) {
         expect(
           under(graph, escaped).sharesAnAddressWith(under(graph, '/r/a/b/c/')),
           isTrue,

@@ -560,7 +560,7 @@ String? _decoded(String raw) {
 }
 
 /// [prefix]'s segments, each decoded, to compare one row with another. An
-/// escaped `/` or `\` splits one, empty ones are left out and any leading
+/// escaped `/` or `\` splits one, empty ones and `.` are left out and any leading
 /// byte-order mark is dropped, since some sites read them so. Every segment of
 /// a [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
@@ -569,8 +569,9 @@ List<String> decodedSegments(PathPrefix prefix) => [
       raw,
       Uri.decodeComponent,
     ).split(RegExp(r'[/\\]')))
+      // wire-ok: `.` is a path's own word for the same place.
       if (_withoutLeadingMarks(piece) case final segment
-          when segment.isNotEmpty)
+          when segment.isNotEmpty && segment != '.')
         segment,
 ];
 

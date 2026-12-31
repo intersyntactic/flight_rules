@@ -1731,8 +1731,8 @@ typedef _AddressForm = ({
 
 /// Every form [address] may take: one for a literal base, and for a pinned one
 /// a form for each prefix it may lie under, at any depth. Null when it isn't
-/// written plainly: a fixed segment that isn't printable ASCII or holds a `/`
-/// or `\`, which sites read in more than one way, or more segments or prefixes
+/// written plainly: a fixed segment that isn't printable ASCII or holds a `/`,
+/// `\`, `?` or `#`, which sites read in more than one way, or more segments or prefixes
 /// than any address needs.
 List<_AddressForm>? _formsOf(PostAddress address) {
   final (prefixes, mayGoDeeper) = switch (address.base) {
@@ -1746,7 +1746,9 @@ List<_AddressForm>? _formsOf(PostAddress address) {
   final starts = [
     for (final prefix in prefixes) decodedSegments(prefix.pathPrefix),
   ];
-  final plain = RegExp(r'^[ -.0-\[\]-~]+$'); // no `/`, `\` or non-ASCII
+  final plain = RegExp(
+    r'^[ -"$-.0->@-\[\]-~]+$',
+  ); // no `/`, `\`, `?`, `#` or non-ASCII
   if (starts.any((start) => start.length > _mostSegments) ||
       !starts.expand((start) => start).every(plain.hasMatch) ||
       !address.segments.every(
@@ -2400,7 +2402,8 @@ final class RulesTable {
   final AskWhetherToGoOnText askWhetherToGoOn;
 
   /// The most characters a person's name may have. An answered card says who
-  /// answered it, so a layout with room for this many holds anyone's name.
+  /// answered it, so a layout with room for this many holds anyone's name. A
+  /// layout's own limit counts what escaping and wrapping add as well.
   static const longestPersonName = 64;
 
   /// Each person, with every account that is theirs.
@@ -3017,15 +3020,22 @@ final class RulesVersion {
   /// is one segment however a site reads it. With a `/`, `\`, `?` or `#` in it, a site
   /// that decodes before it routes would see another address than the one the
   /// table was judged by.
-  static bool _fillsOneSegmentEach(PostShape shape, PostEndpoint to) =>
-      _addressOf(shape)?.segments.every(
-        (segment) =>
-            segment is! PinnedSegment ||
-            !(to.pinMap[segment.name] ?? '').contains(
-              RegExp(r'[/\\?#]|^\u{FEFF}', unicode: true),
-            ),
-      ) ??
-      true;
+  static bool _fillsOneSegmentEach(PostShape shape, PostEndpoint to) {
+    final address = _addressOf(shape);
+    if (address == null) return true;
+    // A pinned base may be any depth, so only what ends a path matters there.
+    if (address.base case PinnedBase(:final name)
+        when RegExp('%3F|%23').hasMatch(to.pinMap[name] ?? '')) {
+      return false;
+    }
+    return address.segments.every(
+      (segment) =>
+          segment is! PinnedSegment ||
+          !(to.pinMap[segment.name] ?? '').contains(
+            RegExp(r'[/\\?#]|^\u{FEFF}', unicode: true),
+          ),
+    );
+  }
 
   /// The grant of a [rule] whose shape is [_fitting], or null when [drawnIn]
   /// doesn't admit the endpoint's values or it has no account to go as.
