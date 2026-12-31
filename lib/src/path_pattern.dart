@@ -569,8 +569,8 @@ List<String> decodedSegments(PathPrefix prefix) => [
       raw,
       Uri.decodeComponent,
     ).split(RegExp(r'[/\\]')))
-      // wire-ok: `.` is a path's own word for the same place.
       if (_withoutLeadingMarks(piece) case final segment
+          // wire-ok: `.` is a path's own word for the same place.
           when segment.isNotEmpty && segment != '.')
         segment,
 ];
