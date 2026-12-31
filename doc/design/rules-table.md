@@ -264,7 +264,7 @@ Each kind of row is its own class, named for what it grants:
   shape's base, since an API has other ways to post than the one it names. A
   blank counts because the agent chooses its text, up to 255 characters, and
   some sites act on a plain read. A fetch by a pattern with no blank is
-  allowed: it reads the one address the row spells, and its options take only
+  allowed, except beside a card row: it reads the one address the row spells, and its options take only
   listed words.
 - What holds a post to its conversation is who writes the message (Nick, 29 Dec
   2026). The connector hands back only what goes in the places a shape names;
@@ -273,7 +273,7 @@ Each kind of row is its own class, named for what it grants:
   the approval card, and the connector is trusted to post those words. Whoever
   signs a shape checks that every field saying where a message goes, who it is
   from or what kind it is, is fixed or pinned, never a place.
-- `MayPostApprovalCard(goesAs, shape)`: the trajectory's own conversation
+- `MayPostApprovalCard(goesAs, shape, answeredShape)`: the trajectory's own conversation
   may be shown a card asking a person to okay an action another row covers.
   `shape` names a card shape, which a `MayPost` row can't, and this row
   can't name any other. It is its own kind so that it has no `needsFirst`
@@ -285,8 +285,26 @@ Each kind of row is its own class, named for what it grants:
   account, that returns raw messages from a conversation where cards are
   posted: the agent would read the secret in the approve button. It approves
   nothing alone, since a press must also arrive as a listed person's. The
-  reader refuses the rows above, but not a fetch by a pattern with no blank,
-  since it can't tell whether the one address it spells returns messages.
+  reader refuses the rows above, and here a fetch by a pattern with no blank
+  too, whatever account it goes as, when it reaches the API the card is posted
+  or changed through. It can't see another host that returns the same messages,
+  as Microsoft Graph may for Teams, so whoever signs the table checks for one.
+  `answeredShape` names what replaces the card once it is answered, for everyone
+  (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
+  that could never be finished: its buttons would stay. It names an
+  answered-card shape, a kind no other field may name, of the card's own
+  platform, driver and site, that accounts for every pin the card has.
+  `approvalCardGrantFor` answers with both shapes, and only where both admit the
+  conversation. **It doesn't judge the words:** whoever posts the card first
+  checks that the answered shape holds its content with the longest result it
+  could end in, or the buttons could never be taken away.
+  A raw request may reach neither address, and no post row may
+  post, as any account, where cards are changed: either could rewrite a card
+  before anyone answers it. For that check both addresses must be written
+  plainly, or the table is refused: fixed segments in printable ASCII with no `/`,
+  `\`, `?` or `#`, at most 16 segments, and at most 8 prefixes for a pinned base.
+  Nothing is granted, card or post, where a value that fills a segment of the
+  address holds a `/`, `\`, `?` or `#`. The change goes out under this same row and never needs an okay.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
   its own that no other row may name, or an agent's post could pass for a
@@ -414,6 +432,13 @@ an exact text, so the flight director must tie it to that text by content, not b
 the agent quoting it.
 
 ## The people list
+
+A name is at most 64 characters. An answered approval card says who answered
+it, so a layout with room for 64 can finish a card whoever answers. Without a
+limit, one long name could leave a card with its buttons for good. A layout's
+own limit counts what escaping and wrapping add, and each hyphen is shown as a
+space, a place to wrap. So test a layout with 64 letters, and with 64
+characters that are letters and hyphens in turn, `a-a-a-…`.
 
 ```
 people:

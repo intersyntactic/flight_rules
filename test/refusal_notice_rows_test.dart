@@ -22,6 +22,7 @@ void main() {
     notice: slackNoticeShape,
     named('post'): slackShape,
     named('card'): slackCardShape,
+    named('answered'): slackAnsweredCardShape,
     named('live'): shapeOf(xflowShapeJson('live')),
   };
   final channel = AddressInExternalSystem.parse('slack:C123')!;
@@ -122,6 +123,7 @@ void main() {
         where: const Anywhere(),
         goesAs: bot,
         shape: notice,
+        answeredShape: named('answered'),
       )!,
       MayStream.of(
         name: RuleName.parse('streams')!,

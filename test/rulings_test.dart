@@ -2,7 +2,8 @@ import 'package:checked_json/checked_json.dart';
 
 import 'dart:convert';
 
-import 'package:is_action_vocabulary/is_action_vocabulary.dart' show RunAction;
+import 'package:is_action_vocabulary/is_action_vocabulary.dart'
+    show ChangeClosedApprovalCardAction, RunAction;
 import 'package:is_flight_rules/is_flight_rules.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
@@ -176,6 +177,16 @@ void main() {
         jsonEncode(json),
       );
     }
+  });
+
+  test('changing an answered card blocks nothing, since repeating it changes '
+      'nothing more', () {
+    expect(
+      WhatAnActionChanges.of(
+        ChangeClosedApprovalCardAction(cardProposal: id('a')),
+      ),
+      isEmpty,
+    );
   });
 
   test('a run changes its program and anything', () {

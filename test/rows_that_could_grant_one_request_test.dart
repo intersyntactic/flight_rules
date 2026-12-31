@@ -233,6 +233,39 @@ void main() {
       }
     });
 
+    test(
+      'and no pattern holds what a prefix is split or cut at, or a dot segment',
+      () {
+        for (final raw in [
+          '/r/a%5Cb/{name}',
+          '/r/{name}%5Cb/{name}',
+          '/r/%EF%BB%BF./{name}',
+          '/r/%EF%BB%BF../{name}',
+          '/r/a%23b/{name}',
+        ]) {
+          expect(PathPattern.parse(raw), isNull, reason: raw);
+        }
+      },
+    );
+
+    test('when one escapes a slash the other writes', () {
+      for (final escaped in ['/r/a%2Fb/', '/r/a%5Cb/', '/r/a%5C.%5Cb/']) {
+        expect(
+          under(graph, escaped).sharesAnAddressWith(under(graph, '/r/a/b/c/')),
+          isTrue,
+          reason: escaped,
+        );
+        expect(
+          under(
+            graph,
+            escaped,
+          ).sharesAnAddressWith(matching(graph, '/r/a/b/{name}')),
+          isTrue,
+          reason: escaped,
+        );
+      }
+    });
+
     test('however many byte-order marks start a segment', () {
       const mark = '%EF%BB%BF';
       for (final a in ['', mark, '$mark$mark', '$mark$mark$mark']) {

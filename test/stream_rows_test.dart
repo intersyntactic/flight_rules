@@ -25,6 +25,7 @@ void main() {
       shapeNamed(kind): shapeOf(xflowShapeJson(kind)),
     slack: slackShape,
     shapeNamed('card'): slackCardShape,
+    shapeNamed('answered'): slackAnsweredCardShape,
   };
   final margin = AddressInExternalSystem.parse('xflow:margin-1')!;
   final otherMargin = AddressInExternalSystem.parse('xflow:margin-2')!;
@@ -175,6 +176,7 @@ void main() {
         where: const Anywhere(),
         goesAs: GoesAsAccount(bot),
         shape: shape,
+        answeredShape: shapeNamed('answered'),
       )!,
       _ => streams(shape: shape),
     };

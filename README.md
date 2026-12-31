@@ -129,7 +129,8 @@ it and the version, so the logbook can say why something was allowed:
 - `RulesTable.fromJson` refuses a file holding a row nothing acts on yet: a
   `MayPostApprovalCard`, a `MayPostRefusalNotice` or a `MaySendToMission`.
   `RulesTable.of`, for tables built in Dart, takes them.
-- `approvalCardGrantFor`: the card shape and account to ask in, or null
+- `approvalCardGrantFor`: the card shape and account to ask in, with the shape
+  that replaces the card once it is answered, or null
   when no card can be posted to this trajectory's conversation.
 - `streamGrantFor`: the shape and account a model call's text may stream
   in and as, or null.
@@ -223,6 +224,8 @@ them.
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
+  A folder with `#` in its name, such as `C#`, can't be spelled in a pattern, and
+  two prefix rows that differ only after one clash. Name it by its item id.
 - `savesToFile`: a fetch grant may add
   `"savesToFile": {"mostBytes": <1 to 16 MiB>}`, is_web_request_vocabulary's
   `SavesBodyToFile`. A fetch then saves the body to a file the trajectory
@@ -388,6 +391,8 @@ them.
   card or a notice, as the same account, or as any account when the row is a
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
+  Beside a card row a fetch by any pattern counts, blank or not, since it could
+  return the card with its buttons' secrets.
 
 ## The makeup
 

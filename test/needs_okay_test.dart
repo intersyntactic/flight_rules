@@ -33,6 +33,7 @@ void main() {
   });
   final slack = PostShapeName.parse('slack')!;
   final card = PostShapeName.parse('slack_card')!;
+  final answeredCard = PostShapeName.parse('answered_card')!;
   final graph = Origin.parse('https://graph.example')!;
   final underApi = AddressPrefix.of(graph, PathPrefix.parse('/api/')!);
   final inApi = WebPath.parse('/api/x')!;
@@ -63,12 +64,14 @@ void main() {
   MayPostApprovalCard cards({
     String name = 'cards',
     PostShapeName? shape,
+    PostShapeName? answeredShape,
     Where where = const Anywhere(),
   }) => MayPostApprovalCard.of(
     name: named(name),
     where: where,
     goesAs: GoesAsAccount(bot),
     shape: shape ?? card,
+    answeredShape: answeredShape ?? answeredCard,
   )!;
 
   /// One row of each kind that may need an okay, needing [needs], and the
@@ -196,17 +199,25 @@ void main() {
         ),
       };
 
-  RulesTable? tableOf(Iterable<Rule> rows, {PersonAccounts? people}) =>
-      RulesTable.of(
-        startingModel: ModelAndAccount(
-          account: Account.parse('claude-team')!,
-          model: ModelName.parse('claude-opus-5-5')!,
-        ),
-        askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
-        people: people ?? threePeople,
-        postShapes: {slack: slackShape, card: slackCardShape},
-        rules: rows,
-      );
+  RulesTable? tableOf(
+    Iterable<Rule> rows, {
+    PersonAccounts? people,
+    Map<PostShapeName, PostShape> also = const {},
+  }) => RulesTable.of(
+    startingModel: ModelAndAccount(
+      account: Account.parse('claude-team')!,
+      model: ModelName.parse('claude-opus-5-5')!,
+    ),
+    askWhetherToGoOn: AskWhetherToGoOnText.parse('Go on? {rounds}')!,
+    people: people ?? threePeople,
+    postShapes: {
+      slack: slackShape,
+      card: slackCardShape,
+      answeredCard: slackAnsweredCardShape,
+      ...also,
+    },
+    rules: rows,
+  );
   RulesTable read(Map<String, Object?> json) =>
       RulesTable.fromJson(JsonObject.decode(jsonEncode(json)));
   Map<String, Object?> plain(RulesTable table) =>
@@ -419,7 +430,522 @@ void main() {
     }) => RulesVersion(
       entry,
       tableOf(rows)!,
-    ).approvalCardGrantFor(at: from ?? at);
+    ).approvalCardGrantFor(at: from ?? at)?.card;
+
+    test('comes with the shape that replaces it once it is answered', () {
+      final answer = RulesVersion(
+        entry,
+        tableOf([cards()])!,
+      ).approvalCardGrantFor(at: at)!;
+      expect(answer.answered, slackAnsweredCardShape);
+    });
+
+    test('is refused beside any shape but an answered card of its own '
+        'conversation', () {
+      final odd = PostShapeName.parse('odd')!;
+      RulesTable? having(PostShape shape) =>
+          tableOf([cards(answeredShape: odd)], also: {odd: shape});
+      final json = slackAnsweredCardShapeJson();
+      expect(having(shapeOf(json)), isNotNull);
+      for (final (why, shape) in [
+        ('a post', slackShape),
+        ('the card itself', slackCardShape),
+        ('a notice', slackNoticeShape),
+        ('live text', shapeOf(xflowShapeJson('live'))),
+        ('another platform', shapeOf({...json, 'platform': 'teams'})),
+        ('another driver', shapeOf({...json, 'driver': 'other-driver'})),
+        (
+          'another site',
+          shapeOf(
+            slackAnsweredCardShapeJson(base: 'https://eu.slack.com/api/'),
+          ),
+        ),
+        (
+          'a pin it forgets',
+          shapeOf(slackAnsweredCardShapeJson(pinsNotUsed: const [])),
+        ),
+        (
+          'a pin the card has none of',
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pinsNotUsed: const ['thread_ts', 'team'],
+            ),
+          ),
+        ),
+      ]) {
+        expect(having(shape), isNull, reason: why);
+      }
+      expect(tableOf([cards(answeredShape: odd)]), isNull, reason: 'not held');
+      expect(
+        having(
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pins: const ['channel', 'thread_ts'],
+              pinsNotUsed: const [],
+            ),
+          ),
+        ),
+        isNotNull,
+        reason: 'uses every pin',
+      );
+    });
+
+    test('names its answered shape in the file, which no other row may', () {
+      final json = cards().toJson();
+      expect(json.object('allows'), {
+        'kind': 'postApprovalCard',
+        'goesAs': {'kind': 'account', 'account': bot.name},
+        'shape': card.value,
+        'answeredShape': answeredCard.value,
+      });
+      expect(
+        () => Rule.fromJson(
+          JsonObject.of({
+            ...json,
+            'allows': {...json.object('allows')}..remove('answeredShape'),
+          }),
+        ),
+        refusedAt('answeredShape'),
+      );
+      expect(tableOf([cards(shape: answeredCard)]), isNull);
+      expect(
+        tableOf([
+          MayPost.of(
+            name: named('posts'),
+            where: const Anywhere(),
+            goesAs: GoesAsAccount(bot),
+            shape: answeredCard,
+            needsFirst: const NeedsNothingFirst(),
+          )!,
+        ]),
+        isNull,
+      );
+    });
+
+    test('is refused when only one of its shapes goes to a pinned site, or '
+        'they pin it by other names', () {
+      final wide = PostShapeName.parse('wide')!;
+      final odd = PostShapeName.parse('odd')!;
+      Map<String, Object?> pinnedAt(Map<String, Object?> json, String name) {
+        final web =
+            json['webRequests']!
+                as Map<String, Object?>; // cast-ok: a shape's own JSON
+        final address =
+            web['address']! as Map<String, Object?>; // cast-ok: as above
+        return {
+          ...json,
+          'webRequests': {
+            ...web,
+            'address': {
+              ...address,
+              'base': {
+                'pinned': name,
+                'within': ['https://slack.com/'],
+              },
+            },
+          },
+        };
+      }
+
+      RulesTable? having(PostShape cardShape, PostShape answered) => tableOf(
+        [cards(shape: wide, answeredShape: odd)],
+        also: {wide: cardShape, odd: answered},
+      );
+      final pinnedCard = shapeOf(pinnedAt(slackCardShapeJson(), 'serviceUrl'));
+      expect(
+        having(
+          pinnedCard,
+          shapeOf(pinnedAt(slackAnsweredCardShapeJson(), 'serviceUrl')),
+        ),
+        isNotNull,
+      );
+      expect(
+        having(
+          pinnedCard,
+          shapeOf(
+            slackAnsweredCardShapeJson(
+              pinsNotUsed: const ['thread_ts', 'serviceUrl'],
+            ),
+          ),
+        ),
+        isNull,
+        reason: 'a fixed site for a card that went to a pinned one',
+      );
+      // The card pins both names, one of them as its site.
+      final json = pinnedAt(slackCardShapeJson(), 'serviceUrl');
+      final kind =
+          json['approvalCard']!
+              as Map<String, Object?>; // cast-ok: a shape's own JSON
+      final body = kind['body']! as Map<String, Object?>; // cast-ok: as above
+      final cardOfBoth = shapeOf({
+        ...json,
+        'approvalCard': {
+          ...kind,
+          'body': {
+            'object': {
+              ...body['object']! as Map<String, Object?>, // cast-ok: as above
+              'other': {'pinned': 'otherUrl'},
+            },
+          },
+        },
+      });
+      for (final (site, unused, taken) in [
+        ('serviceUrl', 'otherUrl', true),
+        ('otherUrl', 'serviceUrl', false),
+      ]) {
+        expect(
+          having(
+            cardOfBoth,
+            shapeOf(
+              pinnedAt(
+                slackAnsweredCardShapeJson(pinsNotUsed: ['thread_ts', unused]),
+                site,
+              ),
+            ),
+          ),
+          taken ? isNotNull : isNull,
+          reason: 'its site is $site',
+        );
+      }
+    });
+
+    test('is refused beside a post row that posts where cards are changed', () {
+      final odd = PostShapeName.parse('odd')!;
+      PostShape posting(Object base, List<String> segments) => shapeOf({
+        ...slackShapeJson(),
+        'webRequests': {
+          ...slackShapeJson()['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': base is String ? {'literal': base} : base,
+            'segments': [
+              for (final segment in segments) {'literal': segment},
+            ],
+          },
+        },
+      });
+      final post = MayPost.of(
+        name: named('posts'),
+        where: const Anywhere(),
+        goesAs: GoesAsAccount(Account.parse('another-bot')!),
+        shape: odd,
+        needsFirst: const NeedsNothingFirst(),
+      )!;
+      for (final (base, segments, taken) in [
+        ('https://slack.com/api/', ['chat.update'], false),
+        ('https://slack.com/', ['api', 'chat.update'], false),
+        ('https://slack.com/API/', ['Chat.Update'], false),
+        ('https://slack.com/api/', ['chat.update?x'], false),
+        ('https://slack.com/api/', ['chat.update#x'], false),
+        ('https://slack.com/api/chat.update%3Fx/', ['y'], false),
+        ('https://slack.com/api/', ['chat.postMessage'], true),
+        ('https://slack.com/api/', ['chat.update', 'x'], true),
+        ('https://slack.example/api/', ['chat.update'], true),
+        (
+          {
+            'pinned': 'serviceUrl',
+            'within': ['https://slack.com/'],
+          },
+          ['chat.update'],
+          false,
+        ),
+        (
+          {
+            'pinned': 'serviceUrl',
+            'within': ['https://slack.example/'],
+          },
+          ['chat.update'],
+          true,
+        ),
+      ]) {
+        for (final rows in [
+          [cards(), post],
+          [post, cards()],
+        ]) {
+          expect(
+            tableOf(rows, also: {odd: posting(base, segments)}),
+            taken ? isNotNull : isNull,
+            reason: '$base $segments',
+          );
+        }
+      }
+    });
+
+    test('a post reaches where cards are changed however its address is '
+        'split', () {
+      final post = PostShapeName.parse('odd_post')!;
+      final wide = PostShapeName.parse('wide')!;
+      final odd = PostShapeName.parse('odd')!;
+      Map<String, Object?> literal(String base) => {'literal': base};
+      Map<String, Object?> pinned(String within) => {
+        'pinned': 'serviceUrl',
+        'within': [within],
+      };
+      const changed = {'changedMessage': <String, Object?>{}};
+      Map<String, Object?> sentTo(
+        Map<String, Object?> json,
+        Map<String, Object?> base,
+        List<Object> segments,
+      ) => {
+        ...json,
+        'webRequests': {
+          ...json['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': base,
+            'segments': [
+              for (final segment in segments)
+                segment is String ? {'literal': segment} : segment,
+            ],
+          },
+        },
+      };
+      const channel = {'pinned': 'channel'};
+      for (final (why, postTo, changeAt, taken) in [
+        (
+          'a pinned base that holds less',
+          (pinned('https://slack.com/'), <Object>['api', 'chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'a pinned base that holds more',
+          (literal('https://slack.com/'), <Object>['api', 'chat.update']),
+          (pinned('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'both pinned, one holding more',
+          (pinned('https://slack.com/'), <Object>['api', 'chat.update']),
+          (pinned('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'both pinned, under places that never meet',
+          (pinned('https://slack.com/v1/'), <Object>['chat.update']),
+          (pinned('https://slack.com/v2/'), <Object>['chat.update']),
+          true,
+        ),
+        (
+          'a slash inside one segment',
+          (literal('https://slack.com/'), <Object>['api/chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'a byte-order mark before a segment',
+          (literal('https://slack.com/api/'), <Object>['\u{FEFF}chat.update']),
+          (literal('https://slack.com/api/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'a slash that a pinned value could hold too',
+          (literal('https://slack.com/x/'), <Object>['a/b', 'm']),
+          (literal('https://slack.com/x/'), <Object>[channel, 'm']),
+          false,
+        ),
+        (
+          'an escaped slash in a base',
+          (literal('https://slack.com/api%2Fv1/'), <Object>['chat.update']),
+          (literal('https://slack.com/api/v1/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'an escaped backslash in a base',
+          (literal('https://slack.com/api%5Cv1/'), <Object>['chat.update']),
+          (literal('https://slack.com/api/v1/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'letters outside ASCII, which sites fold in more than one way',
+          (literal('https://slack.com/'), <Object>['\u{17F}end']),
+          (literal('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          'more segments than any address needs',
+          (
+            literal('https://slack.com/'),
+            <Object>[for (var i = 0; i < 17; i++) 'a'],
+          ),
+          (literal('https://slack.com/'), <Object>['chat.update']),
+          false,
+        ),
+        (
+          "Teams' own two addresses",
+          (
+            pinned('https://slack.com/'),
+            <Object>['v3', 'conversations', channel, 'activities'],
+          ),
+          (
+            pinned('https://slack.com/'),
+            <Object>['v3', 'conversations', channel, 'activities', changed],
+          ),
+          true,
+        ),
+        (
+          'a fixed word where the changed message is named',
+          (
+            literal('https://slack.com/'),
+            <Object>['issues', channel, 'comments'],
+          ),
+          (
+            literal('https://slack.com/'),
+            <Object>['issues', 'comments', changed],
+          ),
+          true,
+        ),
+        (
+          'a pinned value where the changed message is named',
+          (literal('https://slack.com/'), <Object>['comments', channel]),
+          (literal('https://slack.com/'), <Object>['comments', changed]),
+          false,
+        ),
+      ]) {
+        final also = {
+          post: shapeOf(sentTo(slackShapeJson(), postTo.$1, postTo.$2)),
+          // The card's own site, as its replacement's.
+          wide: shapeOf(
+            sentTo(slackCardShapeJson(), changeAt.$1, ['chat.postMessage']),
+          ),
+          odd: shapeOf(
+            sentTo(slackAnsweredCardShapeJson(), changeAt.$1, changeAt.$2),
+          ),
+        };
+        final card = cards(shape: wide, answeredShape: odd);
+        final posting = MayPost.of(
+          name: named('posts'),
+          where: const Anywhere(),
+          goesAs: GoesAsAccount(bot),
+          shape: post,
+          needsFirst: const NeedsNothingFirst(),
+        )!;
+        expect(tableOf([card], also: also), isNotNull, reason: why);
+        for (final rows in [
+          [card, posting],
+          [posting, card],
+        ]) {
+          expect(
+            tableOf(rows, also: also),
+            taken ? isNotNull : isNull,
+            reason: why,
+          );
+        }
+      }
+    });
+
+    test('no value holding a slash fills a segment of an address', () {
+      final odd = PostShapeName.parse('odd')!;
+      final json = slackShapeJson();
+      final shape = shapeOf({
+        ...json,
+        'webRequests': {
+          ...json['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': {'literal': 'https://slack.com/api/'},
+            'segments': [
+              {'pinned': 'channel'},
+              {'literal': 'messages'},
+            ],
+          },
+        },
+      });
+      final rules = RulesVersion(
+        entry,
+        tableOf(
+          [
+            MayPost.of(
+              name: named('posts'),
+              where: const Anywhere(),
+              goesAs: GoesAsAccount(bot),
+              shape: odd,
+              needsFirst: const NeedsNothingFirst(),
+            )!,
+          ],
+          also: {odd: shape},
+        )!,
+      );
+      for (final (channel, granted) in [
+        ('19:x@thread.tacv2;messageid=1', true),
+        ('a/b', false),
+        ('a\\b', false),
+        ('\u{FEFF}a', false),
+        ('a?b', false),
+        ('a#b', false),
+      ]) {
+        expect(
+          rules.postGrantFor(
+            at: (
+              address: at.address,
+              containingAddress: null,
+              postEndpoint: PostEndpoint.of(slackEndpoint.platform, {
+                ...slackEndpoint.pinMap,
+                pin('channel'): channel,
+              }),
+            ),
+          ),
+          granted ? isNotNull : isNull,
+          reason: channel,
+        );
+      }
+    });
+
+    test('is not granted where its answered shape can not follow', () {
+      // Both pin a service address; the answered shape takes only one of the
+      // two places the card may go.
+      Map<String, Object?> within(
+        Map<String, Object?> json,
+        List<String> prefixes,
+      ) {
+        final web =
+            json['webRequests']!
+                as Map<String, Object?>; // cast-ok: a shape's own JSON
+        final address =
+            web['address']! as Map<String, Object?>; // cast-ok: as above
+        return {
+          ...json,
+          'webRequests': {
+            ...web,
+            'address': {
+              ...address,
+              'base': {'pinned': 'serviceUrl', 'within': prefixes},
+            },
+          },
+        };
+      }
+
+      final wide = PostShapeName.parse('wide')!;
+      final narrow = PostShapeName.parse('narrow')!;
+      final rules = RulesVersion(
+        entry,
+        tableOf(
+          [cards(shape: wide, answeredShape: narrow)],
+          also: {
+            wide: shapeOf(within(slackCardShapeJson(), ['https://slack.com/'])),
+            narrow: shapeOf(
+              within(slackAnsweredCardShapeJson(), ['https://slack.com/a/']),
+            ),
+          },
+        )!,
+      );
+      Object? granted(String serviceUrl) => rules.approvalCardGrantFor(
+        at: (
+          address: at.address,
+          containingAddress: null,
+          postEndpoint: PostEndpoint.of(slackEndpoint.platform, {
+            ...slackEndpoint.pinMap,
+            pin('serviceUrl'): serviceUrl,
+          }),
+        ),
+      );
+      expect(granted('https://slack.com/a/'), isNotNull);
+      expect(granted('https://slack.com/b/'), isNull);
+      expect(granted('https://slack.com/a/b/'), isNotNull);
+      for (final cut in ['%3F', '%23']) {
+        expect(granted('https://slack.com/a/b${cut}x/'), isNull, reason: cut);
+      }
+    });
 
     test('may be posted beside a post row that needs an okay', () {
       final grant = cardFor([posts(hartOrMaya), cards()])!;
@@ -483,6 +1009,7 @@ void main() {
           where: const Anywhere(),
           goesAs: nobody,
           shape: card,
+          answeredShape: answeredCard,
         ),
         isNull,
       );

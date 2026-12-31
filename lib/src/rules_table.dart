@@ -1,16 +1,23 @@
+import 'dart:math' as math;
+
 import 'package:checked_json/checked_json.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show
         AddressInExternalSystem,
+        AnsweredCardShape,
         ApprovalCardShape,
         BodiesToPinnedConversation,
+        ChangedMessageSegment,
         FixedPart,
         LiteralBase,
+        LiteralSegment,
         LiveTextShape,
         NoticeShape,
         OrdinaryPostShape,
         PinName,
         PinnedBase,
+        PinnedSegment,
+        PostAddress,
         PostAsWebRequests,
         PostEndpoint,
         PostShape,
@@ -36,7 +43,7 @@ import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart'
 
 import 'ask_whether_to_go_on_text.dart';
 import 'grants.dart';
-import 'path_pattern.dart' show holdsABlank, prefixesMeet;
+import 'path_pattern.dart' show decodedSegments, holdsABlank, prefixesMeet;
 import 'program_grants.dart';
 import 'read_strictly.dart';
 import 'settings_by_place.dart';
@@ -837,12 +844,18 @@ sealed class Rule {
           .constant('kind'),
           .constant('goesAs'),
           .constant('shape'),
+          .constant('answeredShape'),
         ]);
         return MayPostApprovalCard.of(
               name: name,
               where: where,
               goesAs: goesAs(),
               shape: shape(),
+              answeredShape: allows.parsed(
+                'answeredShape',
+                PostShapeName.parse,
+                const WantedPhrase('a post shape name'),
+              ),
             ) ??
             (throw goesAsNobody());
       case _RuleKind.postRefusalNotice:
@@ -1148,6 +1161,7 @@ final class MayPostApprovalCard extends Rule {
     required Where where,
     required this.goesAs,
     required this.shape,
+    required this.answeredShape,
   }) : super(name, where);
 
   /// The row; null when [goesAs] is [GoesAsNobody], since a card is always
@@ -1157,6 +1171,7 @@ final class MayPostApprovalCard extends Rule {
     required Where where,
     required GoesAs goesAs,
     required PostShapeName shape,
+    required PostShapeName answeredShape,
   }) => goesAs is GoesAsNobody
       ? null
       : MayPostApprovalCard._(
@@ -1164,6 +1179,7 @@ final class MayPostApprovalCard extends Rule {
           where: where,
           goesAs: goesAs,
           shape: shape,
+          answeredShape: answeredShape,
         );
 
   _RuleKind get _kind => _RuleKind.postApprovalCard;
@@ -1173,6 +1189,10 @@ final class MayPostApprovalCard extends Rule {
 
   /// The name, in the table's post shapes, of the card shape.
   final PostShapeName shape;
+
+  /// The name of the shape that replaces the card once it is answered, for
+  /// everyone. Required, so no card can go out with nothing to replace it.
+  final PostShapeName answeredShape;
 
   @override
   Iterable<PersonName> get peopleNamed => const [];
@@ -1185,6 +1205,7 @@ final class MayPostApprovalCard extends Rule {
       'kind': _kind.name,
       'goesAs': goesAs.toJson(),
       'shape': shape.value,
+      'answeredShape': answeredShape.value,
     },
   });
 }
@@ -1529,13 +1550,18 @@ bool _wouldPostPastAShape(
   Rule b,
   Map<PostShapeName, PostShape> shapes,
 ) {
-  bool past(Rule raw, Rule post) => switch ((_rawReach(raw), _drawnIn(post))) {
+  bool past(Rule raw, Rule post) => switch ((
+    _rawReach(raw, exactToo: post is MayPostApprovalCard),
+    _drawnIn(post),
+  )) {
     (
       (goesAs: final rawAs, :final reachesUnder)?,
       (goesAs: final postAs, :final drawnIn, :final guardsAnOkay)?,
     ) =>
       (rawAs == postAs || (guardsAnOkay && rawAs is! GoesAsNobody)) &&
-          _webAddressesOf(shapes[drawnIn]!).any(reachesUnder),
+          drawnIn
+              .expand((name) => _webAddressesOf(shapes[name]!))
+              .any(reachesUnder),
     _ => false,
   };
   return past(a, b) || past(b, a);
@@ -1544,12 +1570,14 @@ bool _wouldPostPastAShape(
 /// Whom the requests [rule] lets a tool make go as, and whether one could
 /// reach some address under a prefix; null when it lets it make none. A
 /// fetch counts, since some sites act on a GET, and a creation, since some
-/// send a message by PUT. A fetch by a pattern with no blank doesn't: it reads
-/// one address the row spells, and a tool chooses only among the words the row
-/// lists for a query option.
+/// send a message by PUT. A fetch by a pattern with no blank counts only when
+/// [exactToo]: it reads one address the row spells, where a tool can say nothing
+/// but the words the row lists, yet that address may return a card with its
+/// buttons' secrets.
 ({GoesAs goesAs, bool Function(AddressPrefix) reachesUnder})? _rawReach(
-  Rule rule,
-) => switch (rule) {
+  Rule rule, {
+  required bool exactToo,
+}) => switch (rule) {
   MayMakeWebRequests(
     grant: GrantToMakeWebRequests(
       to: ToAddressesUnder(:final prefix),
@@ -1568,7 +1596,9 @@ bool _wouldPostPastAShape(
     goesAs: GoesAsAccount(grant.account),
     reachesUnder: (other) =>
         other.origin == grant.origin &&
-        grant.patterns.any((path) => path.reachesUnder(other.pathPrefix)),
+        grant.patterns.any(
+          (path) => path.reachesUnder(other.pathPrefix, orItself: true),
+        ),
   ),
   MayFetch(
     grant: GrantToFetch(
@@ -1581,8 +1611,10 @@ bool _wouldPostPastAShape(
       reachesUnder: (other) =>
           other.origin == origin &&
           patterns
-              .where(holdsABlank)
-              .any((path) => path.reachesUnder(other.pathPrefix)),
+              .where((path) => exactToo || holdsABlank(path))
+              .any(
+                (path) => path.reachesUnder(other.pathPrefix, orItself: true),
+              ),
     ),
   // Going as nobody, so never as an account that could post.
   MayFetchFromAnyAddress() ||
@@ -1599,24 +1631,24 @@ bool _wouldPostPastAShape(
 
 /// Whom what [rule] posts goes as, the shape it is drawn in, and whether a
 /// post past it would get around an okay; null when it posts nothing.
-({GoesAs goesAs, PostShapeName drawnIn, bool guardsAnOkay})? _drawnIn(
+({GoesAs goesAs, List<PostShapeName> drawnIn, bool guardsAnOkay})? _drawnIn(
   Rule rule,
 ) => switch (rule) {
   MayPost(:final goesAs, :final shape, :final needsFirst) => (
     goesAs: goesAs,
-    drawnIn: shape,
+    drawnIn: [shape],
     guardsAnOkay: needsFirst is NeedsOkayFrom,
   ),
-  MayPostApprovalCard(:final goesAs, :final shape) => (
+  MayPostApprovalCard(:final goesAs, :final shape, :final answeredShape) => (
     goesAs: goesAs,
-    drawnIn: shape,
+    drawnIn: [shape, answeredShape],
     guardsAnOkay: true,
   ),
   MayPostRefusalNotice(:final goesAs, :final shape) ||
   MayStream(
     :final goesAs,
     :final shape,
-  ) => (goesAs: goesAs, drawnIn: shape, guardsAnOkay: false),
+  ) => (goesAs: goesAs, drawnIn: [shape], guardsAnOkay: false),
   MayFetch() ||
   MayFetchFromAnyAddress() ||
   MayMakeWebRequests() ||
@@ -1674,6 +1706,134 @@ bool _couldReadAsLive(OrdinaryPostShape post, LiveTextShape live) =>
         _ => false,
       },
     );
+
+/// The address messages drawn in [shape] are sent to; null when its driver
+/// makes no web request.
+PostAddress? _addressOf(PostShape shape) => switch (shape.delivery) {
+  PostAsWebRequests(:final address) => address,
+  BodiesToPinnedConversation() => null,
+};
+
+/// Whether an answered card sent to [answered] goes to the site its card,
+/// sent to [card], went to: one origin, or one pinned by the same name.
+bool _onOneSite(PostAddress? card, PostAddress? answered) =>
+    switch ((card?.base, answered?.base)) {
+      (LiteralBase(prefix: final a), LiteralBase(prefix: final b)) =>
+        a.origin == b.origin,
+      (PinnedBase(name: final a), PinnedBase(name: final b)) => a == b,
+      _ => false,
+    };
+
+/// One segment an address may have: [fixed] text in lower case, or null for
+/// one filled in later, which [namesChangedMessage] when that is the id of the
+/// message being changed.
+typedef _AddressSegment = ({String? fixed, bool namesChangedMessage});
+
+/// An address as segments: [start], then any number of others when it
+/// [mayGoDeeper], then [end].
+typedef _AddressForm = ({
+  Origin origin,
+  List<_AddressSegment> start,
+  bool mayGoDeeper,
+  List<_AddressSegment> end,
+});
+
+/// Every form [address] may take: one for a literal base, and for a pinned one
+/// a form for each prefix it may lie under, at any depth. Null when it isn't
+/// written plainly: a fixed segment that isn't printable ASCII or holds a `/`,
+/// `\`, `?` or `#`, which sites read in more than one way, or more segments or prefixes
+/// than any address needs.
+List<_AddressForm>? _formsOf(PostAddress address) {
+  final (prefixes, mayGoDeeper) = switch (address.base) {
+    LiteralBase(:final prefix) => ([prefix], false),
+    PinnedBase(:final within) => (within.toSet().toList(), true),
+  };
+  if (prefixes.length > _mostPrefixes ||
+      address.segments.length > _mostSegments) {
+    return null;
+  }
+  final starts = [
+    for (final prefix in prefixes) decodedSegments(prefix.pathPrefix),
+  ];
+  final plain = RegExp(
+    r'^[ -"$-.0->@-\[\]-~]+$',
+  ); // no `/`, `\`, `?`, `#` or non-ASCII
+  if (prefixes.any(
+        (prefix) => prefix.pathPrefix.value.contains(RegExp('%3F|%23')),
+      ) ||
+      starts.any((start) => start.length > _mostSegments) ||
+      !starts.expand((start) => start).every(plain.hasMatch) ||
+      !address.segments.every(
+        (segment) => segment is! LiteralSegment || plain.hasMatch(segment.text),
+      )) {
+    return null;
+  }
+  _AddressSegment fixed(String text) =>
+      (fixed: text.toLowerCase(), namesChangedMessage: false);
+  final end = [
+    for (final segment in address.segments)
+      segment is LiteralSegment
+          ? fixed(segment.text)
+          : (
+              fixed: null,
+              namesChangedMessage: segment is ChangedMessageSegment,
+            ),
+  ];
+  return [
+    for (final (i, prefix) in prefixes.indexed)
+      (
+        origin: prefix.origin,
+        start: starts[i].map(fixed).toList(),
+        mayGoDeeper: mayGoDeeper,
+        end: end,
+      ),
+  ];
+}
+
+const _mostPrefixes = 8;
+const _mostSegments = 16;
+
+/// Whether two addresses, given as their [_formsOf], could be filled in as one,
+/// taking what differs only in case as one; true too when either isn't written
+/// plainly enough to tell. A segment filled in later could be any text, but the
+/// id of a changed message is never the same as a fixed one.
+bool _couldBeOneAddress(List<_AddressForm>? a, List<_AddressForm>? b) =>
+    a == null || b == null || a.any((x) => b.any((y) => _formsMeet(x, y)));
+
+bool _formsMeet(_AddressForm a, _AddressForm b) {
+  if (a.origin != b.origin) return false;
+  int fewest(_AddressForm form) => form.start.length + form.end.length;
+  _AddressSegment? at(_AddressForm form, int i, int length) =>
+      i < form.start.length
+      ? form.start[i]
+      : i >= length - form.end.length
+      ? form.end[i - (length - form.end.length)]
+      : null; // between them, anything
+  bool fit(_AddressSegment? x, _AddressSegment? y) =>
+      x == null ||
+      y == null ||
+      (x.fixed != null && y.fixed != null
+          ? x.fixed == y.fixed
+          : !(x.fixed != null && y.namesChangedMessage) &&
+                !(y.fixed != null && x.namesChangedMessage));
+  // Past the longer start and the longer end side by side, a longer address
+  // only adds segments either may have.
+  final int most = math.max(
+    math.max(fewest(a), fewest(b)),
+    math.max(a.start.length, b.start.length) +
+        math.max(a.end.length, b.end.length),
+  );
+  return Iterable<int>.generate(most + 1).any(
+    (length) =>
+        [a, b].every(
+          (form) => form.mayGoDeeper
+              ? length >= fewest(form)
+              : length == fewest(form),
+        ) &&
+        Iterable<int>.generate(length)
+            .every((i) => fit(at(a, i, length), at(b, i, length))),
+  );
+}
 
 /// Whether [a] and [b] hold the same names.
 bool _samePins(Set<PinName> a, Iterable<PinName> b) {
@@ -1847,7 +2007,8 @@ final class RulesTable {
       noticeLimits = Map.unmodifiable(noticeLimits),
       replyLengths = Map.unmodifiable(replyLengths);
 
-  /// The table, or null when two of [rules] share a name, one names a person
+  /// The table, or null when a name on [people] is longer than
+  /// [longestPersonName], two of [rules] share a name, one names a person
   /// not on [people], two could grant one fetch, web request or creation from a
   /// built file, a row names a shape not in [postShapes] or of another kind
   /// than its own, a post row names one with no fixed field that tells its
@@ -1866,17 +2027,21 @@ final class RulesTable {
     Map<Where, MessageLimit> noticeLimits = const {},
     Map<Where, MessageLimit> replyLengths = const {},
   }) => switch (_indexRows(people, postShapes, rules)) {
-    (final rows, null) => RulesTable._(
-      startingModel,
-      askWhetherToGoOn,
-      people,
-      postShapes,
-      rows,
-      refusalNotices,
-      noticeLimits,
-      replyLengths,
-    ),
-    (_, _?) => null,
+    (final rows, null)
+        when people.people.every(
+          (person) => person.value.length <= longestPersonName,
+        ) =>
+      RulesTable._(
+        startingModel,
+        askWhetherToGoOn,
+        people,
+        postShapes,
+        rows,
+        refusalNotices,
+        noticeLimits,
+        replyLengths,
+      ),
+    _ => null,
   };
 
   /// [rules] by name, in the order given, and the refusal of what breaks the
@@ -1907,7 +2072,43 @@ final class RulesTable {
             streamedIn.any((live) => _couldReadAsLive(shape, live)))
           name,
     };
+    // A post to the address that changes cards could rewrite a waiting one before
+    // anyone answers it, as any account.
+    final whereCardsChange = [
+      for (final name in {
+        for (final rule in byName.values)
+          if (rule is MayPostApprovalCard) rule.answeredShape,
+      })
+        if (postShapes[name] case final shape?)
+          if (_addressOf(shape) case final address?) _formsOf(address),
+    ];
+    final couldChangeCards = {
+      if (whereCardsChange.isNotEmpty)
+        for (final name in {
+          for (final rule in byName.values)
+            if (rule is MayPost) rule.shape,
+        })
+          if (postShapes[name] case final shape?)
+            if (_addressOf(shape) case final address?)
+              if (_formsOf(address) case final forms
+                  when whereCardsChange.any(
+                    (changed) => _couldBeOneAddress(forms, changed),
+                  ))
+                name,
+    };
     for (final (i, rule) in byName.values.indexed) {
+      if (rule is MayPost && couldChangeCards.contains(rule.shape)) {
+        return (
+          const {},
+          (rows) => JsonFieldException.at(
+            rows.element(i).named('allows').named('shape'),
+            const WantedPhrase(
+              'the name of a shape sent, by an address written plainly, to '
+              'where no approval card is changed',
+            ),
+          ),
+        );
+      }
       if (rule is MayPost && readAsLive.contains(rule.shape)) {
         return (
           const {},
@@ -1955,6 +2156,12 @@ final class RulesTable {
       return (row) =>
           JsonFieldException.at(row.named('allows').named('shape'), wanted);
     }
+    if (_wrongWithAnsweredShape(rule, postShapes) case final wanted?) {
+      return (row) => JsonFieldException.at(
+        row.named('allows').named('answeredShape'),
+        wanted,
+      );
+    }
     for (final other in earlier.values) {
       if (_wrongBeside(other, rule, postShapes) case final what?) {
         // refusal-ok: a WantedPhrase can't name the other row, and an operator
@@ -1977,14 +2184,19 @@ final class RulesTable {
         return switch (postShapes[shape]) {
           null => notInTable,
           OrdinaryPostShape() => null,
-          ApprovalCardShape() || NoticeShape() || LiveTextShape() =>
-            const WantedPhrase("the name of a shape for an agent's posts"),
+          ApprovalCardShape() ||
+          AnsweredCardShape() ||
+          NoticeShape() ||
+          LiveTextShape() => const WantedPhrase(
+            "the name of a shape for an agent's posts",
+          ),
         };
       case MayPostApprovalCard(:final shape):
         return switch (postShapes[shape]) {
           null => notInTable,
           ApprovalCardShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           NoticeShape() ||
           LiveTextShape() => const WantedPhrase('the name of a card shape'),
         };
@@ -1993,6 +2205,7 @@ final class RulesTable {
           null => notInTable,
           NoticeShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           ApprovalCardShape() ||
           LiveTextShape() => const WantedPhrase('the name of a notice shape'),
         };
@@ -2001,6 +2214,7 @@ final class RulesTable {
           null => notInTable,
           LiveTextShape() => null,
           OrdinaryPostShape() ||
+          AnsweredCardShape() ||
           ApprovalCardShape() ||
           NoticeShape() => const WantedPhrase('the name of a live text shape'),
         };
@@ -2015,6 +2229,40 @@ final class RulesTable {
           MayFollowRedirect():
         return null;
     }
+  }
+
+  /// What the shape a card row names for an answered card should have been, or
+  /// null when it is right or [rule] is no card row. Its card must already be
+  /// known to be one.
+  static WantedPhrase? _wrongWithAnsweredShape(
+    Rule rule,
+    Map<PostShapeName, PostShape> postShapes,
+  ) {
+    if (rule is! MayPostApprovalCard) return null;
+    final card = postShapes[rule.shape];
+    return switch (postShapes[rule.answeredShape]) {
+      null => const WantedPhrase('the name of a post shape in the table'),
+      final AnsweredCardShape answered =>
+        card != null &&
+                answered.platform == card.platform &&
+                answered.driver == card.driver &&
+                _onOneSite(_addressOf(card), _addressOf(answered)) &&
+                _samePins(card.pinNames, [
+                  ...answered.pinNames,
+                  ...answered.pinsNotUsed,
+                ])
+            ? null
+            : const WantedPhrase(
+                "the name of a shape for the card's own platform, driver, site "
+                'and pins',
+              ),
+      OrdinaryPostShape() ||
+      ApprovalCardShape() ||
+      NoticeShape() ||
+      LiveTextShape() => const WantedPhrase(
+        'the name of an answered-card shape',
+      ),
+    };
   }
 
   /// What [rule] would do beside [other], up to that row's name, or null when
@@ -2079,7 +2327,18 @@ final class RulesTable {
             'at most ${AskWhetherToGoOnText.maxLength} long',
           ),
         ));
-    final people = PersonAccounts.fromJson(json.object('people'));
+    final peopleJson = json.object('people');
+    final people = PersonAccounts.fromJson(peopleJson);
+    for (final (i, name) in peopleJson.keys.indexed) {
+      if (name.length > longestPersonName) {
+        throw JsonFieldException.at(
+          peopleJson.path.position(i),
+          const WantedPhrase(
+            "a person's name of at most $longestPersonName characters",
+          ),
+        );
+      }
+    }
     final postShapes = {
       for (final (:where, :key, :value)
           in json.object('postShapes').decodedFields(PostShape.fromJson))
@@ -2153,6 +2412,11 @@ final class RulesTable {
   /// The words posted to a trajectory's own conversation when its hops run
   /// out, asking whether to go on.
   final AskWhetherToGoOnText askWhetherToGoOn;
+
+  /// The most characters a person's name may have. An answered card says who
+  /// answered it, so a layout with room for this many holds anyone's name. A
+  /// layout's own limit counts what escaping and wrapping add as well.
+  static const longestPersonName = 64;
 
   /// Each person, with every account that is theirs.
   final PersonAccounts people;
@@ -2675,20 +2939,35 @@ final class RulesVersion {
   }
 
   /// The card shape and account an approval card may be posted in and as,
-  /// into the conversation of the trajectory at [at]; null when none may.
-  /// The one [MayPostApprovalCard] row covering [at] whose shape fits the
-  /// endpoint answers, by the rules [postGrantFor] picks a post row by.
+  /// into the conversation of the trajectory at [at], and the shape that
+  /// replaces it once it is answered; null when none may. The one
+  /// [MayPostApprovalCard] row covering [at] whose card shape fits the
+  /// endpoint answers, by the rules [postGrantFor] picks a post row by, and
+  /// only when both shapes admit the endpoint's values. It judges the
+  /// conversation, not the words: whoever posts the card first checks that
+  /// `answered` holds its content with the longest result it could end in, or
+  /// its buttons could never be taken away.
   ///
   /// It never says a card needs an okay, whatever the row of the action the
   /// card is about needs. A null means no one can be asked here, so an
   /// action needing an okay has no way to get one.
-  PostGrant<ApprovalCardShape>? approvalCardGrantFor({
-    required TrajectoryAddress? at,
-  }) {
+  ({PostGrant<ApprovalCardShape> card, AnsweredCardShape answered})?
+  approvalCardGrantFor({required TrajectoryAddress? at}) {
     for (final rule in rules.rules) {
-      if (rule case MayPostApprovalCard(:final shape, :final goesAs)) {
+      if (rule case MayPostApprovalCard(
+        :final shape,
+        :final goesAs,
+        :final answeredShape,
+      )) {
         if (_fitting<ApprovalCardShape>(rule, shape, at) case final drawnIn?) {
-          return _postGrant(rule, drawnIn, goesAs, at);
+          final card = _postGrant(rule, drawnIn, goesAs, at);
+          final answered = rules.postShapes[answeredShape];
+          return card != null &&
+                  answered is AnsweredCardShape &&
+                  answered.admits(card.to) &&
+                  _fillsOneSegmentEach(answered, card.to)
+              ? (card: card, answered: answered)
+              : null;
         }
       }
     }
@@ -2749,6 +3028,27 @@ final class RulesVersion {
         : null;
   }
 
+  /// Whether each of [to]'s values that fills a segment of [shape]'s address
+  /// is one segment however a site reads it. With a `/`, `\`, `?` or `#` in it, a site
+  /// that decodes before it routes would see another address than the one the
+  /// table was judged by.
+  static bool _fillsOneSegmentEach(PostShape shape, PostEndpoint to) {
+    final address = _addressOf(shape);
+    if (address == null) return true;
+    // A pinned base may be any depth, so only what ends a path matters there.
+    if (address.base case PinnedBase(:final name)
+        when RegExp('%3F|%23').hasMatch(to.pinMap[name] ?? '')) {
+      return false;
+    }
+    return address.segments.every(
+      (segment) =>
+          segment is! PinnedSegment ||
+          !(to.pinMap[segment.name] ?? '').contains(
+            RegExp(r'[/\\?#]|^\u{FEFF}', unicode: true),
+          ),
+    );
+  }
+
   /// The grant of a [rule] whose shape is [_fitting], or null when [drawnIn]
   /// doesn't admit the endpoint's values or it has no account to go as.
   PostGrant<S>? _postGrant<S extends PostShape>(
@@ -2758,7 +3058,11 @@ final class RulesVersion {
     TrajectoryAddress? at,
   ) {
     final to = at?.postEndpoint;
-    if (to == null || !drawnIn.admitsPins(to.pinMap)) return null;
+    if (to == null ||
+        !drawnIn.admitsPins(to.pinMap) ||
+        !_fillsOneSegmentEach(drawnIn, to)) {
+      return null;
+    }
     final account = switch (goesAs) {
       GoesAsAccount(:final account) => account,
       GoesAsNobody() => null,

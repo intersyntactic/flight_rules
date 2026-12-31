@@ -236,9 +236,12 @@ final class PathPattern {
   /// Whether some path this pattern matches lies under [prefix], taking
   /// literals that differ only in case as one, since some sites do: it goes
   /// past the prefix's segments, and each is one this pattern allows there.
-  bool reachesUnder(PathPrefix prefix) {
+  ///
+  /// With [orItself], a path that is the prefix without its last slash counts
+  /// too, since some sites take the two as one address.
+  bool reachesUnder(PathPrefix prefix, {bool orItself = false}) {
     final under = decodedSegments(prefix);
-    final from = math.max(_fewest, under.length + 1);
+    final from = math.max(_fewest, under.length + (orItself ? 0 : 1));
     // Past this length, everything after a `{folders}` lies past [under].
     final to = _foldersAt < 0 ? from : from + _fewest - _foldersAt;
     return Iterable.generate(to - from + 1, (i) => from + i).any((length) {
@@ -538,13 +541,14 @@ final class _Name extends _Segment {
 /// path could carry it as one segment exactly: not empty or only byte-order
 /// marks, and as [WebPath] would send it, which refuses `.` and `..`. Once decoded it holds no `{`,
 /// `}`, `?` or `*`, so no pattern reads as a wildcard it isn't, however
-/// spelled.
+/// spelled, and no `\` or `#`, which some sites
+/// read as `/` or the path's end.
 String? _literal(String raw) {
   if (raw.isEmpty || WebPath.parse('/$raw') == null) return null;
   final decoded = _decoded(raw);
   return decoded == null ||
-          _withoutLeadingMarks(decoded).isEmpty ||
-          decoded.contains(RegExp('[/{}?*]'))
+          RegExp(r'^\.{0,2}$').hasMatch(_withoutLeadingMarks(decoded)) ||
+          decoded.contains(RegExp(r'[/\\{}?#*]'))
       ? null
       : decoded;
 }
@@ -559,15 +563,20 @@ String? _decoded(String raw) {
   }
 }
 
-/// [prefix]'s segments, each decoded, to compare one row with another. Empty
-/// ones are left out, since some sites read `//` as `/`, and any leading
-/// byte-order mark is dropped, since some sites drop it. Every segment of a
-/// [PathPrefix] decodes.
+/// [prefix]'s segments, each decoded, to compare one row with another, as the
+/// loosest site might read them: an escaped `/` or `\` splits one, an escaped
+/// `?` or `#` ends the path, and empty ones, `.` and any leading byte-order mark
+/// are left out. Every segment of a [PathPrefix] decodes.
 List<String> decodedSegments(PathPrefix prefix) => [
-  for (final raw in prefix.value.split('/'))
-    if (_withoutLeadingMarks(_keepingLeadingMark(raw, Uri.decodeComponent))
-        case final segment when segment.isNotEmpty)
-      segment,
+  for (final raw in prefix.value.split(RegExp('%3F|%23')).first.split('/'))
+    for (final piece in _keepingLeadingMark(
+      raw,
+      Uri.decodeComponent,
+    ).split(RegExp(r'[/\\]')))
+      if (_withoutLeadingMarks(piece) case final segment
+          // wire-ok: `.` is a path's own word for the same place.
+          when segment.isNotEmpty && segment != '.')
+        segment,
 ];
 
 /// Whether some path lies under both [a] and [b], one's segments starting

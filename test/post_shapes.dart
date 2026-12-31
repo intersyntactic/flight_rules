@@ -130,6 +130,59 @@ Map<String, Object?> slackCardShapeJson() {
   };
 }
 
+/// What replaces [slackCardShapeJson]'s card once it is answered, as
+/// conversation_vocabulary's tests write one: under [base], filling [pins] and
+/// naming [pinsNotUsed] as the ones it has no use for.
+Map<String, Object?> slackAnsweredCardShapeJson({
+  String base = 'https://slack.com/api/',
+  List<String> pins = const ['channel'],
+  List<String> pinsNotUsed = const ['thread_ts'],
+}) {
+  const style = {'escape': 'slack', 'maxLength': 4000};
+  Map<String, Object?> eachField(String of) => {
+    'eachField': {
+      'of': of,
+      'show': [
+        {'fieldLabel': <String, Object?>{}},
+        {'fieldValue': style},
+      ],
+    },
+  };
+  return {
+    ...slackShapeJson()..remove('post'),
+    'webRequests': {
+      ...slackShapeJson()['webRequests']!
+          as Map<String, Object?>, // cast-ok: a shape's own JSON
+      'address': {
+        'base': {'literal': base},
+        'segments': [
+          {'literal': 'chat.update'},
+        ],
+      },
+    },
+    'answeredCard': {
+      'escapeTables': {
+        'slack': {'&': '&amp;', '<': '&lt;', '>': '&gt;'},
+      },
+      'body': {
+        'object': {
+          for (final pin in pins) pin: {'pinned': pin},
+          'ts': {'changedMessage': <String, Object?>{}},
+          'blocks': {
+            'list': [
+              {'result': style},
+              eachField('whatItDoes'),
+              eachField('change'),
+              {'why': style},
+            ],
+          },
+        },
+      },
+      if (pinsNotUsed.isNotEmpty) 'pinsNotUsed': pinsNotUsed,
+    },
+  };
+}
+
 /// A shape like the ones xflow_connector declares: `live`, which takes the
 /// whole text of a model call so far, or `posted`.
 Map<String, Object?> xflowShapeJson(String kind) {
@@ -177,6 +230,7 @@ final slackShape = shapeOf(slackShapeJson());
 final slackUnfurlingShape = shapeOf(slackShapeJson(unfurlLinks: true));
 final whatsAppShape = shapeOf(whatsAppShapeJson());
 final slackCardShape = shapeOf(slackCardShapeJson());
+final slackAnsweredCardShape = shapeOf(slackAnsweredCardShapeJson());
 final slackNoticeShape = shapeOf(slackNoticeShapeJson());
 
 PinName pin(String name) => PinName.parse(name)!;

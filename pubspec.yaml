@@ -37,11 +37,11 @@ dependency_overrides:
   is_action_vocabulary:
     git:
       url: https://github.com/intersyntactic/action_vocabulary
-      ref: a5dd90c3b990c562e63b7bc71624b6e564e90cdc
+      ref: e38d8aad5a359cec17c51d632030f9f019f799e8
   is_conversation_vocabulary:
     git:
       url: https://github.com/intersyntactic/conversation_vocabulary
-      ref: 20fb67d80870a253871c5ced6c1b6963dbac8149
+      ref: d9c932c83a25792f917e002218494a51a7f745a5
   is_file_request_vocabulary:
     git:
       url: https://github.com/intersyntactic/file_request_vocabulary
