@@ -1993,7 +1993,8 @@ final class RulesTable {
       noticeLimits = Map.unmodifiable(noticeLimits),
       replyLengths = Map.unmodifiable(replyLengths);
 
-  /// The table, or null when two of [rules] share a name, one names a person
+  /// The table, or null when a name on [people] is longer than
+  /// [longestPersonName], two of [rules] share a name, one names a person
   /// not on [people], two could grant one fetch, web request or creation from a
   /// built file, a row names a shape not in [postShapes] or of another kind
   /// than its own, a post row names one with no fixed field that tells its
@@ -2012,17 +2013,21 @@ final class RulesTable {
     Map<Where, MessageLimit> noticeLimits = const {},
     Map<Where, MessageLimit> replyLengths = const {},
   }) => switch (_indexRows(people, postShapes, rules)) {
-    (final rows, null) => RulesTable._(
-      startingModel,
-      askWhetherToGoOn,
-      people,
-      postShapes,
-      rows,
-      refusalNotices,
-      noticeLimits,
-      replyLengths,
-    ),
-    (_, _?) => null,
+    (final rows, null)
+        when people.people.every(
+          (person) => person.value.length <= longestPersonName,
+        ) =>
+      RulesTable._(
+        startingModel,
+        askWhetherToGoOn,
+        people,
+        postShapes,
+        rows,
+        refusalNotices,
+        noticeLimits,
+        replyLengths,
+      ),
+    _ => null,
   };
 
   /// [rules] by name, in the order given, and the refusal of what breaks the
@@ -2308,7 +2313,18 @@ final class RulesTable {
             'at most ${AskWhetherToGoOnText.maxLength} long',
           ),
         ));
-    final people = PersonAccounts.fromJson(json.object('people'));
+    final peopleJson = json.object('people');
+    final people = PersonAccounts.fromJson(peopleJson);
+    for (final (i, name) in peopleJson.keys.indexed) {
+      if (name.length > longestPersonName) {
+        throw JsonFieldException.at(
+          peopleJson.path.position(i),
+          const WantedPhrase(
+            "a person's name of at most $longestPersonName characters",
+          ),
+        );
+      }
+    }
     final postShapes = {
       for (final (:where, :key, :value)
           in json.object('postShapes').decodedFields(PostShape.fromJson))
@@ -2382,6 +2398,10 @@ final class RulesTable {
   /// The words posted to a trajectory's own conversation when its hops run
   /// out, asking whether to go on.
   final AskWhetherToGoOnText askWhetherToGoOn;
+
+  /// The most characters a person's name may have. An answered card says who
+  /// answered it, so a layout with room for this many holds anyone's name.
+  static const longestPersonName = 64;
 
   /// Each person, with every account that is theirs.
   final PersonAccounts people;

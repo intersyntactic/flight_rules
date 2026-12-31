@@ -332,6 +332,48 @@ void main() {
       );
     });
 
+    test("holds no person's name longer than a layout must have room for", () {
+      for (final (length, taken) in [(64, true), (65, false)]) {
+        final long = person('m' * length);
+        RulesTable? built() => RulesTable.of(
+          askWhetherToGoOn: askWhetherToGoOn,
+          startingModel: starting,
+          people: PersonAccounts.of({
+            person('hart'): {hartSlack},
+            long: {leeSlack},
+          }),
+          rules: const [],
+        );
+        expect(built(), taken ? isNotNull : isNull, reason: '$length');
+        RulesTable read() => RulesTable.fromJson(
+          tableJson(
+            const [],
+            people: {
+              'hart': [hartSlack.value],
+              long.value: [leeSlack.value],
+            },
+          ),
+        );
+        if (taken) {
+          expect(read().people.people, contains(long));
+        } else {
+          expect(
+            read,
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  "`people{1}` is not a person's name of at most 64 characters",
+                  isNot(contains('mm')),
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    });
+
     test('never has two rows of one name', () {
       expect(
         RulesTable.of(

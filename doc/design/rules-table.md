@@ -431,6 +431,10 @@ the agent quoting it.
 
 ## The people list
 
+A name is at most 64 characters. An answered approval card says who answered
+it, so a layout with room for 64 can finish a card whoever answers. Without a
+limit, one long name could leave a card with its buttons for good.
+
 ```
 people:
   hart: [slack:T01/U9, teams:acme/4f2…]
