@@ -1596,7 +1596,9 @@ bool _wouldPostPastAShape(
     goesAs: GoesAsAccount(grant.account),
     reachesUnder: (other) =>
         other.origin == grant.origin &&
-        grant.patterns.any((path) => path.reachesUnder(other.pathPrefix)),
+        grant.patterns.any(
+          (path) => path.reachesUnder(other.pathPrefix, orItself: true),
+        ),
   ),
   MayFetch(
     grant: GrantToFetch(
@@ -1610,7 +1612,9 @@ bool _wouldPostPastAShape(
           other.origin == origin &&
           patterns
               .where((path) => exactToo || holdsABlank(path))
-              .any((path) => path.reachesUnder(other.pathPrefix)),
+              .any(
+                (path) => path.reachesUnder(other.pathPrefix, orItself: true),
+              ),
     ),
   // Going as nobody, so never as an account that could post.
   MayFetchFromAnyAddress() ||
@@ -1754,7 +1758,10 @@ List<_AddressForm>? _formsOf(PostAddress address) {
   final plain = RegExp(
     r'^[ -"$-.0->@-\[\]-~]+$',
   ); // no `/`, `\`, `?`, `#` or non-ASCII
-  if (starts.any((start) => start.length > _mostSegments) ||
+  if (prefixes.any(
+        (prefix) => prefix.pathPrefix.value.contains(RegExp('%3F|%23')),
+      ) ||
+      starts.any((start) => start.length > _mostSegments) ||
       !starts.expand((start) => start).every(plain.hasMatch) ||
       !address.segments.every(
         (segment) => segment is! LiteralSegment || plain.hasMatch(segment.text),

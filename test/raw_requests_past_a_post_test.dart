@@ -42,14 +42,17 @@ void main() {
     shapeNamed('deeper'): pinnedWithin('https://slack.com/api/v2/'),
     shapeNamed('card'): slackCardShape,
     shapeNamed('answered'): shapeOf(
-      slackAnsweredCardShapeJson(base: 'https://slack.com/changes/'),
+      slackAnsweredCardShapeJson(base: 'https://slack.com/slack/changes/'),
     ),
     shapeNamed('whatsapp'): whatsAppShape,
     for (final kind in ['live', 'posted'])
       shapeNamed(kind): shapeOf(xflowShapeJson(kind)),
   };
 
-  RulesTable? tableOf(Iterable<Rule> rows) => RulesTable.of(
+  RulesTable? tableOf(
+    Iterable<Rule> rows, {
+    Map<PostShapeName, PostShape> also = const {},
+  }) => RulesTable.of(
     startingModel: ModelAndAccount(
       account: Account.parse('claude-team')!,
       model: ModelName.parse('claude-opus-5-5')!,
@@ -58,7 +61,7 @@ void main() {
     people: PersonAccounts.of({
       PersonName.parse('hart')!: {ActorId.parse('slack:T01/HART')!},
     }),
-    postShapes: shapes,
+    postShapes: {...shapes, ...also},
     rules: rows,
   );
 
@@ -134,7 +137,7 @@ void main() {
   });
 
   test('refused where it could change a card, as any account', () {
-    final changes = under('https://slack.com', '/changes/');
+    final changes = under('https://slack.com', '/slack/changes/');
     for (final goesAs in [bot, other]) {
       refusedEitherWay(requests(changes, goesAs: goesAs), cards, '$goesAs');
     }
@@ -296,7 +299,11 @@ void main() {
   test('beside a card row a fetch by a pattern with no blank counts too, since '
       'it may return the card with its secrets', () {
     for (final goesAs in [bot, other]) {
-      for (final path in ['/api/rooms/C1/history', '/changes/C1']) {
+      for (final path in [
+        '/api/rooms/C1/history',
+        '/slack/changes/C1',
+        '/slack/changes',
+      ]) {
         refusedEitherWay(
           fetchesMatching([path], goesAs: goesAs),
           cards,
@@ -317,6 +324,37 @@ void main() {
       isNotNull,
       reason: 'elsewhere on the site',
     );
+  });
+
+  test('a raw request to the very address a shape is sent under counts, since '
+      'some sites take it as the same without its last slash', () {
+    final rooms = shapeNamed('rooms');
+    final shape = shapeOf({
+      ...slackShapeJson(),
+      'webRequests': {
+        ...slackShapeJson()['webRequests']!
+            as Map<String, Object?>, // cast-ok: a shape's own JSON
+        'address': {
+          'base': {'literal': 'https://slack.com/v1/rooms/'},
+          'segments': <Object?>[],
+        },
+      },
+    });
+    RulesTable? beside(Rule row) =>
+        tableOf([row, posts('rooms')], also: {rooms: shape});
+    expect(beside(fetchesMatching(['/v2/{name}'])), isNotNull);
+    expect(beside(fetchesMatching(['/v1/{name}'])), isNull);
+    expect(beside(creates('/v1/{name}')), isNull);
+  });
+
+  test('a raw request that a site could cut short counts', () {
+    for (final cut in ['/api%3Fx/', '/api%23x/', '/api%3F/y/']) {
+      refusedEitherWay(
+        requests(under('https://slack.com', cut)),
+        posts('slack'),
+        cut,
+      );
+    }
   });
 
   test(
