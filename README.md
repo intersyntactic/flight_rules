@@ -224,6 +224,8 @@ them.
   no redirect of its own: a pattern bounds exactly the paths it spells, and
   no prefix cut from one bounds a redirect as tightly. Only the sites of a
   `MayFollowRedirect` row can send it on.
+  A folder with `#` in its name, such as `C#`, can't be spelled in a pattern, and
+  two prefix rows that differ only after one clash. Name it by its item id.
 - `savesToFile`: a fetch grant may add
   `"savesToFile": {"mostBytes": <1 to 16 MiB>}`, is_web_request_vocabulary's
   `SavesBodyToFile`. A fetch then saves the body to a file the trajectory
