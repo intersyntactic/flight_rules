@@ -54,7 +54,10 @@ void main() {
     shape: shape ?? named('post'),
     needsFirst: needsFirst,
   )!;
-  RulesTable? tableOf(Iterable<Rule> rows) => RulesTable.of(
+  RulesTable? tableOf(
+    Iterable<Rule> rows, {
+    Map<PostShapeName, PostShape> also = const {},
+  }) => RulesTable.of(
     startingModel: ModelAndAccount(
       account: Account.parse('claude-team')!,
       model: ModelName.parse('claude-opus-5-5')!,
@@ -63,7 +66,7 @@ void main() {
     people: PersonAccounts.of({
       PersonName.parse('hart')!: {ActorId.parse('slack:T01/HART')!},
     }),
-    postShapes: shapes,
+    postShapes: {...shapes, ...also},
     rules: rows,
   );
   RulesVersion version(Iterable<Rule> rows) =>
@@ -198,17 +201,60 @@ void main() {
     );
   });
 
-  test('a rules file with one is refused, since nothing acts on it yet', () {
-    expect(
-      () => RulesTable.fromJson(tableOf([posts(), notices()])!.toJson()),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          'message',
-          '`rules[1].allows.kind` is not a kind of row anything acts on yet',
-        ),
+  test('a fixed field tells every notice from streamed words', () {
+    final said = named('said');
+    Map<String, Object?> saying(
+      Object? kind, {
+      String driver = 'xflow-driver',
+    }) => {
+      ...xflowShapeJson('live')..remove('liveText'),
+      'driver': driver,
+      'notice': {
+        'body': {
+          'object': {
+            'kind': ?kind,
+            'text': {
+              'sentence': {'escape': <String, Object?>{}, 'maxLength': 200},
+            },
+          },
+        },
+      },
+    };
+    final streams = MayStream.of(
+      name: RuleName.parse('streams')!,
+      where: InMission(elsewhere),
+      goesAs: bot,
+      shape: named('live'),
+    )!;
+    for (final (why, shape, taken) in [
+      ('its own kind', saying({'fixed': 'notice'}), true),
+      ('the kind of streamed words', saying({'fixed': 'live'}), false),
+      ('no kind', saying(null), false),
+      (
+        'another driver',
+        saying({'fixed': 'live'}, driver: 'other-driver'),
+        true,
       ),
-    );
+    ]) {
+      final also = {said: shapeOf(shape)};
+      final row = notices(shape: said);
+      expect(tableOf([row], also: also), isNotNull, reason: why);
+      for (final rows in [
+        [streams, row],
+        [row, streams],
+      ]) {
+        expect(
+          tableOf(rows, also: also),
+          taken ? isNotNull : isNull,
+          reason: why,
+        );
+      }
+    }
+  });
+
+  test('a rules file with one is read as written', () {
+    final json = tableOf([posts(), notices()])!.toJson();
+    expect(RulesTable.fromJson(json).toJson(), json);
     // A shape no row names does nothing, so it may be there.
     RulesTable.fromJson(tableOf([posts()])!.toJson());
   });

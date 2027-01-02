@@ -285,9 +285,12 @@ Each kind of row is its own class, named for what it grants:
   account, that returns raw messages from a conversation where cards are
   posted: the agent would read the secret in the approve button. It approves
   nothing alone, since a press must also arrive as a listed person's. The
-  reader refuses the rows above, and here a fetch by a pattern with no blank
-  too, whatever account it goes as, when it reaches the API the card is posted
-  or changed through. It can't see another host that returns the same messages,
+  reader refuses the rows above, and beside a card row a fetch by a pattern with
+  no blank too, whatever account it goes as. Here any address on the site the card is
+  posted or changed through counts, not only those under its shape's base: a base
+  may be as narrow as one tenant, and the same API may answer at another path.
+  For any other row only the base counts, so sign a base that covers the whole
+  API. The reader can't see another host that returns the same messages,
   as Microsoft Graph may for Teams, so whoever signs the table checks for one.
   `answeredShape` names what replaces the card once it is answered, for everyone
   (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
@@ -303,17 +306,24 @@ Each kind of row is its own class, named for what it grants:
   before anyone answers it. For that check both addresses must be written
   plainly, or the table is refused: fixed segments in printable ASCII with no `/`,
   `\`, `?` or `#`, at most 16 segments, and at most 8 prefixes for a pinned base.
+  It compares whole addresses, so whoever signs a post shape on a card's site
+  checks that it can't reach the same call by another path.
   Nothing is granted, card or post, where a value that fills a segment of the
   address holds a `/`, `\`, `?` or `#`. The change goes out under this same row and never needs an okay.
+  **Reading this row isn't a sign that cards are ready to switch on.** No card
+  has been posted or pressed on a real platform yet, and trying one takes a
+  rules file that holds the row. So nothing here holds cards back: an agency's
+  file gets the row only after every program that reads the table is on a
+  release that accepts it, and Nick says yes.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
-  its own that no other row may name, or an agent's post could pass for a
-  notice. The words are one of the flight director's own sentences, so the row
-  has no `needsFirst`, and a notice goes out even where the agent's posts need
+  its own that no other row may name. Nothing here stops a post shape from
+  looking the same, so whoever signs the shapes checks that an agent's post
+  can't pass for a notice. The words are one of the flight director's own
+  sentences, so the row has no `needsFirst`, and a notice goes out even where the agent's posts need
   an okay. It is the permission; `refusalNotices` and `noticeLimits`, below, say
   which refusals it is used for and how often. The agent can still cause one, by
-  being refused. Nothing acts on this row yet, so the reader refuses a file that
-  holds one.
+  being refused.
 - `MayStream(goesAs, shape)`: a model call's text may stream into the
   trajectory's own conversation while the call runs
   (https://github.com/intersyntactic/flight_director/issues/125). Each
@@ -321,9 +331,10 @@ Each kind of row is its own class, named for what it grants:
   before. An empty one withdraws the text. `shape` names a live text shape, a
   kind of its own that no other row may name: it has one place, for the text,
   and is handed to the pinned conversation, never sent as web requests, since
-  each request would create a message and none could be withdrawn. A post must be told from streamed
-  words too, or it would read as text about to be replaced. So beside any stream
-  row, wherever each row applies, a shape that a post row names needs a field
+  each request would create a message and none could be withdrawn. A post or a
+  notice must be told from streamed words too, or it would read as text about to
+  be replaced. So beside any stream row, wherever each row applies, a shape that
+  a post row or a refusal-notice row names needs a field
   that is fixed in both shapes, to different values, as xflow's `kind` is
   `posted` or `liveText`. The field is at the top of both bodies. This holds
   for shapes of the same platform and driver, both sent to a pinned
@@ -561,9 +572,11 @@ entry for another. The narrowest place wins: one trajectory's address, then its
 mission, then anywhere. At most one entry of each kind covers a trajectory, so
 the order of a list decides nothing.
 
-Nothing acts on any of them yet. A file that used one would be believed and not
-obeyed, so the reader refuses any list that isn't empty. The format holds them
-already, so accepting one later is a release, not a new format. Every program
+Nothing acts on `everything` or on `replyLengths` yet: the flight director tells
+a conversation of refused replies only, and limits a reply by its post shape's
+`maxRequestsPerPost` alone. A file that used one would be believed and not
+obeyed, so the reader refuses the word, and a `replyLengths` that isn't empty.
+The format holds them already, so accepting one later is a release, not a new format. Every program
 that reads the table, among them docking_station, deck_chief and the flight
 director, moves to that release before a file uses it.
 
@@ -602,12 +615,11 @@ that carries a value, so no value can be read as a keyword:
 ```
 
 **A file holds only rows something acts on.** `RulesTable.fromJson` refuses
-three kinds: `postApprovalCard`, `postRefusalNotice` and `sendToMission`, such
-as `legal-to-finance` above. Each would be believed and not obeyed. The release
-that accepts one says so in the changelog, and every program that reads the
-table moves to it before a file uses the row. Until then its form can change
-without a new format, since no accepted file holds one. A new kind of row never
-needs a new format either: old files still read, and an older reader refuses it.
+`sendToMission`, such as `legal-to-finance` above: it would be believed and not
+obeyed. The release that accepts a kind says so in the changelog, and every
+program that reads the table moves to it before a file uses the row. Until then
+its form can change without a new format, since no accepted file holds one. A
+new kind of row never needs a new format either: old files still read, and an older reader refuses it.
 
 A `RulesVersion` pairs a table with the `EntryId` of the entry that wrote
 it, and every lookup is on it, so each answer carries its row and version.

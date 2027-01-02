@@ -127,7 +127,7 @@ it and the version, so the logbook can say why something was allowed:
   something was refused, or null. It never needs an okay, since the words are the
   flight director's.
 - `RulesTable.fromJson` refuses a file holding a row nothing acts on yet: a
-  `MayPostApprovalCard`, a `MayPostRefusalNotice` or a `MaySendToMission`.
+  `MaySendToMission`. It refuses a setting nothing acts on too, as below.
   `RulesTable.of`, for tables built in Dart, takes them.
 - `approvalCardGrantFor`: the card shape and account to ask in, with the shape
   that replaces the card once it is answered, or null
@@ -366,9 +366,10 @@ them.
   then `anywhere`, and a place listed twice in one list is refused, so order
   decides nothing. `refusalsToldAt(at)`, `noticeLimitAt(at)` and
   `replyLengthAt(at)` answer from them.
-  **Nothing acts on any of them yet, so `fromJson` requires the three lists
-  and refuses one that isn't empty.** Every program that reads the table must
-  move to the release that accepts a setting before a rules file uses it.
+  `fromJson` requires the three lists. **Nothing acts on `everything` or on
+  `replyLengths` yet, so it refuses the word, and a `replyLengths` that isn't
+  empty.** Every program that reads the table must move to the release that
+  accepts a setting before a rules file uses it.
 - Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
   `PostShape` that an agency signed, by a name its rows use. A `MayPost`
   row names one shape and whom the post goes as: an account,
@@ -392,7 +393,9 @@ them.
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
   Beside a card row a fetch by any pattern counts, blank or not, since it could
-  return the card with its buttons' secrets.
+  return the card with its buttons' secrets, and so does any address on the
+  card's site. For any other row only its shape's base counts, so sign a base
+  that covers the whole API.
 
 ## The makeup
 

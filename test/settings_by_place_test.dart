@@ -148,22 +148,17 @@ void main() {
   });
 
   test('a setting nothing acts on yet is refused, saying so', () {
-    final used = table(refusalNotices: {const Anywhere(): RefusalsTold.nothing})
-        .toJson();
+    final everything = table(
+      refusalNotices: {
+        const Anywhere(): RefusalsTold.replies,
+        InMission(mission): RefusalsTold.everything,
+      },
+    ).toJson();
     expect(
-      () => RulesTable.fromJson(used),
+      () => RulesTable.fromJson(everything),
       refused(
-        '`refusalNotices` is not an empty list, and nothing acts on this '
-        'setting yet',
-      ),
-    );
-    expect(
-      () => RulesTable.fromJson(
-        table(noticeLimits: {const Anywhere(): AtMostMessages.of(5)!}).toJson(),
-      ),
-      refused(
-        '`noticeLimits` is not an empty list, and nothing acts on this '
-        'setting yet',
+        '`refusalNotices[1].tell` is not "replies" or "nothing", and nothing '
+        'acts on "everything" yet',
       ),
     );
     final limited = table(
@@ -179,6 +174,26 @@ void main() {
         'setting yet',
       ),
     );
+  });
+
+  test('which refusals are told of, and how many, are read from a file', () {
+    final json = table(
+      refusalNotices: {
+        const Anywhere(): RefusalsTold.nothing,
+        InMission(mission): RefusalsTold.replies,
+      },
+      noticeLimits: {
+        const Anywhere(): const NoMessageLimit(),
+        InMission(mission): AtMostMessages.of(5)!,
+      },
+    ).toJson();
+    final read = RulesTable.fromJson(json);
+    expect(read.toJson(), json);
+    final rules = version(read);
+    expect(rules.refusalsToldAt(inThread), RefusalsTold.replies);
+    expect(rules.refusalsToldAt(elsewhere), RefusalsTold.nothing);
+    expect(rules.noticeLimitAt(inThread), AtMostMessages.of(5));
+    expect(rules.noticeLimitAt(elsewhere), const NoMessageLimit());
   });
 
   test('a malformed entry is refused where it is wrong', () {
