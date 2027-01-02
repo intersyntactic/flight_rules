@@ -198,17 +198,9 @@ void main() {
     );
   });
 
-  test('a rules file with one is refused, since nothing acts on it yet', () {
-    expect(
-      () => RulesTable.fromJson(tableOf([posts(), notices()])!.toJson()),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          'message',
-          '`rules[1].allows.kind` is not a kind of row anything acts on yet',
-        ),
-      ),
-    );
+  test('a rules file with one is read as written', () {
+    final json = tableOf([posts(), notices()])!.toJson();
+    expect(RulesTable.fromJson(json).toJson(), json);
     // A shape no row names does nothing, so it may be there.
     RulesTable.fromJson(tableOf([posts()])!.toJson());
   });

@@ -127,8 +127,7 @@ it and the version, so the logbook can say why something was allowed:
   something was refused, or null. It never needs an okay, since the words are the
   flight director's.
 - `RulesTable.fromJson` refuses a file holding a row nothing acts on yet: a
-  `MayPostApprovalCard`, a `MayPostRefusalNotice` or a `MaySendToMission`.
-  `RulesTable.of`, for tables built in Dart, takes them.
+  `MaySendToMission`. `RulesTable.of`, for tables built in Dart, takes one.
 - `approvalCardGrantFor`: the card shape and account to ask in, with the shape
   that replaces the card once it is answered, or null
   when no card can be posted to this trajectory's conversation.
@@ -366,9 +365,10 @@ them.
   then `anywhere`, and a place listed twice in one list is refused, so order
   decides nothing. `refusalsToldAt(at)`, `noticeLimitAt(at)` and
   `replyLengthAt(at)` answer from them.
-  **Nothing acts on any of them yet, so `fromJson` requires the three lists
-  and refuses one that isn't empty.** Every program that reads the table must
-  move to the release that accepts a setting before a rules file uses it.
+  `fromJson` requires the three lists. **Nothing acts on `everything` or on
+  `replyLengths` yet, so it refuses the word, and a `replyLengths` that isn't
+  empty.** Every program that reads the table must move to the release that
+  accepts a setting before a rules file uses it.
 - Posts: a table holds `postShapes`, each a connector's is_conversation_vocabulary
   `PostShape` that an agency signed, by a name its rows use. A `MayPost`
   row names one shape and whom the post goes as: an account,

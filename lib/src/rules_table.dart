@@ -1677,9 +1677,9 @@ Iterable<AddressPrefix> _webAddressesOf(PostShape shape) =>
 /// acts on is refused, since it would be believed and not obeyed. Every kind is
 /// named, so a new one can't be added without deciding.
 bool _isActedOn(Rule rule) => switch (rule) {
+  MaySendToMission() => false,
   MayPostApprovalCard() ||
   MayPostRefusalNotice() ||
-  MaySendToMission() => false,
   MayChooseCallSettings() ||
   MayFetch() ||
   MayFetchFromAnyAddress() ||
@@ -2366,7 +2366,19 @@ final class RulesTable {
     final refusalNotices = settingsByPlace(
       json.objects('refusalNotices'),
       key: const .constant('tell'),
-      read: (entry) => RefusalsTold.fromJson(entry.value('tell')),
+      read: (entry) {
+        final tell = entry.value('tell');
+        return switch (RefusalsTold.fromJson(tell)) {
+          // Would be believed and not obeyed: only replies are told of.
+          RefusalsTold.everything => throw JsonFieldException.at(
+            tell.path,
+            const WantedPhrase(
+              '"replies" or "nothing", and nothing acts on "everything" yet',
+            ),
+          ),
+          final told && (RefusalsTold.replies || RefusalsTold.nothing) => told,
+        };
+      },
     );
     final noticeLimits = settingsByPlace(
       json.objects('noticeLimits'),
@@ -2378,20 +2390,13 @@ final class RulesTable {
       key: const .constant('mostMessages'),
       read: (entry) => MessageLimit.fromJson(entry.value('mostMessages')),
     );
-    const notActedOn = WantedPhrase(
-      'an empty list, and nothing acts on this setting yet',
-    );
-    if (refusalNotices.isNotEmpty) {
-      throw JsonFieldException.at(
-        json.path.named('refusalNotices'),
-        notActedOn,
-      );
-    }
-    if (noticeLimits.isNotEmpty) {
-      throw JsonFieldException.at(json.path.named('noticeLimits'), notActedOn);
-    }
     if (replyLengths.isNotEmpty) {
-      throw JsonFieldException.at(json.path.named('replyLengths'), notActedOn);
+      throw JsonFieldException.at(
+        json.path.named('replyLengths'),
+        const WantedPhrase(
+          'an empty list, and nothing acts on this setting yet',
+        ),
+      );
     }
     return RulesTable._(
       startingModel,

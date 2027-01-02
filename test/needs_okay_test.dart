@@ -1015,11 +1015,45 @@ void main() {
       );
     });
 
-    test('row in a rules file is refused, since nothing acts on it yet', () {
+    test('row in a rules file is read, and answers as the one written', () {
+      final written = tableOf([posts(hartOrMaya), cards()])!;
+      final grant = RulesVersion(
+        entry,
+        read(plain(written)),
+      ).approvalCardGrantFor(at: at)!;
+      expect(grant.card.row, named('cards'));
+      expect(grant.card.shape, written.postShapes[card]);
+      expect(grant.answered, written.postShapes[answeredCard]);
+    });
+
+    test('row in a rules file is refused beside a row that could read the card '
+        'back', () {
+      final json = plain(tableOf([cards()])!);
+      final fetch = MayFetch(
+        name: named('reads-back'),
+        where: const Anywhere(),
+        grant: GrantToFetch(
+          FromAddressesUnder(
+            AddressPrefix.of(
+              Origin.parse('https://slack.com')!,
+              PathPrefix.parse('/api/')!,
+            ),
+          ),
+          GoesAsAccount(Account.parse('another-bot')!),
+          keeps: whole,
+        ),
+        needsFirst: const NeedsNothingFirst(),
+      );
+      final both = plain(tableOf([fetch])!)['rules']! as List<Object?>;
+      json['rules'] = [...json['rules']! as List<Object?>, ...both];
       expect(
-        () => read(plain(tableOf([posts(hartOrMaya), cards()])!)),
-        refusedAt(
-          '`rules[1].allows.kind` is not a kind of row anything acts on yet',
+        () => read(json),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains("would let raw requests past a post's shape"),
+          ),
         ),
       );
     });
