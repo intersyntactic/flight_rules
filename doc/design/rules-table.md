@@ -446,10 +446,10 @@ the agent quoting it.
 
 A name is at most 64 characters. An answered approval card says who answered
 it, so a layout with room for 64 can finish a card whoever answers. Without a
-limit, one long name could leave a card with its buttons for good. A layout's
-own limit counts what escaping and wrapping add, and each hyphen is shown as a
-space, a place to wrap. So test a layout with 64 letters, and with 64
-characters that are letters and hyphens in turn, `a-a-a-…`.
+limit, one long name could leave a card with its buttons for good. The limit is
+is_conversation_vocabulary's `longestPersonNameOnACard`, and its
+`AnsweredCardShape` refuses a layout without room for any such name, counting
+what escaping and wrapping add.
 
 ```
 people:

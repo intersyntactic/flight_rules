@@ -47,6 +47,7 @@ void main() {
     const DrawingDoesNotFitShape(),
     PostTakesTooManyMessages.of(wouldTake: 140, limit: 20)!,
     PostTooLong.of(length: 100001, limit: 100000)!,
+    PostDrawingTookTooLong.of(const Duration(seconds: 5))!,
     ShapeNotDrawnByConnector(PostShapeId.parse('ab' * 32)!),
     ModelRequestEntryMissing(id('b')),
     ModelRequestEntryOfWrongKind(id('c')),
@@ -92,6 +93,46 @@ void main() {
     ]) {
       expect(
         () => DenialReason.fromJson(JsonValue.parse(wrong)),
+        throwsFormatException,
+        reason: '$wrong',
+      );
+    }
+  });
+
+  test('a drawing that took too long blames the program, not the post', () {
+    final slow = PostDrawingTookTooLong.of(const Duration(seconds: 5))!;
+    expect(
+      slow.why,
+      'the program that lays out the post was too slow and was stopped, by its '
+      'own account after 5000 milliseconds; this does not mean the post is too '
+      'long',
+    );
+    expect(slow.toJson(), {
+      'postDrawingTookTooLong': {'limitInMilliseconds': 5000},
+    });
+    expect(
+      PostDrawingTookTooLong.of(const Duration(microseconds: 1999)),
+      PostDrawingTookTooLong.of(const Duration(milliseconds: 1)),
+    );
+    for (final none in [
+      Duration.zero,
+      const Duration(microseconds: 999),
+      const Duration(seconds: -5),
+    ]) {
+      expect(PostDrawingTookTooLong.of(none), isNull, reason: '$none');
+    }
+    for (final wrong in [
+      {'limitInMilliseconds': 0},
+      {'limitInMilliseconds': -1},
+      {'limitInMilliseconds': 1.5},
+      {'limitInMilliseconds': '5000'},
+      {'limitInMilliseconds': 5000, 'length': 1},
+      <String, Object?>{},
+    ]) {
+      expect(
+        () => DenialReason.fromJson(
+          JsonValue.parse({'postDrawingTookTooLong': wrong}),
+        ),
         throwsFormatException,
         reason: '$wrong',
       );
