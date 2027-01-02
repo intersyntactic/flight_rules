@@ -193,27 +193,27 @@ void main() {
     );
   });
 
-  Rule creates(String pattern, {String account = 'hart-bot'}) =>
-      MayCreateFromBuiltFile(
-        name: named('creates'),
-        where: const Anywhere(),
-        grant: GrantToCreateFromBuiltFile.of(
-          origin: Origin.parse('https://slack.com')!,
-          patterns: [PathPattern.parse(pattern)!],
-          account: Account.parse(account)!,
-          sendsBuiltFile: SendsBuiltFile.upTo(1000)!,
-          keeps: KeepsJsonFields(
-            JsonFieldsToKeep.of({
-              JsonFieldName.parse('id')!: const KeptScalar(),
-            })!,
-          ),
-          refusesOverwriteBy: RefusesOverwriteBy(
-            QueryOptionName.parse('conflict')!,
-            QueryOptionWord.parse('fail')!,
-          ),
-        )!,
-        needsFirst: const NeedsNothingFirst(),
-      );
+  Rule creates(
+    String pattern, {
+    String account = 'hart-bot',
+  }) => MayCreateFromBuiltFile(
+    name: named('creates'),
+    where: const Anywhere(),
+    grant: GrantToCreateFromBuiltFile.of(
+      origin: Origin.parse('https://slack.com')!,
+      patterns: [PathPattern.parse(pattern)!],
+      account: Account.parse(account)!,
+      sendsBuiltFile: SendsBuiltFile.upTo(1000, method: ChangingMethod.put)!,
+      keeps: KeepsJsonFields(
+        JsonFieldsToKeep.of({JsonFieldName.parse('id')!: const KeptScalar()})!,
+      ),
+      refusesOverwriteBy: RefusesOverwriteBy(
+        QueryOptionName.parse('conflict')!,
+        QueryOptionWord.parse('fail')!,
+      ),
+    )!,
+    needsFirst: const NeedsNothingFirst(),
+  );
 
   test('a creation counts, since some sites send a message by PUT', () {
     refusedEitherWay(creates('/api/rooms/{name}'), posts('slack'), 'one bot');

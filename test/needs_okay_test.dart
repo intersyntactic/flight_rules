@@ -163,7 +163,10 @@ void main() {
               origin: graph,
               patterns: [PathPattern.parse('/items/{name}:/content')!],
               account: bot,
-              sendsBuiltFile: SendsBuiltFile.upTo(1000)!,
+              sendsBuiltFile: SendsBuiltFile.upTo(
+                1000,
+                method: ChangingMethod.put,
+              )!,
               keeps: KeepsJsonFields(
                 JsonFieldsToKeep.of({
                   JsonFieldName.parse('id')!: const KeptScalar(),

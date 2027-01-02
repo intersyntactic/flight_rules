@@ -325,8 +325,9 @@ final class GrantToCreateFromBuiltFile {
   );
 
   /// The grant, or null when [patterns] names none, one of them names
-  /// [refusesOverwriteBy]'s option in any case or spells an escape, or
-  /// [keeps] keeps whether there are more pages, which no write keeps.
+  /// [refusesOverwriteBy]'s option in any case or spells an escape,
+  /// [sendsBuiltFile] is by another method than PUT, or [keeps] keeps whether
+  /// there are more pages, which no write keeps.
   static GrantToCreateFromBuiltFile? of({
     required Origin origin,
     required Iterable<PathPattern> patterns,
@@ -336,7 +337,11 @@ final class GrantToCreateFromBuiltFile {
     required RefusesOverwriteBy refusesOverwriteBy,
   }) {
     final written = Set<PathPattern>.unmodifiable(patterns);
-    if (written.isEmpty || keeps.keepsWhetherMorePages) return null;
+    if (written.isEmpty ||
+        sendsBuiltFile.method != ChangingMethod.put ||
+        keeps.keepsWhetherMorePages) {
+      return null;
+    }
     final pinned = <PathPattern>{};
     for (final pattern in written) {
       final narrowed = pinnedExactly(
@@ -402,6 +407,12 @@ final class GrantToCreateFromBuiltFile {
       }
     }
     final sends = decodeSendsBuiltFile(json.value('sendsBuiltFile'));
+    if (sends.method != ChangingMethod.put) {
+      throw JsonFieldException.at(
+        json.path.named('sendsBuiltFile').named('method'),
+        const WantedPhrase('"put", the only method a site creates by yet'),
+      );
+    }
     final jsonFields = switch (readKeeps(json)) {
       final KeepsJsonFields fields when !fields.keepsWhetherMorePages => fields,
       KeepsJsonFields() || KeepsWholeBody() => throw JsonFieldException.at(
@@ -439,7 +450,8 @@ final class GrantToCreateFromBuiltFile {
   /// so it is never nobody.
   final Account account;
 
-  /// How many bytes the built file sent may hold.
+  /// How many bytes the built file sent may hold, and the method it is sent
+  /// by: always PUT, since no site yet creates from uploaded bytes by another.
   final SendsBuiltFile sendsBuiltFile;
 
   /// What of the site's answer reaches the trajectory.
@@ -447,7 +459,8 @@ final class GrantToCreateFromBuiltFile {
 
   final RefusesOverwriteBy refusesOverwriteBy;
 
-  /// Whether a write to [path] on [site] is one this grant covers.
+  /// Whether a write to [path] on [site] is one this grant covers, when it is
+  /// sent by [sendsBuiltFile]'s method.
   bool covers(Origin site, WebPath path) =>
       site == origin && _pinned.any((pattern) => pattern.matches(path));
 
