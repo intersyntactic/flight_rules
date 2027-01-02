@@ -12,7 +12,9 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         LiteralBase,
         LiteralSegment,
         LiveTextShape,
+        MessageKind,
         NoticeShape,
+        ObjectPart,
         OrdinaryPostShape,
         PinName,
         PinnedBase,
@@ -1692,15 +1694,20 @@ bool _isActedOn(Rule rule) => switch (rule) {
   MayRunProgram() => true,
 };
 
-/// Whether [post] could draw a message that [live] could too: both go to a
-/// conversation of one platform by one driver, and no field has one fixed
-/// value in every message of [post] and another in every message of [live].
-bool _couldReadAsLive(OrdinaryPostShape post, LiveTextShape live) =>
+/// Whether [post], with [body], could draw a message that [live] could too:
+/// both go to a conversation of one platform by one driver, and no field has
+/// one fixed value in every message of [post] and another in every message of
+/// [live].
+bool _couldReadAsLive(
+  PostShape post,
+  ObjectPart<MessageKind> body,
+  LiveTextShape live,
+) =>
     post.platform == live.platform &&
     post.driver == live.driver &&
     post.delivery is BodiesToPinnedConversation &&
     !live.body.fields.entries.any(
-      (field) => switch ((field.value, post.body.fields[field.key])) {
+      (field) => switch ((field.value, body.fields[field.key])) {
         (FixedPart(value: final streamed), FixedPart(value: final posted)) =>
           streamed != posted,
         _ => false,
@@ -1982,8 +1989,8 @@ enum RulesTableFormat {
 /// row needs before its action goes. Every post row names a shape in
 /// [postShapes] for an agent's posts, every approval-card row a card shape,
 /// every notice row a notice shape and every stream row a live text shape.
-/// Beside a stream row, a post row's shape has a fixed field that tells its
-/// posts from the streamed words. No stream row could cover a
+/// Beside a stream row, the shape of a post or notice row has a fixed field
+/// that tells its messages from the streamed words. No stream row could cover a
 /// trajectory whose posts need an okay, and no fetch or web-request row
 /// under a prefix could reach where another row's posts go as its account,
 /// and no two post rows could cover one trajectory with shapes that fit the
@@ -2011,9 +2018,9 @@ final class RulesTable {
   /// [longestPersonName], two of [rules] share a name, one names a person
   /// not on [people], two could grant one fetch, web request or creation from a
   /// built file, a row names a shape not in [postShapes] or of another kind
-  /// than its own, a post row names one with no fixed field that tells its
-  /// posts from a stream row's words, a row needs an okay no one on [people]
-  /// could give, a stream row could cover a trajectory whose posts need an
+  /// than its own, a post or notice row names one with no fixed field that
+  /// tells its messages from a stream row's words, a row needs an okay no one
+  /// on [people] could give, a stream row could cover a trajectory whose posts need an
   /// okay, or a fetch or web-request row could post past a shape; or when two
   /// post rows, two card rows, two notice rows or two stream rows could cover
   /// one trajectory with shapes that fit the same endpoints.
@@ -2060,16 +2067,24 @@ final class RulesTable {
       }
       byName[rule.name] = rule;
     }
-    // A post that could be the message words stream in would read as live text,
-    // which the next message replaces.
+    // A post or notice that could be the message words stream in would read as
+    // live text, which the next message replaces. A card never could: its row
+    // sends it by web request, and words stream to a pinned conversation.
     final streamedIn = {
       for (final rule in byName.values)
         if (rule is MayStream) ?postShapes[rule.shape],
     }.whereType<LiveTextShape>().toList();
     final readAsLive = {
       for (final MapEntry(key: name, value: shape) in postShapes.entries)
-        if (shape is OrdinaryPostShape &&
-            streamedIn.any((live) => _couldReadAsLive(shape, live)))
+        if (switch (shape) {
+              OrdinaryPostShape(:final body) => body,
+              NoticeShape(:final body) => body,
+              ApprovalCardShape() ||
+              AnsweredCardShape() ||
+              LiveTextShape() => null,
+            }
+            case final body?
+            when streamedIn.any((live) => _couldReadAsLive(shape, body, live)))
           name,
     };
     // A post to the address that changes cards could rewrite a waiting one before
@@ -2109,13 +2124,14 @@ final class RulesTable {
           ),
         );
       }
-      if (rule is MayPost && readAsLive.contains(rule.shape)) {
+      if ((rule is MayPost && readAsLive.contains(rule.shape)) ||
+          (rule is MayPostRefusalNotice && readAsLive.contains(rule.shape))) {
         return (
           const {},
           (rows) => JsonFieldException.at(
             rows.element(i).named('allows').named('shape'),
             const WantedPhrase(
-              'the name of a shape with a fixed field that tells its posts '
+              'the name of a shape with a fixed field that tells its messages '
               'from streamed words',
             ),
           ),
