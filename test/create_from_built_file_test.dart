@@ -18,7 +18,10 @@ void main() {
   final writer = Account.parse('ens-cam-docx-writer')!;
   final otherWriter = Account.parse('ens-cam-other-writer')!;
   final entry = EntryId.parse('1'.padLeft(64, '0'))!;
-  final sends = SendsBuiltFile.upTo(4 * 1024 * 1024)!;
+  final sends = SendsBuiltFile.upTo(
+    4 * 1024 * 1024,
+    method: ChangingMethod.put,
+  )!;
   final keeps = KeepsJsonFields(
     JsonFieldsToKeep.of({
       for (final name in ['name', 'size', 'webUrl'])
@@ -280,14 +283,25 @@ void main() {
     GrantToCreateFromBuiltFile? build({
       List<PathPattern>? patterns,
       KeepsJsonFields? keepsFields,
+      SendsBuiltFile? sending,
     }) => GrantToCreateFromBuiltFile.of(
       origin: graph,
       patterns: patterns ?? [pattern('01W')],
       account: writer,
-      sendsBuiltFile: sends,
+      sendsBuiltFile: sending ?? sends,
       keeps: keepsFields ?? keeps,
       refusesOverwriteBy: refuses,
     );
+
+    test('refuses every method but PUT', () {
+      for (final method in ChangingMethod.values) {
+        expect(
+          build(sending: SendsBuiltFile.upTo(1000, method: method)),
+          method == ChangingMethod.put ? isNotNull : isNull,
+          reason: method.name,
+        );
+      }
+    });
 
     test('refuses keeping whether there are more pages', () {
       expect(
@@ -366,7 +380,10 @@ void main() {
           'queryOptions': <Object?>[],
         },
       ]);
-      expect(grant['sendsBuiltFile'], {'mostBytes': 4 * 1024 * 1024});
+      expect(grant['sendsBuiltFile'], {
+        'mostBytes': 4 * 1024 * 1024,
+        'method': 'put',
+      });
     });
 
     test('refuses each way a grant could be wrong', () {
@@ -435,12 +452,29 @@ void main() {
           'grant.sendsBuiltFile',
         ),
         'a cap of nothing': (
-          (g) => g['sendsBuiltFile'] = {'mostBytes': 0},
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 0, 'method': 'put'},
           'sendsBuiltFile.mostBytes` is not a whole number from 1',
         ),
         'a cap past the largest': (
-          (g) => g['sendsBuiltFile'] = {'mostBytes': 16 * 1024 * 1024 + 1},
+          (g) => g['sendsBuiltFile'] = {
+            'mostBytes': 16 * 1024 * 1024 + 1,
+            'method': 'put',
+          },
           'sendsBuiltFile.mostBytes` is not a whole number from 1',
+        ),
+        'no method': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 1000},
+          'sendsBuiltFile.method',
+        ),
+        for (final method in ['post', 'patch', 'delete'])
+          'a file sent by $method': (
+            (g) => g['sendsBuiltFile'] = {'mostBytes': 1000, 'method': method},
+            'sendsBuiltFile.method` is not "put", the only method a site '
+                'creates by yet',
+          ),
+        'a method that changes nothing': (
+          (g) => g['sendsBuiltFile'] = {'mostBytes': 1000, 'method': 'get'},
+          'sendsBuiltFile.method',
         ),
         'a builder, which a create row no longer names': (
           (g) => g['buildsBody'] = <String, Object?>{},

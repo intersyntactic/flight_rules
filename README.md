@@ -243,10 +243,12 @@ them.
   `sendsBuiltFile.mostBytes` (1 to 16 MiB). Which program built it is the
   program row's to decide. Written
   `{"kind": "createFromBuiltFile", "grant": {"origin": …, "patterns": […],
-  "account": …, "sendsBuiltFile": {"mostBytes": …}, "keeps": …,
-  "refusesOverwriteBy": {"option": …, "word": …}}}`. The method is PUT
-  only, and `keeps` is a `jsonFields` rule without `morePages`; it follows
-  no redirect.
+  "account": …, "sendsBuiltFile": {"mostBytes": …, "method": "put"},
+  "keeps": …, "refusesOverwriteBy": {"option": …, "word": …}}}`. The row
+  names the method because the consent the driver is sent does, and the
+  reader refuses any but `put`, since no site yet creates from uploaded
+  bytes by another. `keeps` is a `jsonFields` rule without `morePages`; it
+  follows no redirect.
 
   **It never replaces.** A PUT to a path that already holds something
   replaces it unless the site is told not to, and Graph replaces by

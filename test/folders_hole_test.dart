@@ -18,7 +18,10 @@ void main() {
           origin: graph,
           patterns: [pattern(raw)],
           account: Account.parse('writer')!,
-          sendsBuiltFile: SendsBuiltFile.upTo(1000)!,
+          sendsBuiltFile: SendsBuiltFile.upTo(
+            1000,
+            method: ChangingMethod.put,
+          )!,
           keeps: KeepsJsonFields(
             JsonFieldsToKeep.of({
               JsonFieldName.parse('id')!: const KeptScalar(),

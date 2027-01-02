@@ -2868,9 +2868,9 @@ final class RulesVersion {
   /// from a built file at [path] on [site], for a trajectory at [at]: the
   /// one [MayCreateFromBuiltFile] row covering both, with this version, the
   /// [account] the request must go as, the cap [sendsBuiltFile] puts on the
-  /// file's bytes, and what of the answer it [keeps]. Null when [method]
-  /// isn't PUT, since no site yet creates from uploaded bytes by another,
-  /// or when no row covers it.
+  /// file's bytes and the method it names, and what of the answer it [keeps].
+  /// Null when no row covers it, or [method] isn't the one the row names,
+  /// which is always PUT.
   ///
   /// It answers only this kind of write: neither [webRequestsGrantForMethod]
   /// nor [fetchGrantFor] answers from such a row, and this answers from no
@@ -2890,10 +2890,11 @@ final class RulesVersion {
     required ChangingMethod method,
     required TrajectoryAddress? at,
   }) {
-    if (method != ChangingMethod.put) return null;
     for (final rule in rules.rules) {
       if (rule case MayCreateFromBuiltFile(:final grant)
-          when rule.where.covers(at) && grant.covers(site, path)) {
+          when rule.where.covers(at) &&
+              grant.sendsBuiltFile.method == method &&
+              grant.covers(site, path)) {
         return _asNeeded(rule, (
           row: rule.name,
           version: entry,
