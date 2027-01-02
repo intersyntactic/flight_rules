@@ -285,9 +285,12 @@ Each kind of row is its own class, named for what it grants:
   account, that returns raw messages from a conversation where cards are
   posted: the agent would read the secret in the approve button. It approves
   nothing alone, since a press must also arrive as a listed person's. The
-  reader refuses the rows above, and here a fetch by a pattern with no blank
-  too, whatever account it goes as, when it reaches the API the card is posted
-  or changed through. It can't see another host that returns the same messages,
+  reader refuses the rows above, and beside a card row a fetch by a pattern with
+  no blank too, whatever account it goes as. Here any address on the site the card is
+  posted or changed through counts, not only those under its shape's base: a base
+  may be as narrow as one tenant, and the same API may answer at another path.
+  For any other row only the base counts, so sign a base that covers the whole
+  API. The reader can't see another host that returns the same messages,
   as Microsoft Graph may for Teams, so whoever signs the table checks for one.
   `answeredShape` names what replaces the card once it is answered, for everyone
   (Nick, 28 and 30 Dec 2026). One row names both, so a card can't be allowed
@@ -312,9 +315,10 @@ Each kind of row is its own class, named for what it grants:
   release that accepts it, and Nick says yes.
 - `MayPostRefusalNotice(goesAs, shape)`: the trajectory's own conversation may
   be told that something was refused. `shape` names a notice shape, a kind of
-  its own that no other row may name, or an agent's post could pass for a
-  notice. The words are one of the flight director's own sentences, so the row
-  has no `needsFirst`, and a notice goes out even where the agent's posts need
+  its own that no other row may name. Nothing here stops a post shape from
+  looking the same, so whoever signs the shapes checks that an agent's post
+  can't pass for a notice. The words are one of the flight director's own
+  sentences, so the row has no `needsFirst`, and a notice goes out even where the agent's posts need
   an okay. It is the permission; `refusalNotices` and `noticeLimits`, below, say
   which refusals it is used for and how often. The agent can still cause one, by
   being refused.

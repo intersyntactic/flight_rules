@@ -1545,6 +1545,9 @@ bool _wouldStreamPastAnOkay(
 /// okay it needs. As the post's own account that is always refused; as any
 /// other account, when the post needs an okay or is an approval card, since
 /// another bot's words need the okay as much, and could pass for a card.
+/// Beside an approval card the whole site counts, since a shape's base may be
+/// narrower than the API, and another path to it could change the card or
+/// return its buttons' secrets.
 /// Which trajectories each covers doesn't matter: that says who sends a raw
 /// request, never which conversation it lands in.
 bool _wouldPostPastAShape(
@@ -1563,6 +1566,11 @@ bool _wouldPostPastAShape(
       (rawAs == postAs || (guardsAnOkay && rawAs is! GoesAsNobody)) &&
           drawnIn
               .expand((name) => _webAddressesOf(shapes[name]!))
+              .map(
+                (sentUnder) => post is MayPostApprovalCard
+                    ? AddressPrefix.of(sentUnder.origin, PathPrefix.parse('/')!)
+                    : sentUnder,
+              )
               .any(reachesUnder),
     _ => false,
   };

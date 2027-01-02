@@ -316,14 +316,85 @@ void main() {
       cards,
       'one pattern of two',
     );
-    expect(
-      tableOf([
-        fetchesMatching(['/files/a']),
-        cards,
-      ]),
-      isNotNull,
-      reason: 'elsewhere on the site',
-    );
+  });
+
+  test("beside a card row the card's whole site counts, since its base may be "
+      'narrower than the API', () {
+    final narrow = {
+      shapeNamed('card'): shapeOf({
+        ...slackCardShapeJson(),
+        'webRequests': {
+          ...slackCardShapeJson()['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': {
+              'pinned': 'serviceUrl',
+              'within': ['https://slack.com/au/'],
+            },
+            'segments': [
+              {'literal': 'activities'},
+            ],
+          },
+        },
+      }),
+      shapeNamed('answered'): shapeOf({
+        ...slackAnsweredCardShapeJson(),
+        'webRequests': {
+          ...slackAnsweredCardShapeJson()['webRequests']!
+              as Map<String, Object?>, // cast-ok: a shape's own JSON
+          'address': {
+            'base': {
+              'pinned': 'serviceUrl',
+              'within': ['https://slack.com/au/'],
+            },
+            'segments': [
+              {'literal': 'activities'},
+              {'changedMessage': <String, Object?>{}},
+            ],
+          },
+        },
+      }),
+    };
+    expect(tableOf([cards], also: narrow), isNotNull);
+    for (final goesAs in [bot, other]) {
+      for (final (why, row) in [
+        (
+          'requests by another path',
+          requests(under('https://slack.com', '/teams/'), goesAs: goesAs),
+        ),
+        ('one exact address', fetchesMatching(['/files/a'], goesAs: goesAs)),
+        ('a blank', fetchesMatching(['/files/{name}'], goesAs: goesAs)),
+      ]) {
+        for (final rows in [
+          [row, cards],
+          [cards, row],
+        ]) {
+          expect(tableOf(rows, also: narrow), isNull, reason: '$why, $goesAs');
+        }
+      }
+    }
+    for (final account in ['hart-bot', 'other-bot']) {
+      expect(
+        tableOf([
+          creates('/files/{name}', account: account),
+          cards,
+        ], also: narrow),
+        isNull,
+        reason: 'a creation as $account',
+      );
+    }
+    for (final (why, row) in [
+      (
+        'another site',
+        fetchesMatching(['/files/a'], site: 'https://graph.example'),
+      ),
+      (
+        'no account, so nothing of the bot to read',
+        fetchesMatching(['/files/a'], goesAs: const GoesAsNobody()),
+      ),
+    ]) {
+      expect(tableOf([row, cards], also: narrow), isNotNull, reason: why);
+    }
   });
 
   test('a raw request to the very address a shape is sent under counts, since '

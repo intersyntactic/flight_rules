@@ -127,7 +127,8 @@ it and the version, so the logbook can say why something was allowed:
   something was refused, or null. It never needs an okay, since the words are the
   flight director's.
 - `RulesTable.fromJson` refuses a file holding a row nothing acts on yet: a
-  `MaySendToMission`. `RulesTable.of`, for tables built in Dart, takes one.
+  `MaySendToMission`. It refuses a setting nothing acts on too, as below.
+  `RulesTable.of`, for tables built in Dart, takes them.
 - `approvalCardGrantFor`: the card shape and account to ask in, with the shape
   that replaces the card once it is answered, or null
   when no card can be posted to this trajectory's conversation.
@@ -392,7 +393,9 @@ them.
   card or a post needing an okay:
   a raw request would skip the shape, the conversation and any okay.
   Beside a card row a fetch by any pattern counts, blank or not, since it could
-  return the card with its buttons' secrets.
+  return the card with its buttons' secrets, and so does any address on the
+  card's site. For any other row only its shape's base counts, so sign a base
+  that covers the whole API.
 
 ## The makeup
 
