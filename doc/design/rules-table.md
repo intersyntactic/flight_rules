@@ -306,6 +306,8 @@ Each kind of row is its own class, named for what it grants:
   before anyone answers it. For that check both addresses must be written
   plainly, or the table is refused: fixed segments in printable ASCII with no `/`,
   `\`, `?` or `#`, at most 16 segments, and at most 8 prefixes for a pinned base.
+  It compares whole addresses, so whoever signs a post shape on a card's site
+  checks that it can't reach the same call by another path.
   Nothing is granted, card or post, where a value that fills a segment of the
   address holds a `/`, `\`, `?` or `#`. The change goes out under this same row and never needs an okay.
   **Reading this row isn't a sign that cards are ready to switch on.** No card
