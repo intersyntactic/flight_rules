@@ -23,6 +23,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
         PostAsWebRequests,
         PostEndpoint,
         PostShape,
+        longestPersonNameOnACard,
         missionAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
@@ -2443,9 +2444,8 @@ final class RulesTable {
   final AskWhetherToGoOnText askWhetherToGoOn;
 
   /// The most characters a person's name may have. An answered card says who
-  /// answered it, so a layout with room for this many holds anyone's name. A
-  /// layout's own limit counts what escaping and wrapping add as well.
-  static const longestPersonName = 64;
+  /// answered it, and every [AnsweredCardShape] has room for this many.
+  static const longestPersonName = longestPersonNameOnACard;
 
   /// Each person, with every account that is theirs.
   final PersonAccounts people;

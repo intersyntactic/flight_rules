@@ -271,7 +271,8 @@ final class HopsSpent extends DenialReason {
 /// sent, so nothing is. Each case's [why] is fixed text that names nothing
 /// from the grant, since the model is told it, except
 /// [PostTakesTooManyMessages]'s and [PostTooLong]'s, which name the limit so
-/// the agent can write a post that fits.
+/// the agent can write a post that fits, and [PostDrawingTookTooLong]'s, which
+/// names the time its program had.
 sealed class GrantDoesNotFit extends DenialReason {
   const GrantDoesNotFit();
 }
@@ -367,6 +368,35 @@ final class PostTooLong extends GrantDoesNotFit {
 
   @override
   int get hashCode => Object.hash(length, limit);
+}
+
+/// The connector's program was still laying out the post after [limit], so it
+/// was stopped. The fault is the program's, and says nothing of how long the
+/// post is. [limit] is what the connector says it was: it is shown, and nothing
+/// is decided by it.
+final class PostDrawingTookTooLong extends GrantDoesNotFit {
+  const PostDrawingTookTooLong._(this.limit);
+
+  /// The refusal; null when [limit] is under a millisecond. Any part of one
+  /// over is dropped.
+  static PostDrawingTookTooLong? of(Duration limit) => limit.inMilliseconds < 1
+      ? null
+      : PostDrawingTookTooLong._(Duration(milliseconds: limit.inMilliseconds));
+
+  final Duration limit;
+
+  @override
+  String get why =>
+      'the program that lays out the post was too slow and was stopped, by its '
+      'own account after ${limit.inMilliseconds} milliseconds; this does not '
+      'mean the post is too long';
+
+  @override
+  bool operator ==(Object other) =>
+      other is PostDrawingTookTooLong && other.limit == limit;
+
+  @override
+  int get hashCode => limit.hashCode;
 }
 
 /// The connector refused to draw the post because it can't draw [shape],
@@ -715,6 +745,9 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   PostTooLong(:final length, :final limit) => {
     'postTooLong': {'length': length, 'limit': limit},
   },
+  PostDrawingTookTooLong(:final limit) => {
+    'postDrawingTookTooLong': {'limitInMilliseconds': limit.inMilliseconds},
+  },
   ShapeNotDrawnByConnector(:final shape) => {
     'shapeNotDrawnByConnector': {'shape': shape.hex},
   },
@@ -891,6 +924,19 @@ DenialReason _denialFromJson(JsonValue json) => switch (wireCase(
           const WantedPhrase('a limit of 0 or more and a length over it'),
         ));
   }),
+  (_DenialCase.postDrawingTookTooLong, final named) => named.decoded(
+    'postDrawingTookTooLong',
+    (body) {
+      exactly(body, const [.constant('limitInMilliseconds')]);
+      return PostDrawingTookTooLong.of(
+            Duration(milliseconds: body.integer('limitInMilliseconds')),
+          ) ??
+          (throw JsonFieldException.at(
+            body.path,
+            const WantedPhrase('a limit of at least 1 millisecond'),
+          ));
+    },
+  ),
   (_DenialCase.shapeNotDrawnByConnector, final named) => named.decoded(
     'shapeNotDrawnByConnector',
     (body) {
@@ -1028,6 +1074,7 @@ enum _DenialCase implements WireCase {
   drawingDoesNotFitShape(.constant('drawingDoesNotFitShape')),
   postTakesTooManyMessages(),
   postTooLong(),
+  postDrawingTookTooLong(),
   shapeNotDrawnByConnector(),
   noModelDriverForAccount(),
   noRowCovers(),
